@@ -18,6 +18,26 @@ interface ParallaxConfig {
   imagemUrl: string;
 }
 
+// URL do backend (Render em produção, localhost em desenvolvimento)
+const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
+
+// Produtos padrão com foto — usados quando não há nada salvo no
+// servidor nem no navegador. As fotos estão em frontend/public/images/produtos/
+const DADOS_INICIAIS: ProdutoVitrine[] = [
+  { id: 'p1', titulo: 'Escora de Eucalipto In Natura 3m', categoria: 'INNATURA', descricao: 'Material selecionado de alta resistência, ideal para escoramento de lajes e estruturas de concreto na construção civil.', imagemUrl: '/images/produtos/escora-in-natura.jpg' },
+  { id: 'p2', titulo: 'Mourão de Eucalipto Autoclavado 2,20m', categoria: 'TRATADO', descricao: 'Madeira tratada in autoclave com CCA, garantindo imunidade contra cupins, brocas e apodrecimento por umidade.', imagemUrl: '/images/produtos/mourao-autoclavado.jpg' },
+  { id: 'p3', titulo: 'Poste de Eucalipto Duplo B Rural', categoria: 'RURAL', descricao: 'Postes robustos para eletrificação rural, estruturação de galpões e cercamentos de grande porte.', imagemUrl: '/images/produtos/poste-duplo-b-rural.jpg' },
+];
+
+// Converte a categoria que vem do servidor (minúscula) para a da vitrine
+const mapearCategoria = (cat: string): ProdutoVitrine['categoria'] => {
+  const c = (cat || '').toLowerCase();
+  if (c === 'tratado') return 'TRATADO';
+  if (c === 'rural') return 'RURAL';
+  if (c === 'lenha') return 'LENHA';
+  return 'INNATURA';
+};
+
 export default function ProdutosPublicoPage() {
   const [produtos, setProdutos] = useState<ProdutoVitrine[]>([]);
   const [categoriaAtiva, setCategoriaAtiva] = useState<string>('TODOS');
@@ -38,17 +58,43 @@ export default function ProdutosPublicoPage() {
   };
 
   useEffect(() => {
-    const dadosLocais = localStorage.getItem('ark_eucalipto_produtos');
-    if (dadosLocais !== null) {
-      setProdutos(JSON.parse(dadosLocais));
-    } else {
-      const dadosIniciais: ProdutoVitrine[] = [
-        { id: 'p1', titulo: 'Escora de Eucalipto In Natura 3m', categoria: 'INNATURA', descricao: 'Material selecionado de alta resistência, ideal para escoramento de lajes e estruturas de concreto na construção civil.', imagemUrl: '/images/produtos/escora-in-natura.jpg' },
-        { id: 'p2', titulo: 'Mourão de Eucalipto Autoclavado 2,20m', categoria: 'TRATADO', descricao: 'Madeira tratada in autoclave com CCA, garantindo imunidade contra cupins, brocas e apodrecimento por umidade.', imagemUrl: '/images/produtos/mourao-autoclavado.jpg' },
-        { id: 'p3', titulo: 'Poste de Eucalipto Duplo B Rural', categoria: 'RURAL', descricao: 'Postes robustos para eletrificação rural, estruturação de galpões e cercamentos de grande porte.', imagemUrl: '/images/produtos/poste-duplo-b-rural.jpg' },
-      ];
-      setProdutos(dadosIniciais);
-    }
+    // Ordem de leitura dos produtos (do mais atual para o mais antigo):
+    // 1º servidor (Firestore, via backend) — vale para todos os visitantes
+    // 2º navegador (localStorage) — só vale neste navegador
+    // 3º padrão com foto — vem no código do site
+    const carregarProdutos = async () => {
+      try {
+        const res = await fetch(`${API_URL}/api/site/config`);
+        if (res.ok) {
+          const config = await res.json();
+          const lista = (config?.produtosVitrine || []).filter((p: any) => p.visivel !== false);
+          if (lista.length > 0) {
+            setProdutos(lista.map((p: any) => ({
+              id: String(p.id || `prod_${Date.now()}_${Math.random()}`),
+              titulo: p.nome || p.titulo || 'Produto Ark Eucalipto',
+              categoria: mapearCategoria(p.categoria),
+              descricao: p.descricao || '',
+              imagemUrl: p.imagemUrl || '',
+            })));
+            return;
+          }
+        }
+      } catch (e) {
+        console.error('Não foi possível carregar produtos do servidor, usando cópia local.', e);
+      }
+
+      const dadosLocais = localStorage.getItem('ark_eucalipto_produtos');
+      if (dadosLocais !== null) {
+        try {
+          setProdutos(JSON.parse(dadosLocais));
+          return;
+        } catch { /* cai para o padrão abaixo */ }
+      }
+
+      setProdutos(DADOS_INICIAIS);
+    };
+
+    carregarProdutos();
 
     const dadosGlobais = localStorage.getItem('ark_eucalipto_config');
     if (dadosGlobais) {
