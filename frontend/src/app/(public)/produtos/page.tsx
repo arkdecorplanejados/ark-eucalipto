@@ -10,6 +10,7 @@ interface ProdutoVitrine {
   categoria: 'INNATURA' | 'TRATADO' | 'RURAL' | 'LENHA';
   descricao: string;
   imagemUrl: string;
+  preco: string;
 }
 
 interface ParallaxConfig {
@@ -24,10 +25,18 @@ const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
 // Produtos padrão com foto — usados quando não há nada salvo no
 // servidor nem no navegador. As fotos estão em frontend/public/images/produtos/
 const DADOS_INICIAIS: ProdutoVitrine[] = [
-  { id: 'p1', titulo: 'Escora de Eucalipto In Natura 3m', categoria: 'INNATURA', descricao: 'Material selecionado de alta resistência, ideal para escoramento de lajes e estruturas de concreto na construção civil.', imagemUrl: '/images/produtos/escora-in-natura.jpg' },
-  { id: 'p2', titulo: 'Mourão de Eucalipto Autoclavado 2,20m', categoria: 'TRATADO', descricao: 'Madeira tratada in autoclave com CCA, garantindo imunidade contra cupins, brocas e apodrecimento por umidade.', imagemUrl: '/images/produtos/mourao-autoclavado.jpg' },
-  { id: 'p3', titulo: 'Poste de Eucalipto Duplo B Rural', categoria: 'RURAL', descricao: 'Postes robustos para eletrificação rural, estruturação de galpões e cercamentos de grande porte.', imagemUrl: '/images/produtos/poste-duplo-b-rural.jpg' },
+  { id: 'p1', titulo: 'Escora de Eucalipto In Natura 3m', categoria: 'INNATURA', descricao: 'Material selecionado de alta resistência, ideal para escoramento de lajes e estruturas de concreto na construção civil.', imagemUrl: '/images/produtos/escora-in-natura.jpg', preco: 'R$ 12,50' },
+  { id: 'p2', titulo: 'Mourão de Eucalipto Autoclavado 2,20m', categoria: 'TRATADO', descricao: 'Madeira tratada in autoclave com CCA, garantindo imunidade contra cupins, brocas e apodrecimento por umidade.', imagemUrl: '/images/produtos/mourao-autoclavado.jpg', preco: 'R$ 35,00' },
+  { id: 'p3', titulo: 'Poste de Eucalipto Duplo B Rural', categoria: 'RURAL', descricao: 'Postes robustos para eletrificação rural, estruturação de galpões e cercamentos de grande porte.', imagemUrl: '/images/produtos/poste-duplo-b-rural.jpg', preco: 'R$ 150,00' },
 ];
+
+// Preço em campo próprio (etapa 3, loja do Instagram): o painel salva o
+// preço como texto ("R$ 35,00" ou "35,00"); vazio ou "Sob Consulta" = sem preço.
+const formatarPreco = (valor: any): string | null => {
+  const v = String(valor || '').trim();
+  if (!v || v.toLowerCase() === 'sob consulta') return null;
+  return v.startsWith('R$') ? v : `R$ ${v}`;
+};
 
 // Converte a categoria que vem do servidor (minúscula) para a da vitrine
 const mapearCategoria = (cat: string): ProdutoVitrine['categoria'] => {
@@ -75,6 +84,7 @@ export default function ProdutosPublicoPage() {
               categoria: mapearCategoria(p.categoria),
               descricao: p.descricao || '',
               imagemUrl: p.imagemUrl || '',
+              preco: p.preco || '',
             })));
             return;
           }
@@ -193,8 +203,8 @@ export default function ProdutosPublicoPage() {
               key={prod.id} 
               className="bg-white border border-zinc-200 rounded-2xl overflow-hidden shadow-sm hover:shadow-md hover:-translate-y-1 transition-all duration-300 flex flex-col justify-between group"
             >
-              {/* 🖼️ Espaço para Foto com Compressão Ativa */}
-              <div className="h-52 w-full bg-zinc-50 overflow-hidden relative border-b border-zinc-100 flex items-center justify-center text-zinc-300 select-none">
+              {/* 🖼️ Espaço para Foto com Compressão Ativa — abre a página do produto */}
+              <Link href={`/produtos/${prod.id}`} className="h-52 w-full bg-zinc-50 overflow-hidden relative border-b border-zinc-100 flex items-center justify-center text-zinc-300 select-none">
                 {prod.imagemUrl ? (
                   <img 
                     src={otimizarImagemUrl(prod.imagemUrl)} 
@@ -209,7 +219,7 @@ export default function ProdutosPublicoPage() {
                     <span className="text-[9px] font-black text-zinc-400 tracking-widest uppercase">Ark Eucalipto</span>
                   </div>
                 )}
-              </div>
+              </Link>
 
               {/* Corpo de Informações do Card */}
               <div className="p-6 flex-1 flex flex-col justify-between space-y-4">
@@ -229,12 +239,21 @@ export default function ProdutosPublicoPage() {
                   </div>
 
                   <h3 className="text-base font-serif font-black text-zinc-900 leading-tight group-hover:text-emerald-800 transition-colors">
-                    {prod.titulo}
+                    <Link href={`/produtos/${prod.id}`}>{prod.titulo}</Link>
                   </h3>
                   
                   <p className="text-xs text-zinc-500 font-normal leading-relaxed">
                     {prod.descricao}
                   </p>
+
+                  {/* 💲 Preço em campo próprio (etapa 3) */}
+                  {(() => { const preco = formatarPreco(prod.preco); return preco ? (
+                    <p className="text-lg font-black text-emerald-800 leading-none pt-1">
+                      {preco} <span className="text-xs font-bold text-zinc-500">a peça</span>
+                    </p>
+                  ) : (
+                    <p className="text-sm font-bold text-zinc-500 pt-1">Sob consulta</p>
+                  ); })()}
                 </div>
 
                 {/* 📞 BOTÃO COM ARIA-LABEL ÚNICO E DINÂMICO */}
