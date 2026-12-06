@@ -41,6 +41,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="pt-BR">
       <head>
+        {/* Verificação de domínio Meta (Instagram Shopping) — arkeucalipto.com.br */}
+        <meta name="facebook-domain-verification" content="j43il1u4qnl7ejefo9mxndahtdsk2s" />
         {/* 🟢 PRÉ-CONEXÃO COM SERVIÇOS CRÍTICOS: Faz o site carregar muito mais rápido no celular */}
         <link rel="preconnect" href="https://res.cloudinary.com" />
         <link rel="preconnect" href="https://ark-eucalipto-backend.onrender.com" />
