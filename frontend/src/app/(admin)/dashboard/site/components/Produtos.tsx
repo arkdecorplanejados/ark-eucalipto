@@ -9,6 +9,7 @@ interface ProdutoVitrine {
   categoria: 'INNATURA' | 'TRATADO' | 'RURAL' | 'LENHA';
   descricao: string;
   imagemUrl: string;
+  preco: string;
 }
 
 interface ParallaxConfig {
@@ -62,7 +63,9 @@ export default function ProdutosComponent({ dados, setDados }: ComponenteProps) 
         categoria: p.categoria.toLowerCase(),
         descricao: p.descricao,
         imagemUrl: p.imagemUrl,
-        preco: 'Sob Consulta',
+        // 💲 Preço em campo próprio (etapa 3, loja do Instagram).
+        // Vazio = "Sob Consulta" no servidor e na página pública.
+        preco: (p.preco || '').trim() ? (p.preco || '').trim() : 'Sob Consulta',
         visivel: true,
       }));
       const payload = { ...configAtual, produtosVitrine: produtosNuvem };
@@ -90,16 +93,16 @@ export default function ProdutosComponent({ dados, setDados }: ComponenteProps) 
       setProdutos(JSON.parse(dadosLocais));
     } else {
       const dadosIniciais: ProdutoVitrine[] = [
-        { id: 'p1', titulo: 'Escora de Eucalipto In Natura 3m', categoria: 'INNATURA', descricao: 'Material selecionado de alta resistência, ideal para escoramento de lajes e estruturas de concreto na construção civil.', imagemUrl: '/images/produtos/escora-in-natura.jpg' },
-        { id: 'p2', titulo: 'Mourão de Eucalipto Autoclavado 2,20m', categoria: 'TRATADO', descricao: 'Madeira tratada in autoclave com CCA, garantindo imunidade contra cupins, brocas e apodrecimento por umidade.', imagemUrl: '/images/produtos/mourao-autoclavado.jpg' },
-        { id: 'p3', titulo: 'Poste de Eucalipto Duplo B Rural', categoria: 'RURAL', descricao: 'Postes robustos para eletrificação rural, estruturação de galpões e cercamentos de grande porte.', imagemUrl: '/images/produtos/poste-duplo-b-rural.jpg' },
+        { id: 'p1', titulo: 'Escora de Eucalipto In Natura 3m', categoria: 'INNATURA', descricao: 'Material selecionado de alta resistência, ideal para escoramento de lajes e estruturas de concreto na construção civil.', imagemUrl: '/images/produtos/escora-in-natura.jpg', preco: 'R$ 12,50' },
+        { id: 'p2', titulo: 'Mourão de Eucalipto Autoclavado 2,20m', categoria: 'TRATADO', descricao: 'Madeira tratada in autoclave com CCA, garantindo imunidade contra cupins, brocas e apodrecimento por umidade.', imagemUrl: '/images/produtos/mourao-autoclavado.jpg', preco: 'R$ 35,00' },
+        { id: 'p3', titulo: 'Poste de Eucalipto Duplo B Rural', categoria: 'RURAL', descricao: 'Postes robustos para eletrificação rural, estruturação de galpões e cercamentos de grande porte.', imagemUrl: '/images/produtos/poste-duplo-b-rural.jpg', preco: 'R$ 150,00' },
       ];
       setProdutos(dadosIniciais);
       localStorage.setItem('ark_eucalipto_produtos', JSON.stringify(dadosIniciais));
     }
   }, []);
 
-  const [novo, setNovo] = useState({ titulo: '', categoria: 'INNATURA' as 'INNATURA' | 'TRATADO' | 'RURAL' | 'LENHA', descricao: '', imagemUrl: '' });
+  const [novo, setNovo] = useState({ titulo: '', categoria: 'INNATURA' as 'INNATURA' | 'TRATADO' | 'RURAL' | 'LENHA', descricao: '', imagemUrl: '', preco: '' });
 
   // 🗜️ COMPRESSOR AUTOMÁTICO DE IMAGENS (Evita estouro de limite "entity too large" no Node)
   const comprimirImagem = (base64Str: string, callback: (resultado: string) => void) => {
@@ -221,7 +224,7 @@ try {
     if (idEmEdicao) {
       listaAtualizada = produtos.map(p => 
         p.id === idEmEdicao 
-          ? { ...p, titulo: novo.titulo, categoria: novo.categoria, descricao: novo.descricao, imagemUrl: novo.imagemUrl }
+          ? { ...p, titulo: novo.titulo, categoria: novo.categoria, descricao: novo.descricao, imagemUrl: novo.imagemUrl, preco: novo.preco.trim() }
           : p
       );
       setIdEmEdicao(null);
@@ -231,14 +234,15 @@ try {
         titulo: novo.titulo,
         categoria: novo.categoria,
         descricao: novo.descricao,
-        imagemUrl: novo.imagemUrl.trim()
+        imagemUrl: novo.imagemUrl.trim(),
+        preco: novo.preco.trim()
       };
       listaAtualizada = [novoItem, ...produtos];
     }
 
     setProdutos(listaAtualizada);
     localStorage.setItem('ark_eucalipto_produtos', JSON.stringify(listaAtualizada));
-    setNovo({ titulo: '', categoria: 'INNATURA', descricao: '', imagemUrl: '' });
+    setNovo({ titulo: '', categoria: 'INNATURA', descricao: '', imagemUrl: '', preco: '' });
     // ☁️ Publica a lista no servidor para todos os visitantes verem
     await sincronizarComNuvem(listaAtualizada);
   };
@@ -249,14 +253,15 @@ try {
       titulo: prod.titulo,
       categoria: prod.categoria,
       descricao: prod.descricao,
-      imagemUrl: prod.imagemUrl
+      imagemUrl: prod.imagemUrl,
+      preco: prod.preco || ''
     });
     window.scrollTo({ top: 380, behavior: 'smooth' });
   };
 
   const handleCancelarEdicao = () => {
     setIdEmEdicao(null);
-    setNovo({ titulo: '', categoria: 'INNATURA', descricao: '', imagemUrl: '' });
+    setNovo({ titulo: '', categoria: 'INNATURA', descricao: '', imagemUrl: '', preco: '' });
   };
 
   const handleDeletar = async (id: string) => {
@@ -355,7 +360,7 @@ try {
         </div>
         
         <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
-          <div className="md:col-span-3 space-y-1">
+          <div className="md:col-span-2 space-y-1">
             <label className="text-[9px] font-black uppercase text-zinc-400">Classificação / Tratamento</label>
             <select 
               value={novo.categoria} 
@@ -369,13 +374,27 @@ try {
             </select>
           </div>
 
-          <div className="md:col-span-4 space-y-1">
+          <div className="md:col-span-3 space-y-1">
             <label className="text-[9px] font-black uppercase text-zinc-400">Nome Comercial do Produto</label>
             <input 
               type="text" 
               placeholder="Ex: Mourão Autoclavado 10 a 12cm" 
               value={novo.titulo} 
               onChange={e => setNovo({...novo, titulo: e.target.value})} 
+              className="w-full p-2.5 bg-white border rounded-xl text-xs font-bold" 
+            />
+          </div>
+
+          {/* 💲 Preço em campo próprio (etapa 3, loja do Instagram).
+              Vazio = "Sob Consulta". O valor vai para o campo de preço
+              do produto, e não mais só no texto da descrição. */}
+          <div className="md:col-span-2 space-y-1">
+            <label className="text-[9px] font-black uppercase text-zinc-400">Preço (R$ por peça)</label>
+            <input 
+              type="text" 
+              placeholder="Ex: 35,00" 
+              value={novo.preco} 
+              onChange={e => setNovo({...novo, preco: e.target.value})} 
               className="w-full p-2.5 bg-white border rounded-xl text-xs font-bold" 
             />
           </div>
@@ -490,6 +509,15 @@ try {
                   <p className="text-[11px] text-zinc-500 font-normal leading-relaxed">
                     {prod.descricao}
                   </p>
+
+                  {/* 💲 Preço em campo próprio (etapa 3) */}
+                  {(() => { const v = String(prod.preco || '').trim(); const preco = v && v.toLowerCase() !== 'sob consulta' ? (v.startsWith('R$') ? v : `R$ ${v}`) : null; return preco ? (
+                    <p className="text-base font-black text-emerald-800 leading-none pt-1">
+                      {preco} <span className="text-[11px] font-bold text-zinc-500">a peça</span>
+                    </p>
+                  ) : (
+                    <p className="text-xs font-bold text-zinc-500 pt-1">Sob consulta</p>
+                  ); })()}
                 </div>
 
                 <div className="flex items-center gap-2 pt-1">
