@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect, useRef } from 'react';
-import { Plus, Trash2, Tag, Image, FileText, Check, Upload, Loader2, Edit2, X, Save, Layout } from 'lucide-react';
+import { Plus, Trash2, Tag, Image, FileText, Check, Upload, Loader2, Edit2, X, Save, Layout, Cloud, CloudOff } from 'lucide-react';
 
 interface ProdutoVitrine {
   id: string;
@@ -30,11 +30,16 @@ interface ComponenteProps {
   setDados: React.Dispatch<React.SetStateAction<any>>;
 }
 
+// URL do backend (Render em produção, localhost em desenvolvimento)
+const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
+
 export default function ProdutosComponent({ dados, setDados }: ComponenteProps) {
   const [produtos, setProdutos] = useState<ProdutoVitrine[]>([]);
   const [carregandoImagem, setCarregandoImagem] = useState(false);
   const [carregandoBanner, setCarregandoBanner] = useState(false);
   const [salvandoLocal, setSalvandoLocal] = useState(false);
+  const [sincronizando, setSincronizando] = useState(false);
+  const [nuvemOk, setNuvemOk] = useState<boolean | null>(null);
   const [idEmEdicao, setIdEmEdicao] = useState<string | null>(null);
 
   const arquivoInputRef = useRef<HTMLInputElement>(null);
@@ -43,6 +48,41 @@ export default function ProdutosComponent({ dados, setDados }: ComponenteProps) 
   // Puxa as configurações atuais do banner do catálogo vindo do CMS global da rota mãe
   const configBanner = dados?.parallax?.catalogo || { titulo: 'NOSSO CATÁLOGO', subtitulo: 'Madeira selecionada direto do pátio para a sua estrutura', imagemUrl: '' };
 
+  // ☁️ Sincroniza a lista de produtos com o servidor (Firestore), para que
+  // a vitrine pública mostre os mesmos produtos em qualquer navegador.
+  // Usa a rota que já existe: GET/POST /api/site/config e /api/site/config/atualizar.
+  const sincronizarComNuvem = async (lista: ProdutoVitrine[]) => {
+    setSincronizando(true);
+    try {
+      const resGet = await fetch(`${API_URL}/api/site/config`);
+      const configAtual = resGet.ok ? await resGet.json() : {};
+      const produtosNuvem = lista.map(p => ({
+        id: p.id,
+        nome: p.titulo,
+        categoria: p.categoria.toLowerCase(),
+        descricao: p.descricao,
+        imagemUrl: p.imagemUrl,
+        preco: 'Sob Consulta',
+        visivel: true,
+      }));
+      const payload = { ...configAtual, produtosVitrine: produtosNuvem };
+      const res = await fetch(`${API_URL}/api/site/config/atualizar`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      if (!res.ok) throw new Error('Falha ao salvar no servidor');
+      setDados((prev: any) => ({ ...prev, produtosVitrine: produtosNuvem }));
+      setNuvemOk(true);
+    } catch (error) {
+      console.error('Erro ao sincronizar produtos com a nuvem:', error);
+      setNuvemOk(false);
+      alert('O produto foi salvo neste navegador, mas NÃO sincronizou com o servidor. Verifique a conexão e tente salvar novamente.');
+    } finally {
+      setSincronizando(false);
+    }
+  };
+
   // 🔄 1. CARREGAMENTO INICIAL E PERSISTÊNCIA NO NAVEGADOR
   useEffect(() => {
     const dadosLocais = localStorage.getItem('ark_eucalipto_produtos');
@@ -50,9 +90,9 @@ export default function ProdutosComponent({ dados, setDados }: ComponenteProps) 
       setProdutos(JSON.parse(dadosLocais));
     } else {
       const dadosIniciais: ProdutoVitrine[] = [
-        { id: 'p1', titulo: 'Escora de Eucalipto In Natura 3m', categoria: 'INNATURA', descricao: 'Material selecionado de alta resistência, ideal para escoramento de lajes e estruturas de concreto na construção civil.', imagemUrl: '' },
-        { id: 'p2', titulo: 'Mourão de Eucalipto Autoclavado 2,20m', categoria: 'TRATADO', descricao: 'Madeira tratada em autoclave com CCA, garantindo imunidade contra cupins, brocas e apodrecimento por umidade.', imagemUrl: '' },
-        { id: 'p3', titulo: 'Poste de Eucalipto Duplo B Rural', categoria: 'RURAL', descricao: 'Postes robustos para eletrificação rural, estruturação de galpões e cercamentos de grande porte.', imagemUrl: '' },
+        { id: 'p1', titulo: 'Escora de Eucalipto In Natura 3m', categoria: 'INNATURA', descricao: 'Material selecionado de alta resistência, ideal para escoramento de lajes e estruturas de concreto na construção civil.', imagemUrl: '/images/produtos/escora-in-natura.jpg' },
+        { id: 'p2', titulo: 'Mourão de Eucalipto Autoclavado 2,20m', categoria: 'TRATADO', descricao: 'Madeira tratada in autoclave com CCA, garantindo imunidade contra cupins, brocas e apodrecimento por umidade.', imagemUrl: '/images/produtos/mourao-autoclavado.jpg' },
+        { id: 'p3', titulo: 'Poste de Eucalipto Duplo B Rural', categoria: 'RURAL', descricao: 'Postes robustos para eletrificação rural, estruturação de galpões e cercamentos de grande porte.', imagemUrl: '/images/produtos/poste-duplo-b-rural.jpg' },
       ];
       setProdutos(dadosIniciais);
       localStorage.setItem('ark_eucalipto_produtos', JSON.stringify(dadosIniciais));
@@ -85,11 +125,32 @@ export default function ProdutosComponent({ dados, setDados }: ComponenteProps) 
     };
   };
 
-  const handleTratarArquivo = (e: React.ChangeEvent<HTMLInputElement>) => {
+  // ☁️ Envia a foto para o servidor (Cloudinary) e devolve a URL pública.
+  // Se o envio falhar, volta a usar a foto comprimida em base64 (só neste navegador).
+  const enviarFotoParaNuvem = async (arquivo: File): Promise<string | null> => {
+    try {
+      const formData = new FormData();
+      formData.append('file', arquivo);
+      const res = await fetch(`${API_URL}/api/site/upload`, { method: 'POST', body: formData });
+      if (!res.ok) return null;
+      const data = await res.json();
+      return data.url || null;
+    } catch {
+      return null;
+    }
+  };
+
+  const handleTratarArquivo = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const arquivo = e.target.files?.[0];
     if (!arquivo) return;
 
     setCarregandoImagem(true);
+    const urlNuvem = await enviarFotoParaNuvem(arquivo);
+    if (urlNuvem) {
+      setNovo(prev => ({ ...prev, imagemUrl: urlNuvem }));
+      setCarregandoImagem(false);
+      return;
+    }
     const leitor = new FileReader();
     leitor.onloadend = () => {
       comprimirImagem(leitor.result as string, (resultadoCompactado) => {
@@ -99,7 +160,6 @@ export default function ProdutosComponent({ dados, setDados }: ComponenteProps) 
     };
     leitor.readAsDataURL(arquivo);
   };
-
   const handleMudarBanner = (campo: keyof ParallaxConfig, valor: string) => {
     setDados((prev: any) => ({
       ...prev,
@@ -130,7 +190,6 @@ export default function ProdutosComponent({ dados, setDados }: ComponenteProps) 
 
   const handleSalvarBannerDireto = () => {
     setSalvandoLocal(true);
-    {/* 🔍 Procure por este bloco perto da linha 145 e ajuste a linha 149: */}
 try {
   const configExistente = localStorage.getItem('ark_eucalipto_config') || '{}';
   const objCompleto = JSON.parse(configExistente);
@@ -147,12 +206,12 @@ try {
   alert('Configurações do Parallax do Catálogo salvas com sucesso! A página pública já reflete a nova foto do topo.');
 } catch (error) {
   alert('Erro ao salvar no banco local do navegador.');
-} finally { // 🟢 CORRIGIDO AQUI (Substitua "bits" por "finally")
+} finally {
   setSalvandoLocal(false);
 }
   };
 
-  const handleSalvarProduto = () => {
+  const handleSalvarProduto = async () => {
     if (!novo.titulo.trim() || !novo.descricao.trim()) {
       return alert('Por favor, preencha ao menos o título e a descrição técnica do produto.');
     }
@@ -180,6 +239,8 @@ try {
     setProdutos(listaAtualizada);
     localStorage.setItem('ark_eucalipto_produtos', JSON.stringify(listaAtualizada));
     setNovo({ titulo: '', categoria: 'INNATURA', descricao: '', imagemUrl: '' });
+    // ☁️ Publica a lista no servidor para todos os visitantes verem
+    await sincronizarComNuvem(listaAtualizada);
   };
 
   const handlePrepararEdicao = (prod: ProdutoVitrine) => {
@@ -198,12 +259,13 @@ try {
     setNovo({ titulo: '', categoria: 'INNATURA', descricao: '', imagemUrl: '' });
   };
 
-  const handleDeletar = (id: string) => {
+  const handleDeletar = async (id: string) => {
     if (confirm('Deseja remover este produto do catálogo da vitrine?')) {
       const listaFiltrada = produtos.filter(p => p.id !== id);
       setProdutos(listaFiltrada);
       localStorage.setItem('ark_eucalipto_produtos', JSON.stringify(listaFiltrada));
       if (idEmEdicao === id) handleCancelarEdicao();
+      await sincronizarComNuvem(listaFiltrada);
     }
   };
 
@@ -345,7 +407,7 @@ try {
                   </>
                 )}
               </button>
-              <input type="text" readOnly placeholder="Nenhum arquivo enviado" value={novo.imagemUrl ? "Foto comprimida com sucesso" : ""} className="w-full p-2.5 bg-zinc-100/50 border border-zinc-200 rounded-xl text-xs font-medium text-zinc-400 pointer-events-none truncate" />
+              <input type="text" readOnly placeholder="Nenhum arquivo enviado" value={novo.imagemUrl ? "Foto enviada com sucesso" : ""} className="w-full p-2.5 bg-zinc-100/50 border border-zinc-200 rounded-xl text-xs font-medium text-zinc-400 pointer-events-none truncate" />
             </div>
           </div>
 
@@ -368,17 +430,21 @@ try {
           <button 
             type="button" 
             onClick={handleSalvarProduto} 
-            className={`w-full sm:w-auto px-5 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider transition-colors flex items-center justify-center gap-2 shadow-sm text-white ${idEmEdicao ? 'bg-amber-600 hover:bg-amber-700' : 'bg-zinc-900 hover:bg-emerald-800'}`}
+            disabled={sincronizando}
+            className={`w-full sm:w-auto px-5 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider transition-colors flex items-center justify-center gap-2 shadow-sm text-white disabled:opacity-50 ${idEmEdicao ? 'bg-amber-600 hover:bg-amber-700' : 'bg-zinc-900 hover:bg-emerald-800'}`}
           >
-            <Check className="w-4 h-4" /> {idEmEdicao ? 'Salvar Alterações' : 'Fixar na Vitrine'}
+            <Check className="w-4 h-4" /> {sincronizando ? 'Publicando...' : idEmEdicao ? 'Salvar Alterações' : 'Fixar na Vitrine'}
           </button>
         </div>
       </div>
 
       {/* VITRINE DE PRODUTOS */}
       <div className="space-y-3">
-        <h4 className="text-xs font-black uppercase text-zinc-400 tracking-wider border-b pb-2">
+        <h4 className="text-xs font-black uppercase text-zinc-400 tracking-wider border-b pb-2 flex items-center gap-2">
           Visualização do Catálogo Ativo ({produtos.length} Materiais)
+          {sincronizando && <span className="text-amber-600 normal-case">Sincronizando com o servidor...</span>}
+          {!sincronizando && nuvemOk === true && <span className="text-emerald-600 normal-case flex items-center gap-1"><Cloud className="w-3.5 h-3.5" /> Publicado para todos</span>}
+          {!sincronizando && nuvemOk === false && <span className="text-rose-600 normal-case flex items-center gap-1"><CloudOff className="w-3.5 h-3.5" /> Só neste navegador — falha ao publicar</span>}
         </h4>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
@@ -404,7 +470,6 @@ try {
 
               <div className="p-5 flex-1 flex flex-col justify-between space-y-4">
                 <div className="space-y-2.5">
-                  {/* 🟢 CORRIGIDO: Mapeamento de texto elegante para todas as categorias no card */}
                   <div>
                     <span className={`text-[9px] font-black uppercase tracking-wider px-2 py-0.5 rounded border ${
                       prod.categoria === 'INNATURA' ? 'bg-teal-50 text-teal-700 border-teal-100' :
