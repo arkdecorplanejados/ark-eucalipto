@@ -1,0 +1,254 @@
+'use client';
+
+import { useState, useEffect } from 'react';
+import { useParams } from 'next/navigation';
+import { Phone, ArrowLeft, ShieldCheck, Layers, Flame, Trees } from 'lucide-react';
+import Link from 'next/link';
+
+interface ProdutoVitrine {
+  id: string;
+  titulo: string;
+  categoria: 'INNATURA' | 'TRATADO' | 'RURAL' | 'LENHA';
+  descricao: string;
+  imagemUrl: string;
+  preco: string;
+}
+
+// URL do backend (Render em produção, localhost em desenvolvimento)
+const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
+
+// Mesmos padrões da lista, para o caso de não haver nada no servidor
+// nem no navegador. As fotos estão em frontend/public/images/produtos/
+const DADOS_INICIAIS: ProdutoVitrine[] = [
+  { id: 'p1', titulo: 'Escora de Eucalipto In Natura 3m', categoria: 'INNATURA', descricao: 'Material selecionado de alta resistência, ideal para escoramento de lajes e estruturas de concreto na construção civil.', imagemUrl: '/images/produtos/escora-in-natura.jpg', preco: 'R$ 12,50' },
+  { id: 'p2', titulo: 'Mourão de Eucalipto Autoclavado 2,20m', categoria: 'TRATADO', descricao: 'Madeira tratada in autoclave com CCA, garantindo imunidade contra cupins, brocas e apodrecimento por umidade.', imagemUrl: '/images/produtos/mourao-autoclavado.jpg', preco: 'R$ 35,00' },
+  { id: 'p3', titulo: 'Poste de Eucalipto Duplo B Rural', categoria: 'RURAL', descricao: 'Postes robustos para eletrificação rural, estruturação de galpões e cercamentos de grande porte.', imagemUrl: '/images/produtos/poste-duplo-b-rural.jpg', preco: 'R$ 150,00' },
+];
+
+const mapearCategoria = (cat: string): ProdutoVitrine['categoria'] => {
+  const c = (cat || '').toLowerCase();
+  if (c === 'tratado') return 'TRATADO';
+  if (c === 'rural') return 'RURAL';
+  if (c === 'lenha') return 'LENHA';
+  return 'INNATURA';
+};
+
+// Preço em campo próprio (etapa 3, loja do Instagram)
+const formatarPreco = (valor: any): string | null => {
+  const v = String(valor || '').trim();
+  if (!v || v.toLowerCase() === 'sob consulta') return null;
+  return v.startsWith('R$') ? v : `R$ ${v}`;
+};
+
+export default function ProdutoDetalhePage() {
+  const params = useParams();
+  const id = String(params?.id || '');
+  const [produto, setProduto] = useState<ProdutoVitrine | null>(null);
+  const [outros, setOutros] = useState<ProdutoVitrine[]>([]);
+  const [carregando, setCarregando] = useState(true);
+
+  const otimizarImagemUrl = (url: string) => {
+    if (!url) return '';
+    if (url.includes('cloudinary.com') && !url.includes('f_auto')) {
+      return url.replace('/image/upload/', '/image/upload/f_auto,q_auto/');
+    }
+    return url;
+  };
+
+  useEffect(() => {
+    const carregar = async () => {
+      // 1º servidor (Firestore, via backend) — vale para todos os visitantes
+      try {
+        const res = await fetch(`${API_URL}/api/site/config`);
+        if (res.ok) {
+          const config = await res.json();
+          const lista = ((config?.produtosVitrine || []) as any[])
+            .filter((p: any) => p.visivel !== false)
+            .map((p: any) => ({
+              id: String(p.id || ''),
+              titulo: p.nome || p.titulo || 'Produto Ark Eucalipto',
+              categoria: mapearCategoria(p.categoria),
+              descricao: p.descricao || '',
+              imagemUrl: p.imagemUrl || '',
+              preco: p.preco || '',
+            }));
+          const achado = lista.find((p) => p.id === id);
+          if (achado) {
+            setProduto(achado);
+            setOutros(lista.filter((p) => p.id !== id));
+            setCarregando(false);
+            return;
+          }
+        }
+      } catch (e) {
+        console.error('Não foi possível carregar o produto do servidor.', e);
+      }
+
+      // 2º navegador (localStorage) — só vale neste navegador
+      try {
+        const dadosLocais = localStorage.getItem('ark_eucalipto_produtos');
+        if (dadosLocais) {
+          const lista = JSON.parse(dadosLocais) as ProdutoVitrine[];
+          const achado = lista.find((p) => String(p.id) === id);
+          if (achado) {
+            setProduto({ ...achado, preco: achado.preco || '' });
+            setOutros(lista.filter((p) => String(p.id) !== id));
+            setCarregando(false);
+            return;
+          }
+        }
+      } catch { /* cai para o padrão abaixo */ }
+
+      // 3º padrão com foto — vem no código do site
+      const achado = DADOS_INICIAIS.find((p) => p.id === id);
+      setProduto(achado || null);
+      setOutros(DADOS_INICIAIS.filter((p) => p.id !== id));
+      setCarregando(false);
+    };
+
+    carregar();
+  }, [id]);
+
+  const handleSolicitarCotacao = (nomeProduto: string) => {
+    const mensagem = encodeURIComponent(`Olá! Gostaria de solicitar um orçamento e checar a disponibilidade do lote para o produto: ${nomeProduto}.`);
+    window.open(`https://wa.me/5577998060448?text=${mensagem}`, '_blank');
+  };
+
+  if (carregando) {
+    return (
+      <div className="bg-white min-h-screen text-zinc-800 flex items-center justify-center">
+        <p className="text-sm text-zinc-400 font-medium">Carregando produto...</p>
+      </div>
+    );
+  }
+
+  if (!produto) {
+    return (
+      <div className="bg-white min-h-screen text-zinc-800 flex flex-col items-center justify-center gap-4 px-4 text-center">
+        <h1 className="text-xl font-serif font-black text-zinc-900">Produto não encontrado</h1>
+        <p className="text-sm text-zinc-500">Este produto pode ter sido removido da vitrine.</p>
+        <Link href="/produtos" className="inline-flex items-center gap-1.5 text-xs font-black text-white uppercase tracking-wider bg-zinc-900 px-4 py-3 rounded-xl">
+          <ArrowLeft className="w-3.5 h-3.5" /> Voltar para o catálogo
+        </Link>
+      </div>
+    );
+  }
+
+  const preco = formatarPreco(produto.preco);
+
+  return (
+    <div className="bg-white min-h-screen text-zinc-800 antialiased selection:bg-emerald-50 selection:text-emerald-800">
+      <div className="max-w-7xl mx-auto px-4 py-8">
+        <Link
+          href="/produtos"
+          className="inline-flex items-center gap-1.5 text-xs font-black text-zinc-500 uppercase tracking-wider hover:text-emerald-700 transition-colors mb-6"
+        >
+          <ArrowLeft className="w-3.5 h-3.5" /> Voltar para o catálogo
+        </Link>
+
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
+          {/* 🖼️ Foto do produto */}
+          <div className="bg-zinc-50 border border-zinc-200 rounded-2xl overflow-hidden flex items-center justify-center min-h-[320px]">
+            {produto.imagemUrl ? (
+              <img
+                src={otimizarImagemUrl(produto.imagemUrl)}
+                alt={produto.titulo}
+                className="w-full h-full object-cover"
+              />
+            ) : (
+              <div className="flex flex-col items-center gap-2 text-zinc-300 py-16">
+                <Layers className="w-8 h-8 stroke-[1.2]" />
+                <span className="text-[10px] font-black text-zinc-400 tracking-widest uppercase">Ark Eucalipto</span>
+              </div>
+            )}
+          </div>
+
+          {/* 📋 Informações do produto */}
+          <div className="space-y-5">
+            <span className={`text-[10px] font-black uppercase tracking-wider px-2.5 py-1 rounded border inline-flex items-center gap-1 ${
+              produto.categoria === 'INNATURA' ? 'bg-teal-50 text-teal-700 border-teal-100' :
+              produto.categoria === 'TRATADO' ? 'bg-emerald-50 text-emerald-800 border-emerald-100' :
+              produto.categoria === 'RURAL' ? 'bg-amber-50 text-amber-800 border-amber-100' :
+              'bg-orange-50 text-orange-800 border-orange-100'
+            }`}>
+              {produto.categoria === 'TRATADO' && <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 stroke-[2.5]" />}
+              {produto.categoria === 'INNATURA' && <Trees className="w-3.5 h-3.5 text-teal-600" />}
+              {produto.categoria === 'LENHA' && <Flame className="w-3.5 h-3.5 text-orange-600" />}
+              {produto.categoria === 'TRATADO' ? 'Tratado Autoclave' : produto.categoria}
+            </span>
+
+            <h1 className="text-2xl md:text-3xl font-serif font-black text-zinc-900 leading-tight">
+              {produto.titulo}
+            </h1>
+
+            <p className="text-sm text-zinc-500 leading-relaxed">
+              {produto.descricao}
+            </p>
+
+            {/* 💲 Preço em campo próprio (etapa 3) */}
+            {preco ? (
+              <p className="text-3xl font-black text-emerald-800 leading-none">
+                {preco} <span className="text-sm font-bold text-zinc-500">a peça</span>
+              </p>
+            ) : (
+              <p className="text-xl font-bold text-zinc-500">Sob consulta</p>
+            )}
+
+            <button
+              type="button"
+              onClick={() => handleSolicitarCotacao(produto.titulo)}
+              aria-label={`Solicitar cotação via WhatsApp para o produto ${produto.titulo}`}
+              className="w-full sm:w-auto bg-zinc-900 text-white hover:bg-emerald-700 px-6 py-4 rounded-xl text-sm font-black uppercase tracking-wider transition-colors flex items-center justify-center gap-2 shadow-sm"
+            >
+              <Phone className="w-4 h-4" /> Solicitar Cotação no WhatsApp
+            </button>
+
+            <p className="text-xs text-zinc-400 leading-relaxed">
+              Retirada imediata em Vitória da Conquista (BA), com entrega para todo o Brasil. Chama no WhatsApp (77) 99806-0448 e faz sua cotação.
+            </p>
+          </div>
+        </div>
+
+        {/* 🔗 Outros produtos */}
+        {outros.length > 0 && (
+          <div className="mt-16">
+            <h2 className="text-lg font-serif font-black text-zinc-900 mb-6">Outros produtos</h2>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+              {outros.slice(0, 3).map((outro) => (
+                <Link
+                  key={outro.id}
+                  href={`/produtos/${outro.id}`}
+                  className="bg-white border border-zinc-200 rounded-2xl overflow-hidden shadow-sm hover:shadow-md hover:-translate-y-1 transition-all duration-300 group"
+                >
+                  <div className="h-44 w-full bg-zinc-50 overflow-hidden">
+                    {outro.imagemUrl ? (
+                      <img
+                        src={otimizarImagemUrl(outro.imagemUrl)}
+                        alt={outro.titulo}
+                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                      />
+                    ) : (
+                      <div className="w-full h-full flex items-center justify-center text-zinc-300">
+                        <Layers className="w-6 h-6 stroke-[1.2]" />
+                      </div>
+                    )}
+                  </div>
+                  <div className="p-5 space-y-2">
+                    <h3 className="text-sm font-serif font-black text-zinc-900 leading-tight group-hover:text-emerald-800 transition-colors">
+                      {outro.titulo}
+                    </h3>
+                    {(() => { const p = formatarPreco(outro.preco); return p ? (
+                      <p className="text-base font-black text-emerald-800">{p} <span className="text-xs font-bold text-zinc-500">a peça</span></p>
+                    ) : (
+                      <p className="text-sm font-bold text-zinc-500">Sob consulta</p>
+                    ); })()}
+                  </div>
+                </Link>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
