@@ -48,6 +48,7 @@ import siteRoutes from './routes/site.js';
 import financeRoutes from './routes/finance.js';
 // 🟢 ETAPA 4: Rotas de pedidos e checkout Pix (Mercado Pago)
 import pedidosRoutes from './routes/pedidos.js';
+import { registrarErroMercadoPago } from './lib/mercadopago.js';
 
 const app = express();
 const PORT = process.env.PORT || 3001;
@@ -158,7 +159,10 @@ app.get('/api/health', (req: Request, res: Response) => {
 
 // Middleware Global de Erros
 app.use((err: Error, req: Request, res: Response, next: NextFunction) => {
-  console.error('❌ Erro interno do servidor:', err.message);
+  // Registra o erro completo (status, causa e resposta da API),
+  // não só err.message — o Mercado Pago devolve "internal_error"
+  // sem detalhe quando só a mensagem é registrada.
+  registrarErroMercadoPago('erro interno do servidor', err);
   res.status(500).json({
     error: 'Internal Server Error',
     message: process.env.NODE_ENV === 'development' ? err.message : 'Algo deu errado no servidor.'

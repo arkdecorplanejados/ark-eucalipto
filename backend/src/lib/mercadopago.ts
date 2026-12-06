@@ -44,3 +44,39 @@ export function getExpiracaoPixMinutos(): number {
   const v = Number(process.env.PIX_EXPIRACAO_MINUTOS || '30');
   return Number.isFinite(v) && v > 0 ? v : 30;
 }
+
+// ---------- Diagnóstico de erros do Mercado Pago ----------
+// O SDK v2 devolve erros (ApiException) com `status` HTTP,
+// `cause` (lista de { code, description }) e `api_response`.
+// Registrar só `error.message` esconde o motivo real: em
+// produção o log mostrava apenas "internal_error", sem código
+// nem detalhe do Mercado Pago. Este helper extrai os campos
+// úteis para o log. Nunca inclui credenciais: só campos de
+// erro da resposta da API.
+export function detalharErroMercadoPago(erro: any): Record<string, unknown> {
+  const detalhe: Record<string, unknown> = {
+    nome: erro?.name,
+    mensagem: erro?.message,
+  };
+  if (erro?.status !== undefined) detalhe.statusHttp = erro.status;
+  if (erro?.cause !== undefined) detalhe.causa = erro.cause;
+  const resposta = erro?.api_response;
+  if (resposta) {
+    detalhe.respostaApi = {
+      status: resposta.status,
+      corpo: resposta.response ?? resposta.data ?? undefined,
+    };
+  }
+  if (erro?.stack) {
+    detalhe.pilha = String(erro.stack).split('\n').slice(0, 3).join(' | ');
+  }
+  return detalhe;
+}
+
+export function registrarErroMercadoPago(contexto: string, erro: any): void {
+  try {
+    console.error(`[Mercado Pago] ${contexto}:`, JSON.stringify(detalharErroMercadoPago(erro)));
+  } catch {
+    console.error(`[Mercado Pago] ${contexto}:`, erro?.message || erro);
+  }
+}

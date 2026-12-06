@@ -20,6 +20,7 @@ import {
   mercadoPagoConfigurado,
   getUrlWebhookMercadoPago,
   getExpiracaoPixMinutos,
+  registrarErroMercadoPago,
 } from '../lib/mercadopago.js';
 
 // Express 5 tipa req.params como string | string[]; normaliza para string.
@@ -367,7 +368,7 @@ export const criarPagamentoPix = async (req: Request, res: Response, next: NextF
       reutilizado: false,
     });
   } catch (error: any) {
-    console.error('Erro ao criar pagamento Pix:', error?.message || error);
+    registrarErroMercadoPago('criar pagamento Pix', error);
     next(error);
   }
 };
@@ -497,7 +498,7 @@ export const webhookMercadoPago = async (req: Request, res: Response, next: Next
 
     res.status(200).json({ message: 'Webhook processado.' });
   } catch (error: any) {
-    console.error('Erro no webhook do Mercado Pago:', error?.message || error);
+    registrarErroMercadoPago('webhook Mercado Pago', error);
     // 500 faz o Mercado Pago reenviar a notificação depois.
     res.status(500).json({ error: 'Falha ao processar webhook.' });
   }
