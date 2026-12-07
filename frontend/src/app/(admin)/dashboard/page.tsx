@@ -274,7 +274,7 @@ function Bloco3D({
   const dy = 7;
   const topoY = baseY - altura;
   return (
-    <g className="bloco-3d" style={{ animationDelay: atraso, opacity }}>
+    <g className="bloco-3d" style={{ animationDelay: atraso, opacity: opacidade }}>
       {/* lateral direita (mais escura) */}
       <polygon
         points={`${x + largura},${topoY} ${x + largura + dx},${topoY - dy} ${x + largura + dx},${baseY - dy} ${x + largura},${baseY}`}
