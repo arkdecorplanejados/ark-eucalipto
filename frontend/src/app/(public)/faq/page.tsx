@@ -21,7 +21,10 @@ export default function FAQPage() {
 
   // 🌲 Configurações de fallback inicial alinhadas ao padrão de design do site
   const [configBanner, setConfigBanner] = useState<ParallaxConfig>({
-    titulo: "DÚVIDAS FREQUENTES",
+    // 🟢 SEO (A9): H1 padrão com palavra-chave. O Google (sem
+    // localStorage) vê este título; o título salvo no painel
+    // continua valendo quando existir.
+    titulo: 'Dúvidas frequentes sobre eucalipto em Vitória da Conquista (BA)',
     subtitulo: "Esclareça suas principais dúvidas técnicas e comerciais sobre o nosso eucalipto tratado e logística",
     imagemUrl: "https://images.unsplash.com/photo-1448375240586-882707db888b?w=1600&auto=format&fit=crop&q=80",
     whatsappCTA: ""
@@ -36,7 +39,7 @@ export default function FAQPage() {
       
       if (faqCms) {
         setConfigBanner({
-          titulo: faqCms.titulo?.toUpperCase() || "DÚVIDAS FREQUENTES",
+          titulo: faqCms.titulo?.toUpperCase() || 'Dúvidas frequentes sobre eucalipto em Vitória da Conquista (BA)',
           subtitulo: faqCms.subtitulo || "Esclareça suas principais dúvidas técnicas e comerciais sobre o nosso eucalipto",
           imagemUrl: faqCms.imagemUrl || "https://images.unsplash.com/photo-1448375240586-882707db888b?w=1600&auto=format&fit=crop&q=80",
           whatsappCTA: faqCms.whatsappCTA || parsed.parallax?.logistica?.whatsappCTA || ""
