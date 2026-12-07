@@ -1,58 +1,109 @@
 import { MetadataRoute } from 'next';
+import {
+  IDS_PRODUTOS_CONHECIDOS,
+  SITE_URL,
+  buscarProdutosVitrine,
+} from '@/lib/seo';
+
+// 🟢 SEO (A3/A4/A8): sitemap corrigido.
+// - /sobre REMOVIDO: a página não existe (404) e desperdiçava
+//   rastreamento do Google.
+// - /faq e as 6 páginas de produto INCLUÍDAS.
+// - lastModified com a data REAL da última alteração de cada
+//   página (último commit no GitHub, conferido em 07/12/2026).
+//   NUNCA usar new Date() aqui: o Google passa a ignorar o
+//   lastmod quando ele muda a cada acesso. Ao alterar o conteúdo
+//   de uma página, atualizar a data dela abaixo.
+// - Produtos: data da última atualização conhecida da vitrine
+//   (preços confirmados em 06/12/2026); atualizar quando a
+//   vitrine mudar.
+const ULTIMA_ALTERACAO: Record<string, string> = {
+  '/': '2026-12-06',
+  '/produtos': '2026-12-06',
+  '/diferenciais': '2026-12-06',
+  '/rodovias': '2026-12-06',
+  '/contato': '2026-06-30',
+  '/faq': '2026-12-06',
+  '/politica-de-privacidade': '2026-07-06',
+  '/politica-de-devolucao': '2026-12-06',
+};
+const ULTIMA_ALTERACAO_PRODUTOS = '2026-12-06';
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   // 🟢 Ajustado para bater exatamente com o domínio principal na Vercel (com www)
-  const baseUrl = 'https://www.arkeucalipto.com.br'; 
+  const baseUrl = SITE_URL;
 
-  return [
+  // URLs dos produtos: de preferência as do servidor (se um produto
+  // novo entrar na vitrine, ele aparece no sitemap sozinho). Se o
+  // backend não responder em 5s (Render adormecido), usa os 6 IDs
+  // conhecidos — o sitemap nunca sai vazio.
+  let idsProdutos = IDS_PRODUTOS_CONHECIDOS;
+  try {
+    const produtos = await buscarProdutosVitrine();
+    if (produtos.length > 0) {
+      idsProdutos = produtos.map((p) => p.id);
+    }
+  } catch {
+    // mantém os IDs conhecidos
+  }
+
+  const paginas: MetadataRoute.Sitemap = [
     {
       url: `${baseUrl}`,
-      lastModified: new Date(),
+      lastModified: ULTIMA_ALTERACAO['/'],
       changeFrequency: 'weekly',
-      priority: 1.0, 
+      priority: 1.0,
     },
     {
       url: `${baseUrl}/produtos`,
-      lastModified: new Date(),
+      lastModified: ULTIMA_ALTERACAO['/produtos'],
       changeFrequency: 'weekly',
-      priority: 0.9, 
+      priority: 0.9,
     },
+    ...idsProdutos.map((id) => ({
+      url: `${baseUrl}/produtos/${id}`,
+      lastModified: ULTIMA_ALTERACAO_PRODUTOS,
+      changeFrequency: 'weekly' as const,
+      priority: 0.8,
+    })),
     {
       url: `${baseUrl}/diferenciais`,
-      lastModified: new Date(),
+      lastModified: ULTIMA_ALTERACAO['/diferenciais'],
       changeFrequency: 'monthly',
-      priority: 0.8, 
+      priority: 0.8,
     },
     {
       url: `${baseUrl}/rodovias`,
-      lastModified: new Date(),
+      lastModified: ULTIMA_ALTERACAO['/rodovias'],
       changeFrequency: 'monthly',
-      priority: 0.8, 
+      priority: 0.8,
     },
     {
-      url: `${baseUrl}/sobre`,
-      lastModified: new Date(),
+      url: `${baseUrl}/faq`,
+      lastModified: ULTIMA_ALTERACAO['/faq'],
       changeFrequency: 'monthly',
-      priority: 0.7, 
+      priority: 0.7,
     },
     {
       url: `${baseUrl}/contato`,
-      lastModified: new Date(),
+      lastModified: ULTIMA_ALTERACAO['/contato'],
       changeFrequency: 'monthly',
-      priority: 0.7, 
+      priority: 0.7,
     },
     {
       url: `${baseUrl}/politica-de-privacidade`,
-      lastModified: new Date(),
+      lastModified: ULTIMA_ALTERACAO['/politica-de-privacidade'],
       changeFrequency: 'monthly',
-      priority: 0.5, 
+      priority: 0.5,
     },
     // 🟢 ETAPA 4: Política de devolução (exigida para a loja do Instagram)
     {
       url: `${baseUrl}/politica-de-devolucao`,
-      lastModified: new Date(),
+      lastModified: ULTIMA_ALTERACAO['/politica-de-devolucao'],
       changeFrequency: 'monthly',
-      priority: 0.5, 
+      priority: 0.5,
     },
   ];
+
+  return paginas;
 }
