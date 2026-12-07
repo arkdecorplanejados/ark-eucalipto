@@ -1,0 +1,238 @@
+// ============================================================
+// 🔍 SEO — dados compartilhados (só leitura, sem segredos)
+// ============================================================
+// Funções de SERVIDOR para metadados e JSON-LD (sitemap, layouts
+// de produto e FAQ). Tudo aqui é dado público da vitrine e da
+// empresa: preços, produtos, endereço e telefone comerciais.
+// Nenhum token, chave ou senha — nunca colocar segredo aqui.
+//
+// Uso: importar de layouts (Server Components) e do sitemap.ts.
+// NÃO importar de componentes 'use client'.
+
+import { cache } from 'react';
+import { precoTextoParaCentavos, formatarCentavos } from './precos';
+
+export const SITE_URL = 'https://www.arkeucalipto.com.br';
+export const OG_IMAGE = '/images/og-ark-eucalipto.jpg';
+export const OG_IMAGE_ALT =
+  'Ark Eucalipto — Mourões de eucalipto in natura e tratado em Vitória da Conquista (BA)';
+
+export const EMPRESA = {
+  nome: 'Ark Eucalipto',
+  telefone: '+55-77-99806-0448',
+  telefoneExibicao: '(77) 99806-0448',
+  email: 'contato@arkeucalipto.com.br',
+  rua: 'Rua Calcutá II, quadra A, lote 06 — Ibirapuera',
+  cidade: 'Vitória da Conquista',
+  estado: 'BA',
+  cep: '45075-375',
+  // Link "Ver no Google Maps" (busca pelo endereço; sem place_id fixo)
+  mapsUrl:
+    'https://www.google.com/maps/search/?api=1&query=Ark+Eucalipto+Rua+Calcut%C3%A1+II+Ibirapuera+Vit%C3%B3ria+da+Conquista+BA',
+  // Sem latitude/longitude: as coordenadas antigas eram do escritório
+  // (Av. Guanambi, 3583). Adicionar o geo do pátio quando ele estiver
+  // marcado no Google Maps.
+};
+
+export interface ProdutoSeo {
+  id: string;
+  titulo: string;
+  descricao: string;
+  imagemUrl: string;
+  precoTexto: string; // ex.: "7,00"
+  precoCentavos: number | null;
+  precoFormatado: string | null; // ex.: "R$ 7,00"
+  visivel: boolean;
+}
+
+const API_URL =
+  process.env.NEXT_PUBLIC_API_URL || 'https://ark-eucalipto-backend.onrender.com';
+
+function normalizarProduto(p: any): ProdutoSeo {
+  const centavos = precoTextoParaCentavos(p?.preco);
+  return {
+    id: String(p?.id || ''),
+    titulo: String(p?.nome || p?.titulo || 'Produto Ark Eucalipto'),
+    descricao: String(p?.descricao || ''),
+    imagemUrl: String(p?.imagemUrl || ''),
+    precoTexto: String(p?.preco || ''),
+    precoCentavos: centavos,
+    precoFormatado: centavos === null ? null : formatarCentavos(centavos),
+    visivel: p?.visivel !== false,
+  };
+}
+
+async function buscarConfig(): Promise<any | null> {
+  try {
+    const res = await fetch(`${API_URL}/api/site/config`, {
+      next: { revalidate: 3600 },
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!res.ok) return null;
+    return await res.json();
+  } catch {
+    return null;
+  }
+}
+
+// Lista da vitrine no servidor (só visíveis). Com cache de 1h e
+// timeout de 5s: se o backend (Render) estiver adormecido, quem
+// chama recebe [] e usa o fallback — nunca trava a página.
+export const buscarProdutosVitrine = cache(async (): Promise<ProdutoSeo[]> => {
+  const config = await buscarConfig();
+  const lista = (config?.produtosVitrine || []).filter((p: any) => p?.visivel !== false);
+  return lista.map(normalizarProduto).filter((p) => p.id);
+});
+
+export const buscarProdutoPorId = cache(
+  async (id: string): Promise<ProdutoSeo | null> => {
+    const lista = await buscarProdutosVitrine();
+    return lista.find((p) => p.id === id) || null;
+  }
+);
+
+// IDs da vitrine confirmados no servidor em 07/12/2026 — fallback
+// quando o backend não responde, para sitemap e metadados nunca
+// ficarem vazios. Atualizar se um produto for criado ou removido.
+export const IDS_PRODUTOS_CONHECIDOS = [
+  'prod_1796525583031', // Mourão In Natura BT 6-8 2,20m — R$ 7,00
+  'prod_1796525553699', // Mourão In Natura BT 8-10 2,20m — R$ 9,00
+  'prod_1796525523985', // Mourão In Natura BT 10-12 2,20m — R$ 12,00
+  'p1', // Escora In Natura BT 8-10 3m — R$ 12,50
+  'p2', // Mourão Autoclavado BT 10-12 2,20m — R$ 35,00
+  'p3', // Poste Duplo B Rural — R$ 150,00
+];
+
+// Preço numérico para o JSON-LD (schema.org exige número, ex.: 7.00)
+export function precoParaJsonLd(centavos: number | null): string | null {
+  if (centavos === null) return null;
+  return (centavos / 100).toFixed(2);
+}
+
+// ------------------------------------------------------------
+// JSON-LD LocalBusiness — empresa + pátio (endereço, telefone,
+// horários e área atendida). Horários e coordenadas conferidos
+// no Perfil da Empresa no Google (07/12/2026).
+// ------------------------------------------------------------
+export function jsonLdLocalBusiness() {
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'LocalBusiness',
+    name: EMPRESA.nome,
+    description:
+      'Mourões de eucalipto in natura e tratado, escoras e postes para cercas, currais, galpões e construção civil. Retirada no pátio em Vitória da Conquista (BA) ou entrega para todo o Brasil.',
+    url: SITE_URL,
+    telephone: EMPRESA.telefone,
+    email: EMPRESA.email,
+    address: {
+      '@type': 'PostalAddress',
+      streetAddress: EMPRESA.rua,
+      addressLocality: EMPRESA.cidade,
+      addressRegion: EMPRESA.estado,
+      postalCode: EMPRESA.cep,
+      addressCountry: 'BR',
+    },
+    // Sem bloco geo: as coordenadas antigas eram do escritório
+    // (Av. Guanambi, 3583). Adicionar quando o pátio estiver marcado
+    // no Google Maps.
+    openingHoursSpecification: [
+      {
+        '@type': 'OpeningHoursSpecification',
+        dayOfWeek: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'],
+        opens: '08:00',
+        closes: '18:00',
+      },
+      {
+        '@type': 'OpeningHoursSpecification',
+        dayOfWeek: 'Saturday',
+        opens: '08:00',
+        closes: '12:00',
+      },
+    ],
+    areaServed: {
+      '@type': 'AdministrativeArea',
+      name: 'Brasil',
+    },
+    priceRange: 'R$ 7 - R$ 150',
+    sameAs: [
+      'https://www.instagram.com/arkeucalipto',
+      'https://www.facebook.com/arkeucalipto',
+    ],
+  };
+}
+
+// ------------------------------------------------------------
+// JSON-LD Product + Offer — preço e disponibilidade do produto.
+// Sem preço no servidor ("Sob Consulta"), emite só o Product.
+// ------------------------------------------------------------
+export function jsonLdProduto(p: ProdutoSeo) {
+  const preco = precoParaJsonLd(p.precoCentavos);
+  const produto: Record<string, unknown> = {
+    '@context': 'https://schema.org',
+    '@type': 'Product',
+    name: p.titulo,
+    description:
+      p.descricao ||
+      `${p.titulo} — Ark Eucalipto, Vitória da Conquista (BA). Retirada no pátio ou entrega para todo o Brasil.`,
+    brand: { '@type': 'Brand', name: 'Ark Eucalipto' },
+  };
+  if (p.imagemUrl && p.imagemUrl.startsWith('http')) {
+    produto.image = p.imagemUrl;
+  }
+  if (preco !== null) {
+    produto.offers = {
+      '@type': 'Offer',
+      url: `${SITE_URL}/produtos/${p.id}`,
+      priceCurrency: 'BRL',
+      price: preco,
+      availability: 'https://schema.org/InStock',
+      itemCondition: 'https://schema.org/NewCondition',
+    };
+  }
+  return produto;
+}
+
+// ------------------------------------------------------------
+// JSON-LD FAQPage — as 4 perguntas exibidas na página /faq
+// (texto idêntico ao da página; se mudar a página, mudar aqui).
+// ------------------------------------------------------------
+export const FAQ_ITENS = [
+  {
+    pergunta: 'Qual a durabilidade média do eucalipto tratado em autoclave?',
+    resposta:
+      'O eucalipto tratado em autoclave com composto CCA possui uma vida útil estimada superior a 20 anos, mesmo quando em contato direto com o solo, umidade e intempéries. O processo vácuo-pressão imuniza a madeira contra fungos, cupins e brocas.',
+  },
+  {
+    pergunta: 'Vocês trabalham com entrega direta no pátio ou na obra?',
+    resposta:
+      'Sim! Gerenciamos toda a logística de carregamento e transporte estruturado. Realizamos entregas programadas de lotes fechados diretamente na sua propriedade rural, fazenda ou canteiro de obras na região, garantindo o alinhamento seguro da carga.',
+  },
+  {
+    pergunta: 'Qual a diferença entre a madeira In Natura e a Tratada?',
+    resposta:
+      'A madeira In Natura é o eucalipto bruto, excelente para uso temporário e rápido na construção civil, como escoramentos de laje de curto prazo. A madeira Tratada passa pelo tratamento industrial na autoclave, sendo indicada para estruturas permanentes (mourões de cerca, postes, galpões e fundações) devido à sua altíssima resistência e imunidade.',
+  },
+  {
+    pergunta: 'Como funcionam as formas de pagamento e faturamento de lotes?',
+    resposta:
+      'Trabalhamos com opções flexíveis via PIX, transferências bancárias seguras e cartões de crédito/débito. Para empresas de engenharia, construtoras e produtores rurais, oferecemos condições de faturamento direto mediante análise de crédito integrada pelo nosso painel de gestão administrativa.',
+  },
+];
+
+export function jsonLdFaq() {
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'FAQPage',
+    mainEntity: FAQ_ITENS.map((item) => ({
+      '@type': 'Question',
+      name: item.pergunta,
+      acceptedAnswer: { '@type': 'Answer', text: item.resposta },
+    })),
+  };
+}
+
+// Serializa JSON-LD com segurança para dentro de <script>
+// (escapa "<" para o JSON não conseguir fechar a tag).
+export function serializarJsonLd(obj: unknown): string {
+  return JSON.stringify(obj).replace(/</g, '\\u003c');
+}
