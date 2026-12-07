@@ -815,7 +815,7 @@ function CartaoKpi({
 }) {
   return (
     <div
-      className="cartao-3d animacao-entrada group relative h-full overflow-hidden rounded-3xl border border-white/10 bg-[#0E2418] p-5 shadow-[0_18px_40px_rgba(0,0,0,0.45)] sm:p-6"
+      className={`cartao-3d ${carregando ? '' : 'animacao-entrada'} group relative h-full overflow-hidden rounded-3xl border border-white/10 bg-[#0E2418] p-5 shadow-[0_18px_40px_rgba(0,0,0,0.45)] sm:p-6`}
       style={{ animationDelay: atraso }}
     >
       <div className={`absolute inset-x-0 top-0 h-1 ${barra}`} />
@@ -1209,11 +1209,11 @@ export default function DashboardPage() {
     <div className="-m-4 min-h-[calc(100vh-4rem)] bg-[#050D08] text-zinc-100 sm:-m-6 md:-m-8">
       <style>{`
         @keyframes subirSuave { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: translateY(0); } }
-        .animacao-entrada { animation: subirSuave 0.5s ease both; }
+        .animacao-entrada { animation: subirSuave 0.5s ease backwards; }
         @keyframes crescerBloco { from { transform: scaleY(0); } to { transform: scaleY(1); } }
-        .bloco-3d { transform-box: fill-box; transform-origin: 50% 100%; animation: crescerBloco 0.7s cubic-bezier(.22,1,.36,1) both; }
+        .bloco-3d { transform-box: fill-box; transform-origin: 50% 100%; animation: crescerBloco 0.7s cubic-bezier(.22,1,.36,1) backwards; }
         @keyframes surgir { from { opacity: 0; } to { opacity: 1; } }
-        .surgir { animation: surgir 0.8s ease both; }
+        .surgir { animation: surgir 0.8s ease backwards; }
         .cartao-3d { transition: transform .35s ease, box-shadow .35s ease, border-color .35s ease; }
         .cartao-3d:hover { transform: perspective(900px) rotateX(3deg) translateY(-4px); border-color: rgba(47,214,122,0.25); box-shadow: 0 26px 55px rgba(0,0,0,0.6); }
         /* MARCAÇÃO SUAVE (pedido do dono): ativo = verde bem
