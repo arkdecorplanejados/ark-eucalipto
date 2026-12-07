@@ -169,7 +169,7 @@ export default function DashboardLayout({
       >
         <div>
           <div className="h-16 flex items-center border-b border-emerald-900/60 px-5 gap-3 overflow-hidden whitespace-nowrap">
-            <span className="w-3.5 h-3.5 rounded-full bg-emerald-400 shadow-md shadow-emerald-400/50 flex-shrink-0" />
+            <img src="/images/logo-ark.jpg" alt="Ark Eucalipto" className="h-9 w-9 rounded-full object-cover flex-shrink-0 ring-1 ring-emerald-400/30" />
             {sidebarAberta && (
               <span className="font-serif font-bold text-white tracking-wide text-lg transition-opacity duration-300">
                 Ark Eucalipto
