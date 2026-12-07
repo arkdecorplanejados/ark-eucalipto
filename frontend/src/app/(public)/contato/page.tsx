@@ -193,9 +193,12 @@ export default function ContatoPage() {
             <form onSubmit={handleEnviarLead} className="space-y-6">
               
               <div className="space-y-1 border-b border-zinc-100 pb-4">
-                <h2 className="text-xl font-serif font-black text-zinc-900 uppercase tracking-tight">
-                  Solicitar Orçamento Direto
-                </h2>
+                {/* 🟢 SEO (A9): a página não tinha H1 ("Solicitar
+                    Orçamento Direto" era H2). Virou H1 com palavra-chave,
+                    mantendo o mesmo visual. */}
+                <h1 className="text-xl font-serif font-black text-zinc-900 uppercase tracking-tight">
+                  Solicitar orçamento de eucalipto em Vitória da Conquista (BA)
+                </h1>
                 <p className="text-zinc-400 text-xs">
                   Preencha os dados de pátio abaixo para calcular cubagem e logística ($m^3$).
                 </p>
@@ -281,4 +284,4 @@ export default function ContatoPage() {
 
     </div>
   );
-}
+            }
