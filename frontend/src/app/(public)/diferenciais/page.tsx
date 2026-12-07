@@ -13,7 +13,10 @@ interface ParallaxConfig {
 
 export default function DiferenciaisPage() {
   const [configParallax, setConfigParallax] = useState<ParallaxConfig>({
-    titulo: "NOSSOS DIFERENCIAIS",
+    // 🟢 SEO (A9): o H1 já existia aqui (a auditoria não o viu), mas
+    // era genérico. Padrão agora com palavra-chave; o título salvo
+    // no painel continua valendo quando existir.
+    titulo: 'Diferenciais do eucalipto tratado em Vitória da Conquista (BA)',
     subtitulo: "A robustez e a tecnologia por trás da nossa madeira tratada",
     imagemUrl: "https://images.unsplash.com/photo-1542601906990-b4d3fb778b09?w=1600&auto=format&fit=crop&q=80",
     whatsappCTA: "" 
@@ -37,7 +40,7 @@ export default function DiferenciaisPage() {
 
       if (logisticaCms) {
         setConfigParallax({
-          titulo: logisticaCms.titulo?.toUpperCase() || "NOSSOS DIFERENCIAIS",
+          titulo: logisticaCms.titulo?.toUpperCase() || 'Diferenciais do eucalipto tratado em Vitória da Conquista (BA)',
           subtitulo: logisticaCms.subtitulo || "A robustez e a tecnologia por trás da nossa madeira tratada",
           imagemUrl: logisticaCms.imagemUrl || "https://images.unsplash.com/photo-1542601906990-b4d3fb778b09?w=1600&auto=format&fit=crop&q=80",
           whatsappCTA: logisticaCms.whatsappCTA || "" 
@@ -88,7 +91,7 @@ export default function DiferenciaisPage() {
   return (
     <div className="bg-white min-h-screen text-zinc-800 antialiased selection:bg-emerald-50 selection:text-emerald-800">
       
-      {/* 🌲 BANNER PARALLAX OTIMIZADO COM SUPORTE A IMAGENS LEVES E AGILIDADE DE RENDERIZAÇÃO */}
+      {/* 🌲 BANNER PARALLAX PREMIUM OTIMIZADO COM SUPORTE A IMAGENS LEVES E AGILIDADE DE RENDERIZAÇÃO */}
       <div 
         className="relative h-[280px] md:h-[340px] bg-fixed bg-cover bg-center flex items-center justify-center overflow-hidden transition-all duration-500"
         style={{ backgroundImage: `url('${otimizarImagemUrl(configParallax.imagemUrl)}')` }}
