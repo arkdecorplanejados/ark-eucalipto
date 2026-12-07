@@ -52,7 +52,10 @@ export default function ProdutosPublicoPage() {
   const [categoriaAtiva, setCategoriaAtiva] = useState<string>('TODOS');
   
   const [configBanner, setConfigBanner] = useState<ParallaxConfig>({
-    titulo: "NOSSO CATÁLOGO",
+    // 🟢 SEO (A9): H1 padrão com palavra-chave. O Google (sem
+    // localStorage) vê este título; o título salvo no painel
+    // continua valendo quando existir.
+    titulo: 'Mourões, escoras e postes de eucalipto em Vitória da Conquista (BA)',
     subtitulo: "Confira nossa linha completa de eucalipto estrutural in natura, materiais tratados e biomassa de alta performance.",
     imagemUrl: "https://images.unsplash.com/photo-1601597111158-2fceff292cdc?w=1600&auto=format&fit=crop&q=80"
   });
@@ -113,7 +116,7 @@ export default function ProdutosPublicoPage() {
 
       if (catalogoCms) {
         setConfigBanner({
-          titulo: catalogoCms.titulo?.toUpperCase() || "NOSSO CATÁLOGO",
+          titulo: catalogoCms.titulo?.toUpperCase() || 'Mourões, escoras e postes de eucalipto em Vitória da Conquista (BA)',
           subtitulo: catalogoCms.subtitulo || "Confira nossa linha completa de eucalipto estrutural in natura, materiais tratados e biomassa",
           imagemUrl: catalogoCms.imagemUrl || "https://images.unsplash.com/photo-1601597111158-2fceff292cdc?w=1600&auto=format&fit=crop&q=80"
         });
@@ -282,4 +285,4 @@ export default function ProdutosPublicoPage() {
 
     </div>
   );
-}
+        }
