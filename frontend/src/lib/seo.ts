@@ -11,6 +11,11 @@
 
 import { cache } from 'react';
 import { precoTextoParaCentavos, formatarCentavos } from './precos';
+// 🟢 SSR (A5): mapeamento de categoria e tipo da vitrine vivem
+// no módulo puro ./produtos-padrao (importável do servidor e do
+// cliente). O tipo é só tipo — não cria ciclo em tempo de execução.
+import { mapearCategoria } from './produtos-padrao';
+import type { ProdutoVitrine } from './produtos-padrao';
 
 export const SITE_URL = 'https://www.arkeucalipto.com.br';
 export const OG_IMAGE = '/images/og-ark-eucalipto.jpg';
@@ -37,6 +42,9 @@ export const EMPRESA = {
 export interface ProdutoSeo {
   id: string;
   titulo: string;
+  // 🟢 SSR (A5): categoria no vocabulário da vitrine, para as
+  // páginas servidoras montarem os cards sem um segundo mapeamento.
+  categoria: ProdutoVitrine['categoria'];
   descricao: string;
   imagemUrl: string;
   precoTexto: string; // ex.: "7,00"
@@ -53,12 +61,28 @@ function normalizarProduto(p: any): ProdutoSeo {
   return {
     id: String(p?.id || ''),
     titulo: String(p?.nome || p?.titulo || 'Produto Ark Eucalipto'),
+    categoria: mapearCategoria(p?.categoria),
     descricao: String(p?.descricao || ''),
     imagemUrl: String(p?.imagemUrl || ''),
     precoTexto: String(p?.preco || ''),
     precoCentavos: centavos,
     precoFormatado: centavos === null ? null : formatarCentavos(centavos),
     visivel: p?.visivel !== false,
+  };
+}
+
+// 🟢 SSR (A5): converte o produto do servidor para o formato que
+// os componentes clientes já usam hoje (mesmos campos, mesma ordem
+// de exibição). O preço vai como texto cru ("7,00") — a formatação
+// "R$ 7,00" continua sendo feita no cliente, como antes.
+export function paraProdutoVitrine(p: ProdutoSeo): ProdutoVitrine {
+  return {
+    id: p.id,
+    titulo: p.titulo,
+    categoria: p.categoria,
+    descricao: p.descricao,
+    imagemUrl: p.imagemUrl,
+    preco: p.precoTexto,
   };
 }
 
@@ -74,6 +98,16 @@ async function buscarConfig(): Promise<any | null> {
     return null;
   }
 }
+
+// 🟢 SSR (A5): expõe a config crua do servidor para as páginas
+// servidoras que precisam de campos fora da vitrine (ex.:
+// /rodovias usa `whatsapp` e a lista completa de produtos para
+// filtrar a categoria 'infraestrutura'). Mesmo cache de 1h e
+// timeout de 5s de buscarProdutosVitrine — null quando o backend
+// não responde, e quem chama usa o fallback.
+export const buscarConfigSite = cache(async (): Promise<any | null> => {
+  return buscarConfig();
+});
 
 // Lista da vitrine no servidor (só visíveis). Com cache de 1h e
 // timeout de 5s: se o backend (Render) estiver adormecido, quem
