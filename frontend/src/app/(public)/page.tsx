@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { Search, Calculator } from 'lucide-react';
+import Link from 'next/link';
 import Diferenciais from '@/components/Diferenciais';
 import Setores from '@/components/Setores';
 import CalculadoraMadeira from '@/components/CalculadoraMadeira';
@@ -119,6 +120,10 @@ export default function PublicPage() {
     return prod.visivel && bateCat && bateTermo;
   });
 
+  // 🟢 SEO (A12): só os produtos do servidor têm página própria
+  // (/produtos/[id]); os 3 produtos de fallback (prod-1/2/3) não têm.
+  const temPaginaProduto = (id: string) => !!id && !id.startsWith('prod-');
+
   return (
     <div className="w-full animate-fadeIn">
       {/* 🌳 1. HERO PRINCIPAL */}
@@ -160,8 +165,12 @@ export default function PublicPage() {
           </span>
 
           <div className="min-h-[150px] flex flex-col justify-center">
+            {/* 🟢 SEO (A9): H1 FIXO e com palavra-chave. Antes o H1 era o
+                título do slide (mudava se o painel mudasse o slide) e
+                não tinha "mourão" nem a cidade. O título do slide
+                continua existindo no painel, mas não é mais o H1. */}
             <h1 className="text-4xl md:text-6xl font-serif font-black leading-tight max-w-4xl mx-auto text-stone-100 transition-all duration-700">
-              {config?.slides?.[slideAtivo]?.titulo || 'Ark Eucalipto In Natura'}
+              Mourões de eucalipto in natura e tratado em Vitória da Conquista (BA)
             </h1>
             <p className="text-base md:text-xl text-stone-200 max-w-2xl mx-auto font-normal leading-relaxed mt-4 transition-all duration-700">
               {config?.slides?.[slideAtivo]?.subtitulo ||
@@ -314,7 +323,11 @@ export default function PublicPage() {
                       {!['rural', 'innatura', 'lenha'].includes(prod.categoria) && prod.categoria}
                     </span>
                     <h3 className="font-serif font-black text-xl text-white tracking-tight leading-snug group-hover:text-emerald-400 transition-colors">
-                      {prod.nome}
+                      {temPaginaProduto(prod.id) ? (
+                        <Link href={`/produtos/${prod.id}`}>{prod.nome}</Link>
+                      ) : (
+                        prod.nome
+                      )}
                     </h3>
                     <p className="text-xs text-stone-400 leading-relaxed line-clamp-3">
                       {prod.descricao || 'Madeira robusta de alta densidade selecionada diretamente na fonte pautada no manejo sustentável.'}
@@ -326,6 +339,15 @@ export default function PublicPage() {
                       <span className="text-[10px] uppercase font-black tracking-wider text-zinc-500">Preço Pátio:</span>
                       <span className="text-emerald-400 font-serif font-black text-lg">{prod.preco || 'Sob Consulta'}</span>
                     </div>
+                    {/* 🟢 SEO (A12): link interno para a página do produto */}
+                    {temPaginaProduto(prod.id) && (
+                      <Link
+                        href={`/produtos/${prod.id}`}
+                        className="block text-xs font-bold text-emerald-400 hover:text-emerald-300 underline underline-offset-2"
+                      >
+                        Ver detalhes do produto →
+                      </Link>
+                    )}
                     <a
                       href={`https://wa.me/${whatsappLimpo}?text=Olá!%20Gostaria%20de%20solicitar%20um%20orçamento%20para%20o%20material:%20${encodeURIComponent(
                         prod.nome
