@@ -11,7 +11,7 @@ interface ProdutoVitrine {
   descricao: string;
   imagemUrl: string;
   preco: string;
-  etiqueta?: 'promocao' | 'baixou-preco';
+  etiqueta?: '' | 'promocao' | 'baixou-preco';
 }
 
 interface ParallaxConfig {
