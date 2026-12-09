@@ -138,8 +138,19 @@ export default function PedidoPage() {
           </span>
           {pago && (
             <p className="text-sm text-zinc-500 leading-relaxed">
-              Recebemos seu pagamento. A Ark vai preparar seu pedido e falar com você no WhatsApp
-              para combinar a retirada ou a entrega.
+              {/* 🚚 Frete primeiro (C6): retirada mantém o texto atual;
+                  entrega não fala mais em "combinar" — o frete já está pago. */}
+              {pedido.entrega === 'RETIRADA' ? (
+                <>
+                  Recebemos seu pagamento. A Ark vai preparar seu pedido e falar com você no WhatsApp
+                  para combinar a retirada ou a entrega.
+                </>
+              ) : (
+                <>
+                  Recebemos seu pagamento <strong className="text-zinc-700">(produtos + frete)</strong>.
+                  A Ark vai preparar seu pedido e avisar quando sair para entrega.
+                </>
+              )}
             </p>
           )}
         </div>
