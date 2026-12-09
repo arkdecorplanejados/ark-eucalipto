@@ -163,7 +163,7 @@ export default function DiferenciaisPage() {
             aria-label="Iniciar cotação de madeira tratada via WhatsApp" // 🟢 Acessibilidade garantida
             className="w-full md:w-auto whitespace-nowrap bg-emerald-700 hover:bg-emerald-800 text-white px-6 py-3 rounded-xl text-xs font-black uppercase tracking-wider transition-colors flex items-center justify-center gap-2 shadow-sm"
           >
-            <Phone className="w-4 h-4" /> Alinhar Carga
+            <Phone className="w-4 h-4" /> Cotar no WhatsApp
           </button>
         </div>
       </div>

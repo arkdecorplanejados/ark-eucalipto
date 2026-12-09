@@ -13,7 +13,7 @@
 // devolução no pátio para quem retirou no pátio.
 
 import Link from 'next/link';
-import { ArrowLeft, RefreshCcw, ShieldCheck, Package, Truck, Wallet, MessageCircle } from 'lucide-react';
+import { ArrowLeft, RefreshCcw, ShieldCheck, Package, Truck, Wallet, MessageCircle, Trees } from 'lucide-react';
 
 export default function PoliticaDevolucaoPage() {
   const dataAtual = new Date().toLocaleDateString('pt-BR', { year: 'numeric', month: 'long' });
@@ -100,7 +100,7 @@ export default function PoliticaDevolucaoPage() {
 
           <section className="space-y-3">
             <h2 className="text-xl font-serif font-black text-zinc-900 tracking-tight flex items-center gap-2">
-              🌲 4. A madeira é um produto natural
+              <Trees className="w-4 h-4 text-emerald-700" /> 4. A madeira é um produto natural
             </h2>
             <p>
               O eucalipto é madeira natural: pequenas variações de tonalidade, veios, nós e diâmetro

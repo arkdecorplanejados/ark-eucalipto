@@ -254,10 +254,10 @@ export default function ContatoPage() {
                   value={categoria} onChange={e => setCategoria(e.target.value)} 
                   className="w-full p-3 bg-zinc-50/60 border border-zinc-200 rounded-xl text-xs font-bold text-zinc-700 focus:outline-none focus:border-zinc-400 focus:bg-white transition-all shadow-sm cursor-pointer"
                 >
-                  <option value="tratado">🛡️ Eucalipto Tratado (Autoclave / Mourões Premium)</option>
-                  <option value="rural">🌲 Linha Rural (Mourões / Estacas In Natura)</option>
-                  <option value="innatura">🪵 In Natura (Escoras de Laje / Vigas)</option>
-                  <option value="lenha">🔥 Biomassa / Lenha Industrial</option>
+                  <option value="tratado">Eucalipto Tratado (Autoclave / Mourões Premium)</option>
+                  <option value="rural">Linha Rural (Mourões / Estacas In Natura)</option>
+                  <option value="innatura">In Natura (Escoras de Laje / Vigas)</option>
+                  <option value="lenha">Biomassa / Lenha Industrial</option>
                 </select>
               </div>
 

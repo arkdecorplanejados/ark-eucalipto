@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { ArrowLeft, ShieldCheck, Lock, Eye } from 'lucide-react';
+import { ArrowLeft, ShieldCheck, Lock, Eye, Share2 } from 'lucide-react';
 
 export default function PoliticaPrivacidadePage() {
   const dataAtual = new Date().toLocaleDateString('pt-BR', { year: 'numeric', month: 'long' });
@@ -60,7 +60,7 @@ export default function PoliticaPrivacidadePage() {
 
           <section className="space-y-3">
             <h2 className="text-xl font-serif font-black text-zinc-900 tracking-tight flex items-center gap-2">
-              🦖 3. Compartilhamento e Armazenamento
+              <Share2 className="w-4 h-4 text-emerald-700" /> 3. Compartilhamento e Armazenamento
             </h2>
             <p>
               Não vendemos, trocamos ou transferimos seus dados pessoais para terceiros. Todas as informações coletadas para orçamentos ou faturamento são armazenadas em ambientes digitais seguros e protegidos, utilizadas estritamente para o alinhamento logístico e operacional de pedidos.
