@@ -8,11 +8,10 @@
 // que recebe os dados como props e mantém o mesmo comportamento
 // de antes (efeito de atualização da config).
 //
-// Hoje não há nenhum produto com categoria 'infraestrutura' na
-// vitrine (os 6 são innatura/tratado/rural), então a lista SSR é
-// a mensagem "Nenhum produto..." — igual ao comportamento atual
-// no navegador. Quando o dono criar um produto dessa categoria no
-// painel, ele aparece no HTML inicial automaticamente.
+// A seção de produtos de infraestrutura foi removida do cliente
+// (não há nenhum produto dessa categoria na vitrine — os 6 são
+// innatura/tratado/rural). A lista SSR continua sendo buscada e
+// passada como prop, mas não é mais exibida.
 //
 // Renderização dinâmica: o HTML é montado a cada requisição e o
 // fetch do backend tem cache de 1h (mesmo da lib/seo).
