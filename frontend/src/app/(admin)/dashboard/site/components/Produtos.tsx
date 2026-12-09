@@ -11,6 +11,7 @@ interface ProdutoVitrine {
   descricao: string;
   imagemUrl: string;
   preco: string;
+  etiqueta?: 'promocao' | 'baixou-preco';
 }
 
 interface ParallaxConfig {
@@ -67,6 +68,7 @@ export default function ProdutosComponent({ dados, setDados }: ComponenteProps) 
         // 💲 Preço em campo próprio (etapa 3, loja do Instagram).
         // Vazio = "Sob Consulta" no servidor e na página pública.
         preco: (p.preco || '').trim() ? (p.preco || '').trim() : 'Sob Consulta',
+        etiqueta: p.etiqueta || '',
         visivel: true,
       }));
       const payload = { ...configAtual, produtosVitrine: produtosNuvem };
@@ -104,7 +106,7 @@ export default function ProdutosComponent({ dados, setDados }: ComponenteProps) 
     }
   }, []);
 
-  const [novo, setNovo] = useState({ titulo: '', categoria: 'INNATURA' as 'INNATURA' | 'TRATADO' | 'RURAL' | 'LENHA', descricao: '', imagemUrl: '', preco: '' });
+  const [novo, setNovo] = useState({ titulo: '', categoria: 'INNATURA' as 'INNATURA' | 'TRATADO' | 'RURAL' | 'LENHA', descricao: '', imagemUrl: '', preco: '', etiqueta: '' as '' | 'promocao' | 'baixou-preco' });
 
   // 🗜️ COMPRESSOR AUTOMÁTICO DE IMAGENS (Evita estouro de limite "entity too large" no Node)
   const comprimirImagem = (base64Str: string, callback: (resultado: string) => void) => {
@@ -227,7 +229,7 @@ try {
     if (idEmEdicao) {
       listaAtualizada = produtos.map(p => 
         p.id === idEmEdicao 
-          ? { ...p, titulo: novo.titulo, categoria: novo.categoria, descricao: novo.descricao, imagemUrl: novo.imagemUrl, preco: novo.preco.trim() }
+          ? { ...p, titulo: novo.titulo, categoria: novo.categoria, descricao: novo.descricao, imagemUrl: novo.imagemUrl, preco: novo.preco.trim(), etiqueta: novo.etiqueta || '' }
           : p
       );
       setIdEmEdicao(null);
@@ -238,14 +240,14 @@ try {
         categoria: novo.categoria,
         descricao: novo.descricao,
         imagemUrl: novo.imagemUrl.trim(),
-        preco: novo.preco.trim()
+        preco: novo.preco.trim(), etiqueta: novo.etiqueta || ''
       };
       listaAtualizada = [novoItem, ...produtos];
     }
 
     setProdutos(listaAtualizada);
     localStorage.setItem('ark_eucalipto_produtos', JSON.stringify(listaAtualizada));
-    setNovo({ titulo: '', categoria: 'INNATURA', descricao: '', imagemUrl: '', preco: '' });
+    setNovo({ titulo: '', categoria: 'INNATURA', descricao: '', imagemUrl: '', preco: '', etiqueta: '' });
     // ☁️ Publica a lista no servidor para todos os visitantes verem
     await sincronizarComNuvem(listaAtualizada);
   };
@@ -257,14 +259,14 @@ try {
       categoria: prod.categoria,
       descricao: prod.descricao,
       imagemUrl: prod.imagemUrl,
-      preco: prod.preco || ''
+      preco: prod.preco || '', etiqueta: prod.etiqueta || ''
     });
     window.scrollTo({ top: 380, behavior: 'smooth' });
   };
 
   const handleCancelarEdicao = () => {
     setIdEmEdicao(null);
-    setNovo({ titulo: '', categoria: 'INNATURA', descricao: '', imagemUrl: '', preco: '' });
+    setNovo({ titulo: '', categoria: 'INNATURA', descricao: '', imagemUrl: '', preco: '', etiqueta: '' });
   };
 
   const handleDeletar = async (id: string) => {
@@ -405,8 +407,22 @@ try {
             />
           </div>
 
-          <div className="md:col-span-5 space-y-1">
-            <label className="text-[9px] font-black uppercase text-zinc-400">Foto do Lote / Produto</label>
+          <div className="md:col-span-2 space-y-1">
+          <label className="text-[9px] font-black uppercase text-zinc-400">Etiqueta de promoção</label>
+          <select
+            value={novo.etiqueta}
+            onChange={e => setNovo({ ...novo, etiqueta: e.target.value as '' | 'promocao' | 'baixou-preco' })}
+            className="w-full p-2.5 bg-white border rounded-xl text-xs font-bold text-zinc-700"
+            >
+          <option value="">Sem etiqueta</option>
+          <option value="promocao">🏷️ Promoção</option>
+          <option value="baixou-preco">📉 Baixou preço</optio
+                                                       n>
+          </select>
+          </div>
+          <div classNam
+                           e="md:col-span-3 space-y-1">
+          <label className="text-[9px] font-black uppercase text-zinc-400">Foto do Lote / Produto</label>
             <div className="flex gap-2">
               <input type="file" ref={arquivoInputRef} accept="image/*" onChange={handleTratarArquivo} className="hidden" />
               <button
@@ -506,6 +522,14 @@ try {
                        prod.categoria === 'INNATURA' ? '🌲 IN NATURA' :
                        prod.categoria === 'RURAL' ? '🚜 MOURÃO / CONSTRUÇÃO' : '🔥 LENHA / BIOMASSA'}
                     </span>
+                    {prod.etiqueta === 'promocao' && (
+              <span className="text-[9px] font-black uppercase tracking-wider px-2 py-0.5 rounded border bg-amber-100 text-amber-800 border-amber-200">
+              🏷️ Promoção</span>
+              )}
+                    {prod.etiqueta === 'baixou-preco' && (
+              <span className="text-[9px] font-black uppercase tracking-wider px-2 py-0.5 rounded border bg-emerald-100 text-emerald-800 border-emerald-200">
+              📉 Baixou preço</span>
+              )}
                   </div>
 
                   <h5 className="text-sm font-serif font-black text-zinc-900 leading-tight group-hover:text-emerald-800 transition-colors break-words">
