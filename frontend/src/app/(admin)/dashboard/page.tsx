@@ -858,6 +858,10 @@ export default function DashboardPage() {
   const [pedidos, setPedidos] = useState<any[]>([]);
   const [despesas, setDespesas] = useState<any[]>([]);
   const [vitrine, setVitrine] = useState<ProdutoVitrine[]>([]);
+  // Estoque do pátio (retrato do agora — fora do filtro de período).
+  // GET /api/estoque/resumo: array na ordem da vitrine, estoqueAtual
+  // null quando o produto ainda não tem movimentação.
+  const [estoque, setEstoque] = useState<any[]>([]);
   const [carregando, setCarregando] = useState(true);
   // Falhas por fonte (ex.: ['financeiro']) — a tela mostra o aviso e
   // exibe "—" só nos números da fonte que falhou, nunca zero falso.
@@ -874,10 +878,11 @@ export default function DashboardPage() {
     setFalhas([]);
     const falhasLocais: string[] = [];
     try {
-      const [resLeads, resPedidos, resConfig] = await Promise.all([
+      const [resLeads, resPedidos, resConfig, resEstoque] = await Promise.all([
         apiFetch('/api/leads').catch(() => null),
         apiFetch('/api/pedidos').catch(() => null),
         apiFetch('/api/site/config').catch(() => null),
+        apiFetch('/api/estoque/resumo').catch(() => null),
       ]);
 
       if (resLeads && resLeads.ok) {
@@ -902,6 +907,15 @@ export default function DashboardPage() {
         setVitrine(Array.isArray(lista) ? lista : []);
       } else {
         falhasLocais.push('vitrine');
+      }
+
+      // Estoque do pátio: retrato do agora, sem filtro de período.
+      // O resumo devolve o array cru (não embrulhado).
+      if (resEstoque && resEstoque.ok) {
+        const dataEstoque = await resEstoque.json();
+        setEstoque(Array.isArray(dataEstoque) ? dataEstoque : []);
+      } else {
+        falhasLocais.push('estoque');
       }
 
       // /api/finance exige ?month=YYYY-MM — buscamos todos os meses
@@ -1180,6 +1194,16 @@ export default function DashboardPage() {
   );
 
   const falhou = (fonte: string) => falhas.includes(fonte);
+
+  // Totais do estoque (retrato do agora — nunca filtrados por período).
+  const totaisEstoque = useMemo(() => {
+    const comSaldo = estoque.filter((p) => p.estoqueAtual !== null && p.estoqueAtual !== undefined);
+    return {
+      totalUnidades: comSaldo.reduce((s, p) => s + (Number(p.estoqueAtual) || 0), 0),
+      abaixoDoMinimo: estoque.filter((p) => p.abaixoDoMinimo === true).length,
+      semCadastro: estoque.filter((p) => p.estoqueAtual === null || p.estoqueAtual === undefined).length,
+    };
+  }, [estoque]);
 
   const nomeLead = (lead: any) =>
     lead.nome || lead.cliente || lead.contato || lead.empresa || lead.email || 'Cliente';
@@ -1566,6 +1590,83 @@ export default function DashboardPage() {
               extrairValor={extrairValor}
             />
           </div>
+        </div>
+
+        {/* 4b. ESTOQUE DO PÁTIO — retrato do agora, fora do período */}
+        <div
+          className="animacao-entrada relative rounded-3xl border border-white/10 bg-[#0E2418] p-6 shadow-[0_18px_40px_rgba(0,0,0,0.45)] sm:p-7"
+          style={{ animationDelay: '345ms' }}
+        >
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+            <div className="min-w-0">
+              <h3 className="text-xl font-extrabold tracking-tight text-white">Estoque do Pátio</h3>
+              <p className="mt-0.5 text-xs text-zinc-500">
+                Quantidade atual por produto — o âmbar é estoque abaixo do mínimo e o vermelho é produto sem estoque. O saldo é a soma de todas as movimentações.
+              </p>
+            </div>
+            <a
+              href="/dashboard/produtos"
+              className="shrink-0 whitespace-nowrap rounded-full border border-emerald-400/30 bg-emerald-400/10 px-3 py-1.5 text-xs font-bold text-emerald-100 transition-colors hover:bg-emerald-400/20 self-start"
+            >
+              Gerenciar estoque →
+            </a>
+          </div>
+          {carregando ? (
+            <div className="mt-5 space-y-2">
+              {[0, 1, 2].map((i) => (
+                <div key={i} className="h-11 w-full animate-pulse rounded-xl bg-white/[0.06]" />
+              ))}
+            </div>
+          ) : falhou('estoque') ? (
+            <div className="mt-5 flex flex-col items-center justify-center gap-3 rounded-2xl border border-dashed border-white/10 py-8 text-center">
+              <p className="text-xs font-medium text-zinc-400">Não foi possível carregar o estoque.</p>
+              <button
+                type="button"
+                onClick={carregarDados}
+                className="rounded-xl border border-emerald-400/30 bg-emerald-400/10 px-4 py-2 text-xs font-bold text-emerald-100 transition-colors hover:bg-emerald-400/20"
+              >
+                Tentar novamente
+              </button>
+            </div>
+          ) : estoque.length === 0 ? (
+            <p className="mt-5 text-xs text-zinc-500">Nenhum produto no resumo de estoque.</p>
+          ) : (
+            <>
+              <p className="mt-5 text-sm text-zinc-300">
+                <span className="font-extrabold text-white">{totaisEstoque.totalUnidades} unidades no pátio</span>
+                {' · '}
+                {totaisEstoque.abaixoDoMinimo} {totaisEstoque.abaixoDoMinimo === 1 ? 'produto abaixo do mínimo' : 'produtos abaixo do mínimo'}
+                {' · '}
+                {totaisEstoque.semCadastro} sem estoque cadastrado
+              </p>
+              <ul className="mt-4 divide-y divide-white/5">
+                {estoque.map((p) => {
+                  const semCadastro = p.estoqueAtual === null || p.estoqueAtual === undefined;
+                  const semEstoque = !semCadastro && Number(p.estoqueAtual) === 0;
+                  return (
+                    <li key={p.produtoId} className="flex items-center justify-between gap-3 py-3">
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-bold text-white">{p.titulo}</p>
+                        <p className="text-[11px] text-zinc-500">mín. {Number(p.estoqueMinimo) || 0} un.</p>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-3">
+                        {semCadastro ? (
+                          <span className="rounded-full bg-white/10 px-2.5 py-1 text-[11px] font-bold text-zinc-300">Sem cadastro</span>
+                        ) : semEstoque ? (
+                          <span className="rounded-full bg-red-500/15 px-2.5 py-1 text-[11px] font-bold text-red-300">Sem estoque</span>
+                        ) : p.abaixoDoMinimo ? (
+                          <span className="rounded-full bg-amber-500/15 px-2.5 py-1 text-[11px] font-bold text-amber-300">Abaixo do mínimo</span>
+                        ) : null}
+                        <span className={`text-xl font-extrabold tracking-tight ${semCadastro ? 'text-zinc-500' : semEstoque ? 'text-red-300' : p.abaixoDoMinimo ? 'text-amber-300' : 'text-white'}`}>
+                          {semCadastro ? '—' : `${Number(p.estoqueAtual)} un.`}
+                        </span>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            </>
+          )}
         </div>
 
         {/* 5. TABELAS RÁPIDAS: ÚLTIMOS LEADS E ÚLTIMAS DESPESAS */}
