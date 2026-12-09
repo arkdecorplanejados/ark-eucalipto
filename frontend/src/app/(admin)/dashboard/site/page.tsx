@@ -3,7 +3,7 @@
 import { useState, useEffect } from 'react';
 import Geral from './components/Geral';
 import Slides from './components/Slides';
-import Produtos from './components/Produtos';
+import TopoProdutos from './components/TopoProdutos';
 import Pedidos from './components/Pedidos'; // 🟢 ETAPA 4: Visão de pedidos da loja
 import NotasFiscais from './components/NotasFiscais';
 import Calendario from './components/Calendario'; 
@@ -25,7 +25,7 @@ export default function CMSPage() {
       logistica: { titulo: '', subtitulo: '', imagemUrl: '' },
       catalogo: { titulo: '', subtitulo: '', imagemUrl: '' }
     },
-    faq: [], produtosVitrine: []
+    faq: []
   });
   const [carregando, setCarregando] = useState(true);
   const [salvando, setSalvando] = useState(false);
@@ -36,14 +36,16 @@ export default function CMSPage() {
       .then(res => res.ok ? res.json() : null)
       .then(data => {
         if (data) {
+          // A lista de produtos vive na tela única /dashboard/produtos
+          // e não entra no estado do Gerenciar Site.
+          const { produtosVitrine: _produtosIgnorados, ...resto } = data;
           setDados({
-            ...data,
+            ...resto,
             menu: data.menu || [], // 🟢 Garante sincronia do menu do Navbar
             parallax: data.parallax || {
               logistica: { titulo: '', subtitulo: '', imagemUrl: '' },
               catalogo: { titulo: '', subtitulo: '', imagemUrl: '' }
-            },
-            produtosVitrine: data.produtosVitrine || []
+            }
           });
         }
         setCarregando(false);
@@ -55,14 +57,20 @@ export default function CMSPage() {
   }, []);
 
   // 💾 Salva as abas de layout no Firebase remoto
+  // A lista de produtos NÃO vai neste payload: ela é gerenciada
+  // na tela única /dashboard/produtos. O updateConfig usa
+  // set(..., { merge: true }), então omitir produtosVitrine
+  // preserva a lista do servidor (e nunca regrava por cima dela
+  // uma cópia desatualizada).
   const handleSalvar = async () => {
     setSalvando(true);
     try {
+      const { produtosVitrine: _produtosIgnorados, ...payload } = dados;
       // 🔒 ETAPA 2 SEGURANÇA: escrita de gestão com idToken.
       const res = await apiFetch('/api/site/config/atualizar', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(dados)
+        body: JSON.stringify(payload)
       });
       if (!res.ok) throw new Error();
       alert('✅ Alterações do site salvas com sucesso!');
@@ -87,7 +95,7 @@ export default function CMSPage() {
     { id: 'navbar', label: '🧭 Menu (Navbar)' }, // 🟢 Nova aba adicionada
     { id: 'notas', label: '📑 Notas Fiscais' }, 
     { id: 'calendario', label: '🗓️ Agenda & Atividades' },
-    { id: 'produtos', label: 'Vitrine do Pátio' },
+    { id: 'topo', label: 'Topo da página de produtos' },
     { id: 'pedidos', label: '🛒 Pedidos' }, // 🟢 ETAPA 4: Pedidos da loja (Pix)
     { id: 'slides', label: 'Slides/Banners (Hero)' },
     { id: 'diferenciais', label: 'Diferenciais' },
@@ -139,7 +147,7 @@ export default function CMSPage() {
         {abaAtiva === 'notas' && <NotasFiscais />}
         {abaAtiva === 'calendario' && <Calendario />}
         {abaAtiva === 'slides' && <Slides dados={dados} setDados={setDados} />}
-        {abaAtiva === 'produtos' && <Produtos dados={dados} setDados={setDados} />}
+        {abaAtiva === 'topo' && <TopoProdutos dados={dados} setDados={setDados} />}
         {abaAtiva === 'pedidos' && <Pedidos />} {/* 🟢 ETAPA 4: Pedidos da loja */}
         {abaAtiva === 'diferenciais' && <Diferenciais dados={dados} setDados={setDados} />}
         {abaAtiva === 'faq' && <FAQAdmin dados={dados} setDados={setDados} />}
