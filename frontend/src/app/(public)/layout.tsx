@@ -9,15 +9,15 @@ import {
 } from '@/lib/seo';
 
 // 🚀 Metadados padronizados com o 'www' oficial do Search Console
-// 🟢 SEO (A1/A2/A6/A7): o canonical '/' FOI REMOVIDO daqui — ele valia
-// para TODAS as páginas públicas e dizia ao Google que /produtos,
-// /diferenciais, /contato etc. eram cópias da home. Cada página
-// agora tem o seu próprio canonical no seu layout (ex.:
-// (public)/produtos/layout.tsx). A home fica sem canonical
-// explícito (o Google usa a própria URL), porque esta página é
+// 🟢 SEO: o canonical '/' aqui é o PADRÃO das páginas públicas —
+// ele vale só para a home e para páginas sem layout próprio.
+// Cada página com layout próprio tem o seu canonical e o do layout
+// mais específico vence (ex.: (public)/produtos/layout.tsx).
+// A home fica com este canonical porque a sua page.tsx é
 // 'use client' e não pode exportar metadados próprios.
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
+  alternates: { canonical: '/' },
   title: 'Ark Eucalipto | Eucalipto In Natura, Mourões e Lenha Premium',
   description:
     'Especialistas em eucalipto in natura de alta durabilidade para cercas, mourões rurais e fornecimento de lenha selecionada em Vitória da Conquista - BA.',
