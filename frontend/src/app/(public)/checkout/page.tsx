@@ -56,7 +56,14 @@ export default function CheckoutPage() {
   const [cpf, setCpf] = useState('');
   const [telefone, setTelefone] = useState('');
   const [email, setEmail] = useState('');
-  const [entrega, setEntrega] = useState<'RETIRADA' | 'ENTREGA'>('RETIRADA');
+  // Sem opção pré-selecionada: o cliente TEM que escolher retirada
+  // ou entrega para continuar (antes a retirada já vinha marcada e
+  // o formulário de endereço passava batido).
+  const [entrega, setEntrega] = useState<'RETIRADA' | 'ENTREGA' | null>(null);
+  // Busca de endereço pelo CEP (ViaCEP, pública e sem chave).
+  const [buscandoCep, setBuscandoCep] = useState(false);
+  const [cepErro, setCepErro] = useState('');
+  const cepBuscadoRef = useRef('');
   const [cep, setCep] = useState('');
   const [logradouro, setLogradouro] = useState('');
   const [numeroEndereco, setNumeroEndereco] = useState('');
@@ -99,12 +106,49 @@ export default function CheckoutPage() {
     return () => clearInterval(t);
   }, [etapa, pix]);
 
+  // Preenche rua, bairro, cidade e UF pelo CEP. Não sobrescreve o
+  // número nem o complemento (o ViaCEP não os devolve).
+  const buscarEnderecoPorCep = async (cepDigitos: string) => {
+    if (cepDigitos.length !== 8) return;
+    setBuscandoCep(true);
+    setCepErro('');
+    try {
+      const res = await fetch(`https://viacep.com.br/ws/${cepDigitos}/json/`);
+      const dados = await res.json().catch(() => ({}));
+      if (!res.ok || (dados as any)?.erro) {
+        setCepErro('CEP não encontrado — preencha o endereço manualmente.');
+        return;
+      }
+      const d = dados as any;
+      if (d?.logradouro) setLogradouro(d.logradouro);
+      if (d?.bairro) setBairro(d.bairro);
+      if (d?.localidade) setCidade(d.localidade);
+      if (d?.uf) setUf(String(d.uf).toUpperCase());
+    } catch {
+      setCepErro('Não foi possível buscar o endereço — preencha manualmente.');
+    } finally {
+      setBuscandoCep(false);
+    }
+  };
+
+  // Dispara a busca quando o CEP completa 8 dígitos (uma só vez
+  // por CEP, para não refazer a chamada a cada tecla).
+  const aoDigitarCep = (valorMascarado: string) => {
+    setCep(valorMascarado);
+    const digitos = somenteDigitos(valorMascarado);
+    if (digitos.length === 8 && cepBuscadoRef.current !== digitos) {
+      cepBuscadoRef.current = digitos;
+      buscarEnderecoPorCep(digitos);
+    }
+  };
+
   const validarFormulario = (): string | null => {
     if (nome.trim().length < 2) return 'Informe seu nome completo.';
     if (!cpfValido(cpf)) return 'CPF inválido. Confira os 11 dígitos.';
     if (somenteDigitos(telefone).length < 10) return 'Informe um telefone/WhatsApp válido com DDD.';
     if (!emailValido(email)) return 'Informe um e-mail válido.';
     if (itens.length === 0) return 'Seu carrinho está vazio.';
+    if (!entrega) return 'Escolha retirada no pátio ou entrega.';
     if (entrega === 'ENTREGA') {
       if (somenteDigitos(cep).length !== 8) return 'Informe um CEP válido (8 dígitos).';
       if (!logradouro.trim() || !numeroEndereco.trim() || !bairro.trim() || !cidade.trim() || !uf.trim()) {
@@ -413,7 +457,10 @@ export default function CheckoutPage() {
 
             {/* Retirada ou entrega */}
             <div className="bg-zinc-50 border border-zinc-200 rounded-2xl p-6 space-y-4">
-              <h2 className="text-sm font-black uppercase tracking-wider text-zinc-700">Retirada ou entrega</h2>
+              <h2 className="text-sm font-black uppercase tracking-wider text-zinc-700">Retirada ou entrega *</h2>
+              {!entrega && (
+                <p className="text-[11px] font-bold text-amber-700">Escolha uma das opções para continuar.</p>
+              )}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <button
                   type="button"
@@ -443,7 +490,9 @@ export default function CheckoutPage() {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
                   <div className="space-y-1">
                     <label htmlFor="cep" className="text-[10px] font-black uppercase text-zinc-400">CEP *</label>
-                    <input id="cep" type="text" inputMode="numeric" required={entrega === 'ENTREGA'} value={cep} onChange={(e) => setCep(mascararCep(e.target.value))} placeholder="00000-000" className="w-full p-3 bg-white border border-zinc-200 rounded-xl text-sm focus:outline-none focus:border-emerald-600" />
+                    <input id="cep" type="text" inputMode="numeric" required={entrega === 'ENTREGA'} value={cep} onChange={(e) => aoDigitarCep(mascararCep(e.target.value))} onBlur={() => { const digitos = somenteDigitos(cep); if (digitos.length === 8 && cepBuscadoRef.current !== digitos) { cepBuscadoRef.current = digitos; buscarEnderecoPorCep(digitos); } }} placeholder="00000-000" className="w-full p-3 bg-white border border-zinc-200 rounded-xl text-sm focus:outline-none focus:border-emerald-600" />
+                    {buscandoCep && <p className="text-[11px] text-zinc-400">Buscando endereço pelo CEP...</p>}
+                    {cepErro && <p className="text-[11px] font-bold text-rose-600">{cepErro}</p>}
                   </div>
                   <div className="space-y-1">
                     <label htmlFor="cidade" className="text-[10px] font-black uppercase text-zinc-400">Cidade *</label>
@@ -517,7 +566,7 @@ export default function CheckoutPage() {
             <div className="flex justify-between text-sm">
               <span className="text-zinc-500">Frete</span>
               <span className="font-bold text-zinc-700 text-right">
-                {entrega === 'RETIRADA' ? 'Grátis (retirada)' : 'A combinar'}
+                {entrega === 'RETIRADA' ? 'Grátis (retirada)' : entrega === 'ENTREGA' ? 'A combinar' : 'A escolher'}
               </span>
             </div>
             <div className="flex justify-between text-base border-t border-zinc-200 pt-4">
