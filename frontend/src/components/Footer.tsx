@@ -90,7 +90,7 @@ export default function Footer({ dados }: FooterProps) {
           </div>
 
           <div className="md:col-span-7 space-y-2">
-            <form onSubmit={handleInscricaoNews} className="flex flex-col sm:flex-row gap-2">
+            <form onSubmit={handleInscricaoNews} className="flex flex-col sm:flex-row gap-2 max-w-xl">
               <label htmlFor="email-newsletter" className="sr-only">
                 Seu melhor e-mail corporativo ou pessoal
               </label>
@@ -101,7 +101,7 @@ export default function Footer({ dados }: FooterProps) {
                 value={emailNews}
                 onChange={(e) => setEmailNews(e.target.value)}
                 placeholder="Seu melhor e-mail corporativo ou pessoal"
-                className="flex-1 bg-zinc-900/40 border border-zinc-800/80 rounded-xl px-4 py-3 text-xs text-white placeholder-zinc-600 focus:outline-none focus:border-zinc-600 focus:ring-4 focus:ring-zinc-600/5 font-medium transition-all"
+                className="flex-1 bg-zinc-900/40 border border-zinc-800/80 rounded-xl px-4 py-3 text-xs text-white placeholder-zinc-400 focus:outline-none focus:border-zinc-600 focus:ring-4 focus:ring-zinc-600/5 font-medium transition-all"
               />
               <button 
                 type="submit"

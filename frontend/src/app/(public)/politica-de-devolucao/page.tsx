@@ -144,7 +144,7 @@ export default function PoliticaDevolucaoPage() {
         </div>
 
         {/* Nota Rodapé */}
-        <div className="bg-white p-6 rounded-2xl border border-stone-200/60 text-center text-xs text-zinc-400">
+        <div className="bg-white p-6 rounded-2xl border border-stone-200/60 text-center text-xs text-zinc-600">
           Ark Eucalipto — Vitória da Conquista (BA) · WhatsApp (77) 99806-0448 · Entrega para todo o Brasil.
         </div>
 

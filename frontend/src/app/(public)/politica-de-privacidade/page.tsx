@@ -79,7 +79,7 @@ export default function PoliticaPrivacidadePage() {
         </div>
 
         {/* Nota Rodapé */}
-        <div className="bg-white p-6 rounded-2xl border border-stone-200/60 text-center text-xs text-zinc-400">
+        <div className="bg-white p-6 rounded-2xl border border-stone-200/60 text-center text-xs text-zinc-600">
           Este documento foi projetado em conformidade com as diretrizes de transparência e segurança jurídica da Ark Eucalipto.
         </div>
 
