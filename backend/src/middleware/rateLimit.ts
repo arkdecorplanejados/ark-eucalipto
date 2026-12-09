@@ -11,6 +11,11 @@
 //   login com a senha certa nunca consome o limite.
 // - publicWriteLimiter: 10 escritas públicas por hora por IP
 //   (criar pedido, criar Pix, inscrição na newsletter).
+// - validacaoFreteLimiter: 20 validações de código de frete
+//   falhadas por 10 minutos por IP (checkout). Só as tentativas
+//   FALHADAS contam (skipSuccessfulRequests): um código certo
+//   nunca consome o limite; um robô tentando adivinhar códigos
+//   esbarra no limite.
 //
 // O QUE NÃO É LIMITADO (de propósito):
 // - o webhook do Mercado Pago (o Mercado Pago precisa chamar
@@ -59,6 +64,26 @@ export const publicWriteLimiter = rateLimit({
   limit: 10,
   standardHeaders: 'draft-7',
   legacyHeaders: false,
+  message: {
+    error: 'Muitas tentativas. Aguarde alguns minutos e tente novamente.',
+  },
+});
+
+// Validação pública do código de frete: 20 tentativas falhadas
+// por 10 minutos, por IP. O código tem ~1 bilhão de combinações
+// possíveis (32^6), mas sem limite este endpoint seria um oráculo
+// para adivinhar códigos. O publicWriteLimiter não serve aqui:
+// ele é para escritas e é compartilhado com criar pedido/Pix —
+// um cliente que errasse o código algumas vezes ficaria sem
+// conseguir criar o pedido.
+export const validacaoFreteLimiter = rateLimit({
+  windowMs: 10 * 60 * 1000,
+  limit: 20,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  // Só conta quando a validação falha (404/400 de código
+  // inválido). Um código certo nunca gasta o limite.
+  skipSuccessfulRequests: true,
   message: {
     error: 'Muitas tentativas. Aguarde alguns minutos e tente novamente.',
   },
