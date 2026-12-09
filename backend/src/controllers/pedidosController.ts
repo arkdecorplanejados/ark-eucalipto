@@ -28,6 +28,7 @@ import {
   registrarErroMercadoPago,
 } from '../lib/mercadopago.js';
 import { abaterEstoqueDoPedido, estornarEstoqueDoPedido, STATUS_PAGO } from '../lib/estoque.js';
+import { normalizarCodigo, codigoExpirado, destinoConfere, liberarCodigoFreteDoPedido } from '../lib/frete.js';
 
 // Express 5 tipa req.params como string | string[]; normaliza para string.
 const paramTexto = (valor: string | string[] | undefined): string =>
@@ -134,15 +135,29 @@ async function carregarProdutosVitrine(): Promise<any[]> {
   return (config?.produtosVitrine || []) as any[];
 }
 
+// Erro de validação do código de frete lançado DENTRO da transação
+// de criação do pedido. O Firestore só repete a transação em erro
+// transitório; um erro de validação (sem `code` de retry) é
+// propagado como está e vira 400 no catch de criarPedido.
+class ErroCodigoFrete extends Error {}
+
 // ---------- 1. Criar pedido ----------
 // POST /api/pedidos
 // Body: { itens: [{ produtoId, quantidade }], comprador: { nome, cpf, telefone, email },
-//         entrega: "RETIRADA" | "ENTREGA", endereco?: {...}, observacoes?: string }
+//         entrega: "RETIRADA" | "ENTREGA", endereco?: {...}, observacoes?: string,
+//         codigoFrete?: string }
 // O pedido nasce como AGUARDANDO_PAGAMENTO. O pagamento Pix é
 // criado em seguida pela rota /:id/pagamento-pix.
+//
+// 🚚 FRETE PRIMEIRO (C2): a entrega pode trazer codigoFrete (código
+// da cotação combinada no WhatsApp antes da compra). O código é
+// validado e consumido NA MESMA transação que cria o pedido (ver
+// abaixo). Neste commit o código é OPCIONAL: entrega sem código
+// continua com frete "a combinar" (o travamento que exige o código
+// é o C5). Retirada ignora o código.
 export const criarPedido = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
   try {
-    const { itens, comprador, entrega, endereco, observacoes } = req.body || {};
+    const { itens, comprador, entrega, endereco, observacoes, codigoFrete } = req.body || {};
 
     // --- Validação do comprador ---
     if (!comprador || typeof comprador.nome !== 'string' || comprador.nome.trim().length < 2) {
@@ -167,10 +182,12 @@ export const criarPedido = async (req: Request, res: Response, next: NextFunctio
       res.status(400).json({ error: 'Escolha retirada no pátio ou entrega.' });
       return;
     }
-    // ⚠️ FRETE (v1): a entrega não tem valor de frete calculado.
-    // O endereço é coletado e o frete fica "a combinar" após o
-    // pedido — ver README-ETAPA4.md. Retirada no pátio é grátis.
-    const freteACombinar = entrega === 'ENTREGA';
+    // 🚚 FRETE PRIMEIRO (C2): o frete é combinado no WhatsApp ANTES
+    // da compra e chega com um código (FRETE-XXXXXX). A validação e
+    // o consumo do código acontecem mais abaixo, dentro da transação
+    // que cria o pedido. Entrega sem código continua com frete "a
+    // combinar" neste commit (o travamento é o C5). Retirada no
+    // pátio é grátis e ignora qualquer código enviado.
     let enderecoFinal: any = null;
     if (entrega === 'ENTREGA') {
       const campos = ['cep', 'logradouro', 'numero', 'bairro', 'cidade', 'uf'];
@@ -230,17 +247,25 @@ export const criarPedido = async (req: Request, res: Response, next: NextFunctio
     }
 
     const subtotalCentavos = itensValidados.reduce((s, i) => s + i.subtotalCentavos, 0);
-    const freteCentavos = 0; // Retirada grátis; entrega com frete a combinar (v1)
-    const totalCentavos = subtotalCentavos + freteCentavos;
 
-    const novoPedido = {
-      numero: gerarNumeroPedido(),
+    // Monta o documento do pedido. O frete depende do código:
+    // - com código válido: freteCentavos = valor da cotação,
+    //   freteACombinar = false, freteCodigo/freteCotacaoId = código;
+    // - sem código: freteCentavos = 0 e freteACombinar = true quando
+    //   é entrega (comportamento atual, mantido até o C5); retirada
+    //   é sempre grátis, sem código.
+    // O número é gerado uma vez aqui (estável se a transação repetir).
+    const numeroPedido = gerarNumeroPedido();
+    const montarPedido = (frete: { freteCentavos: number; freteCodigo: string | null; freteCotacaoId: string | null; freteACombinar: boolean }) => ({
+      numero: numeroPedido,
       status: 'AGUARDANDO_PAGAMENTO' as StatusPedido,
       itens: itensValidados,
       subtotalCentavos,
-      freteCentavos,
-      freteACombinar,
-      totalCentavos,
+      freteCentavos: frete.freteCentavos,
+      freteACombinar: frete.freteACombinar,
+      freteCodigo: frete.freteCodigo,
+      freteCotacaoId: frete.freteCotacaoId,
+      totalCentavos: subtotalCentavos + frete.freteCentavos,
       entrega,
       comprador: {
         nome: String(comprador.nome).trim(),
@@ -254,13 +279,73 @@ export const criarPedido = async (req: Request, res: Response, next: NextFunctio
       criadoEm: admin.firestore.FieldValue.serverTimestamp(),
       atualizadoEm: admin.firestore.FieldValue.serverTimestamp(),
       pagoEm: null,
-    };
+    });
 
-    const docRef = await db.collection('pedidos').add(novoPedido);
+    // 🚚 FRETE: o código só vale para entrega; retirada ignora
+    // qualquer código enviado (defensivo: o checkout limpa o código
+    // ao trocar para retirada, mas o servidor não falha por um
+    // código órfão).
+    const codigo = entrega === 'ENTREGA' ? normalizarCodigo(codigoFrete) : '';
+
+    let docRef: any;
+    if (codigo) {
+      // Validar e consumir o código NA MESMA transação que cria o
+      // pedido (tudo-ou-nada). A cotação é lida DENTRO da transação,
+      // nunca antes: duas criações simultâneas com o mesmo código
+      // resultam em uma só com sucesso — a segunda relê o status já
+      // USADA e falha com 400, sem gravar nada. Se a validação
+      // falhar, nada é gravado e o código continua ATIVA.
+      // ⚠️ CORREÇÃO (D2): todas as leituras antes das escritas.
+      const pedidoRef = db.collection('pedidos').doc();
+      const freteCentavos = await db.runTransaction(async (tx) => {
+        // 1) Leitura: o documento da cotação.
+        const cotacaoRef = db.collection('cotacoes_frete').doc(codigo);
+        const snap = await tx.get(cotacaoRef);
+        if (!snap.exists) throw new ErroCodigoFrete('Código de frete inválido ou expirado.');
+        const cotacao: any = snap.data();
+        if (cotacao.status !== 'ATIVA' || codigoExpirado(cotacao.expiraEm)) {
+          throw new ErroCodigoFrete('Código de frete inválido ou expirado.');
+        }
+        if (!destinoConfere(cotacao, enderecoFinal)) {
+          throw new ErroCodigoFrete('O código de frete não corresponde a este endereço de entrega. Confira o CEP ou peça uma nova cotação no WhatsApp.');
+        }
+        const valorCentavos = Number(cotacao.valorCentavos);
+        if (!Number.isFinite(valorCentavos) || valorCentavos <= 0) {
+          throw new ErroCodigoFrete('Código de frete inválido ou expirado.');
+        }
+        // 2) Escritas: pedido + código marcado como usado.
+        tx.set(pedidoRef, montarPedido({
+          freteCentavos: valorCentavos,
+          freteCodigo: codigo,
+          freteCotacaoId: codigo,
+          freteACombinar: false,
+        }));
+        tx.update(cotacaoRef, {
+          status: 'USADA',
+          pedidoId: pedidoRef.id,
+          pedidoNumero: numeroPedido,
+          usadoEm: admin.firestore.FieldValue.serverTimestamp(),
+        });
+        return valorCentavos;
+      });
+      docRef = pedidoRef;
+      console.log(`🚚 Pedido ${numeroPedido} criado com frete de R$ ${(freteCentavos / 100).toFixed(2)} (código ${codigo}).`);
+    } else {
+      docRef = await db.collection('pedidos').add(montarPedido({
+        freteCentavos: 0,
+        freteCodigo: null,
+        freteCotacaoId: null,
+        freteACombinar: entrega === 'ENTREGA',
+      }));
+    }
     const salvo = await docRef.get();
 
     res.status(201).json(publicarPedido(docRef.id, salvo.data()));
-  } catch (error) {
+  } catch (error: any) {
+    if (error instanceof ErroCodigoFrete) {
+      res.status(400).json({ error: error.message });
+      return;
+    }
     next(error);
   }
 };
@@ -448,6 +533,13 @@ export const atualizarStatusPedido = async (req: Request, res: Response, next: N
       try { await abaterEstoqueDoPedido(paramTexto(req.params.id), pedidoAtual); } catch (e) { console.error('⚠️ Falha ao abater estoque do pedido:', e); }
     } else if (status === 'CANCELADO' && STATUS_PAGO.includes(statusAnterior)) {
       try { await estornarEstoqueDoPedido(paramTexto(req.params.id), pedidoAtual); } catch (e) { console.error('⚠️ Falha ao estornar estoque do pedido:', e); }
+    }
+    // 🚚 FRETE: pedido cancelado ANTES do pagamento -> libera o código
+    // da cotação (se não expirado), para o cliente comprar de novo
+    // com a mesma cotação. O cancelamento nunca pode falhar por causa
+    // do código (mesmo padrão do try/catch do abate/estorno).
+    if (status === 'CANCELADO' && statusAnterior === 'AGUARDANDO_PAGAMENTO') {
+      try { await liberarCodigoFreteDoPedido(paramTexto(req.params.id), pedidoAtual); } catch (e) { console.error('⚠️ Falha ao liberar código de frete do pedido:', e); }
     }
     res.status(200).json(publicarPedido(docRef.id, atualizado.data()));
   } catch (error) {
