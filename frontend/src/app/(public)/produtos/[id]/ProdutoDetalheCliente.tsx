@@ -37,6 +37,8 @@ export default function ProdutoDetalheCliente({ id, produtoInicial, outrosInicia
   // 🟢 ETAPA 4: Quantidade e confirmação de inclusão no carrinho
   const [quantidade, setQuantidade] = useState(1);
   const [adicionado, setAdicionado] = useState(false);
+  // 🔍 Zoom lupa na foto do produto (mouse segue o cursor; toque alterna)
+  const [zoom, setZoom] = useState<{ x: number; y: number } | null>(null);
   const { adicionar } = useCarrinho();
 
   const otimizarImagemUrl = (url: string) => {
@@ -170,19 +172,28 @@ export default function ProdutoDetalheCliente({ id, produtoInicial, outrosInicia
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
           {/* 🖼️ Foto do produto */}
-          <div className="relative bg-zinc-50 border border-zinc-200 rounded-2xl overflow-hidden flex items-center justify-center min-h-[320px]">
+          <div
+            className="relative bg-zinc-50 border border-zinc-200 rounded-2xl overflow-hidden flex items-center justify-center min-h-[320px] cursor-zoom-in"
+            onMouseMove={(e) => { const rect = e.currentTarget.getBoundingClientRect(); setZoom({ x: ((e.clientX - rect.left) / rect.width) * 100, y: ((e.clientY - rect.top) / rect.height) * 100 }); }}
+            onMouseLeave={() => setZoom(null)}
+            onClick={() => setZoom((z) => (z ? null : { x: 50, y: 50 }))}
+          >
             <EtiquetaPromocao etiqueta={produto.etiqueta} className="top-10 left-4" />
             {produto.imagemUrl ? (
               <img
                 src={otimizarImagemUrl(produto.imagemUrl)}
                 alt={produto.titulo}
-                className="w-full h-full object-cover"
+                style={zoom ? { transform: 'scale(2)', transformOrigin: `${zoom.x}% ${zoom.y}%` } : undefined}
+                className="w-full h-full object-cover transition-transform duration-200"
               />
             ) : (
               <div className="flex flex-col items-center gap-2 text-zinc-300 py-16">
                 <Layers className="w-8 h-8 stroke-[1.2]" />
                 <span className="text-[10px] font-black text-zinc-400 tracking-widest uppercase">Ark Eucalipto</span>
               </div>
+            )}
+            {produto.imagemUrl && !zoom && (
+              <span className="pointer-events-none absolute bottom-3 right-3 z-10 rounded-full bg-black/60 px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-white">Passe o mouse para ampliar</span>
             )}
           </div>
 
