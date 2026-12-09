@@ -10,8 +10,8 @@
 //    pagamento-pix) e mostra o QR code + código copia e cola.
 // 4. Quando o pagamento é confirmado (webhook), o pedido muda
 //    para PAGAMENTO_CONFIRMADO e o cliente vê a confirmação.
-// Frete (v1): retirada no pátio é grátis; entrega tem frete
-// "a combinar" após o pedido — ver README-ETAPA4.md.
+// Frete: retirada no pátio é grátis; entrega exige o código da
+// cotação combinada antes da compra — o Pix inclui produtos + frete.
 
 import { useState, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
@@ -47,6 +47,14 @@ function formatarTempoRestante(expiracao: string, agora: number): string {
   return `${String(min).padStart(2, '0')}:${String(seg).padStart(2, '0')}`;
 }
 
+// Data curta DD/MM/AAAA para a validade do código de frete.
+function formatarDataCurta(iso: string | null): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toLocaleDateString('pt-BR');
+}
+
 export default function CheckoutPage() {
   const router = useRouter();
   const { itens, totalCentavos, limpar } = useCarrinho();
@@ -73,11 +81,29 @@ export default function CheckoutPage() {
   const [uf, setUf] = useState('');
   const [observacoes, setObservacoes] = useState('');
 
+  // --- Frete combinado antes da compra ---
+  // O cliente combina o frete no WhatsApp, recebe o código e valida
+  // aqui. O valor do frete vem do servidor; validar não consome o
+  // código — só a criação do pedido consome (uso único).
+  const [codigoFrete, setCodigoFrete] = useState('');
+  const [freteValidado, setFreteValidado] = useState<{
+    codigo: string;
+    freteCentavos: number;
+    cep: string;
+    cidade: string;
+    uf: string;
+    expiraEm: string;
+  } | null>(null);
+  const [validandoCodigo, setValidandoCodigo] = useState(false);
+  const [codigoErro, setCodigoErro] = useState('');
+
   // --- Fluxo ---
   const [etapa, setEtapa] = useState<'formulario' | 'pix'>('formulario');
   const [enviando, setEnviando] = useState(false);
   const [erro, setErro] = useState('');
   const [pedidoId, setPedidoId] = useState('');
+  // Frete do pedido criado (para a linha "Total com frete incluso" na tela do Pix)
+  const [pedidoFreteCentavos, setPedidoFreteCentavos] = useState(0);
   const [pix, setPix] = useState<DadosPix | null>(null);
   const [copiado, setCopiado] = useState(false);
   const [verificando, setVerificando] = useState(false);
@@ -131,15 +157,71 @@ export default function CheckoutPage() {
     }
   };
 
+  // O frete validado vale para o CEP/cidade/UF da cotação: se o
+  // endereço mudar depois da validação, o código precisa ser validado
+  // de novo (o servidor exige o mesmo CEP da cotação).
+  const aoMudarEnderecoEntrega = () => {
+    if (freteValidado) {
+      setFreteValidado(null);
+      setCodigoErro('O endereço mudou — valide o código novamente.');
+    }
+  };
+
   // Dispara a busca quando o CEP completa 8 dígitos (uma só vez
   // por CEP, para não refazer a chamada a cada tecla).
   const aoDigitarCep = (valorMascarado: string) => {
+    if (somenteDigitos(valorMascarado) !== somenteDigitos(cep)) aoMudarEnderecoEntrega();
     setCep(valorMascarado);
     const digitos = somenteDigitos(valorMascarado);
     if (digitos.length === 8 && cepBuscadoRef.current !== digitos) {
       cepBuscadoRef.current = digitos;
       buscarEnderecoPorCep(digitos);
     }
+  };
+
+  // Valida o código da cotação no servidor (rota pública, sem token).
+  // Só leitura: validar não consome o código.
+  const validarCodigoFrete = async () => {
+    const codigo = codigoFrete.trim().toUpperCase();
+    if (!codigo) {
+      setCodigoErro('Digite o código da cotação de frete.');
+      return;
+    }
+    setValidandoCodigo(true);
+    setCodigoErro('');
+    try {
+      const res = await fetch(`${API_URL}/api/frete/cotacoes/${encodeURIComponent(codigo)}`);
+      const dados = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(dados?.error || 'Código de frete inválido ou expirado.');
+      }
+      setFreteValidado({
+        codigo: dados.codigo || codigo,
+        freteCentavos: dados.freteCentavos,
+        cep: dados.destino?.cep || '',
+        cidade: dados.destino?.cidade || '',
+        uf: dados.destino?.uf || '',
+        expiraEm: dados.expiraEm,
+      });
+    } catch (err: any) {
+      setFreteValidado(null);
+      setCodigoErro(err?.message || 'Não foi possível validar o código agora. Tente de novo.');
+    } finally {
+      setValidandoCodigo(false);
+    }
+  };
+
+  // Mensagem pré-preenchida do WhatsApp de cotação: produtos e o que
+  // houver de endereço preenchido (sem dados pessoais — só o necessário
+  // para a cotação).
+  const montarMensagemFrete = (): string => {
+    const itensTexto = itens.map((i) => `${i.quantidade}x ${i.titulo}`).join(', ');
+    let msg = `Olá! Quero combinar o frete para entrega. Produtos: ${itensTexto} (subtotal ${formatarCentavos(totalCentavos)}).`;
+    if (cidade.trim() && uf.trim()) msg += ` Cidade/UF: ${cidade.trim()}/${uf.trim().toUpperCase()}.`;
+    if (somenteDigitos(cep).length === 8) msg += ` CEP: ${cep}.`;
+    const enderecoPartes = [logradouro.trim(), numeroEndereco.trim(), bairro.trim()].filter(Boolean);
+    if (enderecoPartes.length > 0) msg += ` Endereço: ${enderecoPartes.join(', ')}.`;
+    return msg;
   };
 
   const validarFormulario = (): string | null => {
@@ -153,6 +235,10 @@ export default function CheckoutPage() {
       if (somenteDigitos(cep).length !== 8) return 'Informe um CEP válido (8 dígitos).';
       if (!logradouro.trim() || !numeroEndereco.trim() || !bairro.trim() || !cidade.trim() || !uf.trim()) {
         return 'Preencha o endereço completo para entrega (rua, número, bairro, cidade e UF).';
+      }
+      if (!freteValidado) return 'Combine o frete no WhatsApp e digite o código da cotação.';
+      if (somenteDigitos(cep) !== somenteDigitos(freteValidado.cep)) {
+        return 'O código de frete não corresponde a este CEP. Confira o endereço ou valide outro código.';
       }
     }
     return null;
@@ -190,6 +276,7 @@ export default function CheckoutPage() {
             email: email.trim().toLowerCase(),
           },
           entrega,
+          codigoFrete: entrega === 'ENTREGA' ? codigoFrete.trim().toUpperCase() : null,
           endereco:
             entrega === 'ENTREGA'
               ? {
@@ -213,6 +300,7 @@ export default function CheckoutPage() {
       // 2) Cria o Pix do pedido
       const dadosPix = await gerarPix(pedido.id);
       setPedidoId(pedido.id);
+      setPedidoFreteCentavos(pedido.freteCentavos || 0);
       setPix(dadosPix);
       setPixExpirado(false);
       setEtapa('pix');
@@ -320,6 +408,9 @@ export default function CheckoutPage() {
 
           <div className="bg-zinc-50 border border-zinc-200 rounded-2xl p-6 space-y-5 text-center">
             <p className="text-3xl font-black text-emerald-800">{formatarCentavos(pix.totalCentavos)}</p>
+            {pedidoFreteCentavos > 0 && (
+              <p className="text-xs font-bold text-zinc-500">Total com frete incluso</p>
+            )}
 
             {pixExpirado ? (
               <div className="space-y-3">
@@ -464,7 +555,7 @@ export default function CheckoutPage() {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <button
                   type="button"
-                  onClick={() => { setEntrega('RETIRADA'); setErro(''); }}
+                  onClick={() => { setEntrega('RETIRADA'); setErro(''); setCodigoFrete(''); setFreteValidado(null); setCodigoErro(''); }}
                   aria-pressed={entrega === 'RETIRADA'}
                   className={`p-4 rounded-xl border text-left space-y-1 transition-all ${entrega === 'RETIRADA' ? 'bg-emerald-50 border-emerald-600 ring-1 ring-emerald-600' : 'bg-white border-zinc-200 hover:border-zinc-300'}`}
                 >
@@ -482,12 +573,28 @@ export default function CheckoutPage() {
                   <span className="flex items-center gap-2 text-sm font-black text-zinc-900">
                     <Truck className="w-4 h-4 text-emerald-700" /> Entrega
                   </span>
-                  <span className="block text-xs text-zinc-500">Frete a combinar após o pedido</span>
+                  <span className="block text-xs text-zinc-500">Combine o frete antes de comprar</span>
                 </button>
               </div>
 
               {entrega === 'ENTREGA' && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
+                <div className="space-y-4">
+                  {/* Combinar o frete no WhatsApp — o frete vem antes da compra */}
+                  <div className="bg-white border border-zinc-200 rounded-xl p-4 space-y-2">
+                    <p className="text-sm font-bold text-zinc-800">Ainda não combinou o frete?</p>
+                    <p className="text-xs text-zinc-500 leading-relaxed">
+                      Combine no WhatsApp antes de continuar — você vai receber um código para digitar aqui.
+                    </p>
+                    <a
+                      href={`https://wa.me/5577998060448?text=${encodeURIComponent(montarMensagemFrete())}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-2 bg-white border border-emerald-600 text-emerald-700 hover:bg-emerald-50 px-4 py-3 rounded-xl text-xs font-black uppercase tracking-wider transition-colors"
+                    >
+                      Combinar frete no WhatsApp
+                    </a>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
                   <div className="space-y-1">
                     <label htmlFor="cep" className="text-[10px] font-black uppercase text-zinc-400">CEP *</label>
                     <input id="cep" type="text" inputMode="numeric" required={entrega === 'ENTREGA'} value={cep} onChange={(e) => aoDigitarCep(mascararCep(e.target.value))} onBlur={() => { const digitos = somenteDigitos(cep); if (digitos.length === 8 && cepBuscadoRef.current !== digitos) { cepBuscadoRef.current = digitos; buscarEnderecoPorCep(digitos); } }} placeholder="00000-000" className="w-full p-3 bg-white border border-zinc-200 rounded-xl text-sm focus:outline-none focus:border-emerald-600" />
@@ -496,7 +603,7 @@ export default function CheckoutPage() {
                   </div>
                   <div className="space-y-1">
                     <label htmlFor="cidade" className="text-[10px] font-black uppercase text-zinc-400">Cidade *</label>
-                    <input id="cidade" type="text" required={entrega === 'ENTREGA'} value={cidade} onChange={(e) => setCidade(e.target.value)} placeholder="Ex: Vitória da Conquista" className="w-full p-3 bg-white border border-zinc-200 rounded-xl text-sm focus:outline-none focus:border-emerald-600" />
+                    <input id="cidade" type="text" required={entrega === 'ENTREGA'} value={cidade} onChange={(e) => { if (e.target.value !== cidade) aoMudarEnderecoEntrega(); setCidade(e.target.value); }} placeholder="Ex: Vitória da Conquista" className="w-full p-3 bg-white border border-zinc-200 rounded-xl text-sm focus:outline-none focus:border-emerald-600" />
                   </div>
                   <div className="sm:col-span-2 space-y-1">
                     <label htmlFor="logradouro" className="text-[10px] font-black uppercase text-zinc-400">Rua / Avenida *</label>
@@ -516,13 +623,47 @@ export default function CheckoutPage() {
                   </div>
                   <div className="space-y-1">
                     <label htmlFor="uf" className="text-[10px] font-black uppercase text-zinc-400">UF *</label>
-                    <input id="uf" type="text" required={entrega === 'ENTREGA'} value={uf} onChange={(e) => setUf(e.target.value.toUpperCase().slice(0, 2))} placeholder="BA" className="w-full p-3 bg-white border border-zinc-200 rounded-xl text-sm focus:outline-none focus:border-emerald-600" />
+                    <input id="uf" type="text" required={entrega === 'ENTREGA'} value={uf} onChange={(e) => { const v = e.target.value.toUpperCase().slice(0, 2); if (v !== uf) aoMudarEnderecoEntrega(); setUf(v); }} placeholder="BA" className="w-full p-3 bg-white border border-zinc-200 rounded-xl text-sm focus:outline-none focus:border-emerald-600" />
                   </div>
                   <p className="sm:col-span-2 text-[11px] text-zinc-400 leading-relaxed">
-                    O frete da entrega é combinado com a Ark após o pedido — o valor do pedido aqui
-                    não inclui frete. A equipe entra em contato no seu WhatsApp para combinar
-                    valor e prazo antes de despachar.
+                    O frete foi combinado com a Ark antes da compra. Digite abaixo o código da
+                    cotação — o valor do frete já entra no total do Pix.
                   </p>
+                  </div>
+                  {/* Código da cotação de frete */}
+                  <div className="space-y-1 pt-2">
+                    <label htmlFor="codigo-frete" className="text-[10px] font-black uppercase text-zinc-400">Código da cotação de frete *</label>
+                    <div className="flex gap-2">
+                      <input
+                        id="codigo-frete"
+                        type="text"
+                        value={codigoFrete}
+                        onChange={(e) => {
+                          setCodigoFrete(e.target.value.trim().toUpperCase());
+                          if (freteValidado) setFreteValidado(null);
+                          setCodigoErro('');
+                        }}
+                        placeholder="FRETE-XXXXXX"
+                        className="flex-1 min-w-0 p-3 bg-white border border-zinc-200 rounded-xl text-sm uppercase focus:outline-none focus:border-emerald-600"
+                      />
+                      <button
+                        type="button"
+                        onClick={validarCodigoFrete}
+                        disabled={validandoCodigo || !codigoFrete.trim()}
+                        className="bg-emerald-700 text-white hover:bg-emerald-800 px-5 rounded-xl text-xs font-black uppercase tracking-wider transition-colors disabled:opacity-50 shrink-0"
+                      >
+                        {validandoCodigo ? 'Validando...' : 'Validar'}
+                      </button>
+                    </div>
+                    {codigoErro && <p className="text-[11px] font-bold text-rose-600">{codigoErro}</p>}
+                    {freteValidado && (
+                      <p className="text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-100 rounded-xl p-3">
+                        Frete combinado: {formatarCentavos(freteValidado.freteCentavos)} — entrega em{' '}
+                        {freteValidado.cidade}/{freteValidado.uf} (código válido até{' '}
+                        {formatarDataCurta(freteValidado.expiraEm)}).
+                      </p>
+                    )}
+                  </div>
                 </div>
               )}
             </div>
@@ -566,12 +707,18 @@ export default function CheckoutPage() {
             <div className="flex justify-between text-sm">
               <span className="text-zinc-500">Frete</span>
               <span className="font-bold text-zinc-700 text-right">
-                {entrega === 'RETIRADA' ? 'Grátis (retirada)' : entrega === 'ENTREGA' ? 'A combinar' : 'A escolher'}
+                {entrega === 'RETIRADA'
+                  ? 'Grátis (retirada)'
+                  : entrega === 'ENTREGA'
+                    ? freteValidado
+                      ? formatarCentavos(freteValidado.freteCentavos)
+                      : 'Combine no WhatsApp'
+                    : 'A escolher'}
               </span>
             </div>
             <div className="flex justify-between text-base border-t border-zinc-200 pt-4">
               <span className="font-black text-zinc-900">Total</span>
-              <span className="font-black text-emerald-800 text-lg">{formatarCentavos(totalCentavos)}</span>
+              <span className="font-black text-emerald-800 text-lg">{formatarCentavos(totalCentavos + (freteValidado?.freteCentavos || 0))}</span>
             </div>
             <button
               type="submit"
