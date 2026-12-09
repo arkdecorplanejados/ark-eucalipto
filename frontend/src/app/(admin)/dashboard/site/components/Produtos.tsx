@@ -416,12 +416,10 @@ try {
             >
           <option value="">Sem etiqueta</option>
           <option value="promocao">🏷️ Promoção</option>
-          <option value="baixou-preco">📉 Baixou preço</optio
-                                                       n>
+          <option value="baixou-preco">📉 Baixou preço</option>
           </select>
           </div>
-          <div classNam
-                           e="md:col-span-3 space-y-1">
+          <div className="md:col-span-3 space-y-1">
           <label className="text-[9px] font-black uppercase text-zinc-400">Foto do Lote / Produto</label>
             <div className="flex gap-2">
               <input type="file" ref={arquivoInputRef} accept="image/*" onChange={handleTratarArquivo} className="hidden" />
