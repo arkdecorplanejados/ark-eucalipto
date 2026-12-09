@@ -5,6 +5,7 @@ import Geral from './components/Geral';
 import Slides from './components/Slides';
 import TopoProdutos from './components/TopoProdutos';
 import Pedidos from './components/Pedidos'; // 🟢 ETAPA 4: Visão de pedidos da loja
+import CotacoesFrete from './components/CotacoesFrete'; // 🚚 Frete primeiro: cotações de frete (C3)
 import NotasFiscais from './components/NotasFiscais';
 import Calendario from './components/Calendario'; 
 import Diferenciais from './components/Diferenciais'; 
@@ -97,6 +98,7 @@ export default function CMSPage() {
     { id: 'calendario', label: '🗓️ Agenda & Atividades' },
     { id: 'topo', label: 'Topo da página de produtos' },
     { id: 'pedidos', label: '🛒 Pedidos' }, // 🟢 ETAPA 4: Pedidos da loja (Pix)
+    { id: 'frete', label: '🚚 Cotações de frete' }, // 🚚 Frete primeiro (C3)
     { id: 'slides', label: 'Slides/Banners (Hero)' },
     { id: 'diferenciais', label: 'Diferenciais' },
     { id: 'faq', label: 'FAQ' } 
@@ -149,6 +151,7 @@ export default function CMSPage() {
         {abaAtiva === 'slides' && <Slides dados={dados} setDados={setDados} />}
         {abaAtiva === 'topo' && <TopoProdutos dados={dados} setDados={setDados} />}
         {abaAtiva === 'pedidos' && <Pedidos />} {/* 🟢 ETAPA 4: Pedidos da loja */}
+        {abaAtiva === 'frete' && <CotacoesFrete />} {/* 🚚 Frete primeiro (C3) */}
         {abaAtiva === 'diferenciais' && <Diferenciais dados={dados} setDados={setDados} />}
         {abaAtiva === 'faq' && <FAQAdmin dados={dados} setDados={setDados} />}
       </div>
