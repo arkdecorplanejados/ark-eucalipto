@@ -11,9 +11,12 @@
 // pedidos agora exigem o idToken do administrador no servidor,
 // e o painel o envia no header Authorization (ver apiFetch).
 // Antes qualquer pessoa listava os pedidos e mudava o status.
+// 🖨️ RECIBO (2026-12-09): botão "Imprimir recibo" nos detalhes do
+// pedido abre /dashboard/recibo/[id] em nova aba, com o recibo
+// de entrega pronto para imprimir e assinar.
 
 import { useState, useEffect, useCallback } from 'react';
-import { ShoppingCart, RefreshCw, ChevronDown, ChevronUp, Store, Truck, Phone, Mail } from 'lucide-react';
+import { ShoppingCart, RefreshCw, ChevronDown, ChevronUp, Store, Truck, Phone, Mail, Printer } from 'lucide-react';
 import { apiFetch } from '@/services/api';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
@@ -303,6 +306,15 @@ export default function Pedidos() {
                       ))}
                     </select>
                     {atualizandoId === pedido.id && <span className="text-xs text-amber-600 font-bold">Salvando...</span>}
+                    {/* 🖨️ Recibo de entrega: abre a página do recibo em nova aba. */}
+                    <a
+                      href={`/dashboard/recibo/${pedido.id}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 bg-white border border-zinc-200 hover:bg-zinc-100 text-zinc-700 text-xs font-bold px-4 py-2.5 rounded-xl transition-all sm:ml-auto"
+                    >
+                      <Printer className="w-3.5 h-3.5" /> Imprimir recibo
+                    </a>
                   </div>
                 </div>
               )}
