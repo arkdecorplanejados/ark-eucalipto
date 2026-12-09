@@ -206,6 +206,7 @@ export default function ProdutosCliente({ produtosIniciais, origemServidor }: Pr
             >
               {/* 🖼️ Espaço para Foto com Compressão Ativa — abre a página do produto */}
               <Link href={`/produtos/${prod.id}`} className="h-52 w-full bg-zinc-50 overflow-hidden relative border-b border-zinc-100 flex items-center justify-center text-zinc-300 select-none">
+                <EtiquetaPromocao etiqueta={prod.etiqueta} />
                 {prod.imagemUrl ? (
                   <img
                     src={otimizarImagemUrl(prod.imagemUrl)}
@@ -219,6 +220,7 @@ export default function ProdutosCliente({ produtosIniciais, origemServidor }: Pr
                     <Layers className="w-7 h-7 stroke-[1.2] text-zinc-300" />
                     <span className="text-[9px] font-black text-zinc-400 tracking-widest uppercase">Ark Eucalipto</span>
                   </div>
+              
                 )}
               </Link>
 
