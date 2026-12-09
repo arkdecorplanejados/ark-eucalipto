@@ -48,6 +48,7 @@ import siteRoutes from './routes/site.js';
 import financeRoutes from './routes/finance.js';
 // 🟢 ETAPA 4: Rotas de pedidos e checkout Pix (Mercado Pago)
 import pedidosRoutes from './routes/pedidos.js';
+import estoqueRoutes from './routes/estoque.js';
 import { registrarErroMercadoPago } from './lib/mercadopago.js';
 // 🔒 ETAPA 2 SEGURANÇA: middleware que valida o idToken do Firebase
 // em todas as rotas de gestão (ver backend/src/middleware/auth.ts).
@@ -114,6 +115,7 @@ app.use('/api/site', siteRoutes);
 app.use('/api/finance', financeRoutes);
 // 🟢 ETAPA 4: Pedidos e checkout Pix
 app.use('/api/pedidos', pedidosRoutes);
+app.use('/api/estoque', estoqueRoutes);
 
 // ========================================================
 // 🔐 ENDPOINTS DE AUTENTICAÇÃO INTERNOS
