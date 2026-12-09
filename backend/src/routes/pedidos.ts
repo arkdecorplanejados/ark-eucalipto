@@ -5,6 +5,7 @@ import {
   consultarPedido,
   listarPedidos,
   atualizarStatusPedido,
+  reenviarConfirmacao,
   webhookMercadoPago,
 } from '../controllers/pedidosController.js';
 // 🔒 ETAPA 2 SEGURANÇA: rotas de gestão exigem idToken válido.
@@ -47,5 +48,9 @@ router.get('/', autenticarAdmin, listarPedidos);
 // login de admin. Antes qualquer pessoa marcava um pedido como
 // pago sem pagar, ou cancelava pedidos de clientes.
 router.patch('/:id/status', autenticarAdmin, atualizarStatusPedido);
+
+// ✉️ Reenviar a confirmação de pagamento por e-mail (painel) —
+// gestão: exige login de admin. Só vale para pedido pago.
+router.post('/:id/reenviar-confirmacao', autenticarAdmin, reenviarConfirmacao);
 
 export default router;
