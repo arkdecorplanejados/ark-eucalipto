@@ -149,12 +149,11 @@ class ErroCodigoFrete extends Error {}
 // O pedido nasce como AGUARDANDO_PAGAMENTO. O pagamento Pix é
 // criado em seguida pela rota /:id/pagamento-pix.
 //
-// 🚚 FRETE PRIMEIRO (C2): a entrega pode trazer codigoFrete (código
-// da cotação combinada no WhatsApp antes da compra). O código é
+// 🚚 FRETE PRIMEIRO (C5): a entrega EXIGE codigoFrete (código da
+// cotação combinada no WhatsApp antes da compra). Sem código, o
+// pedido não é criado (400 — ver travamento abaixo). O código é
 // validado e consumido NA MESMA transação que cria o pedido (ver
-// abaixo). Neste commit o código é OPCIONAL: entrega sem código
-// continua com frete "a combinar" (o travamento que exige o código
-// é o C5). Retirada ignora o código.
+// abaixo). Retirada ignora o código.
 export const criarPedido = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
   try {
     const { itens, comprador, entrega, endereco, observacoes, codigoFrete } = req.body || {};
@@ -182,12 +181,17 @@ export const criarPedido = async (req: Request, res: Response, next: NextFunctio
       res.status(400).json({ error: 'Escolha retirada no pátio ou entrega.' });
       return;
     }
-    // 🚚 FRETE PRIMEIRO (C2): o frete é combinado no WhatsApp ANTES
-    // da compra e chega com um código (FRETE-XXXXXX). A validação e
-    // o consumo do código acontecem mais abaixo, dentro da transação
-    // que cria o pedido. Entrega sem código continua com frete "a
-    // combinar" neste commit (o travamento é o C5). Retirada no
-    // pátio é grátis e ignora qualquer código enviado.
+    // 🚚 FRETE PRIMEIRO (C5) — travamento: a entrega exige o código
+    // da cotação combinada no WhatsApp ANTES da compra. Sem código,
+    // o pedido não é criado (o checkout mostra a mesma mensagem no
+    // cliente; o servidor é a trava de verdade). A validação e o
+    // consumo do código acontecem mais abaixo, dentro da transação
+    // que cria o pedido. Retirada no pátio é grátis e ignora
+    // qualquer código enviado.
+    if (entrega === 'ENTREGA' && !String(codigoFrete || '').trim()) {
+      res.status(400).json({ error: 'Combine o frete no WhatsApp e digite o código da cotação para finalizar a entrega.' });
+      return;
+    }
     let enderecoFinal: any = null;
     if (entrega === 'ENTREGA') {
       const campos = ['cep', 'logradouro', 'numero', 'bairro', 'cidade', 'uf'];
@@ -251,9 +255,9 @@ export const criarPedido = async (req: Request, res: Response, next: NextFunctio
     // Monta o documento do pedido. O frete depende do código:
     // - com código válido: freteCentavos = valor da cotação,
     //   freteACombinar = false, freteCodigo/freteCotacaoId = código;
-    // - sem código: freteCentavos = 0 e freteACombinar = true quando
-    //   é entrega (comportamento atual, mantido até o C5); retirada
-    //   é sempre grátis, sem código.
+    // - sem código: só acontece para retirada (entrega sem código é
+    //   barrada pelo travamento acima); freteCentavos = 0,
+    //   freteACombinar = false, sem código. Retirada é sempre grátis.
     // O número é gerado uma vez aqui (estável se a transação repetir).
     const numeroPedido = gerarNumeroPedido();
     const montarPedido = (frete: { freteCentavos: number; freteCodigo: string | null; freteCotacaoId: string | null; freteACombinar: boolean }) => ({
