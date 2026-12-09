@@ -27,7 +27,7 @@ export default function EtiquetaPromocao({ etiqueta, className = 'top-8 left-3' 
   return (
     <div
       aria-label={texto}
-      className={`pointer-events-none absolute z-10 h-[108px] w-[132px] ${className}`}
+      className={`pointer-events-none absolute z-10 h-[108px] w-[132px] scale-[0.85] origin-top-left ${className}`}
     >
       <svg
         className="absolute -top-7 -left-2 overflow-visible"
