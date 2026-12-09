@@ -590,6 +590,32 @@ export default function CheckoutPage() {
             </p>
           </div>
         </form>
+
+        {/* Popup de erro: a mensagem de validação ficava escondida no
+            fim do formulário — o popup garante que o cliente a veja
+            na hora, com um botão para fechar. */}
+        {etapa === 'formulario' && erro && (
+          <div
+            role="dialog"
+            aria-modal="true"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 px-4"
+            onClick={() => setErro('')}
+          >
+            <div
+              className="w-full max-w-sm bg-white rounded-2xl p-6 space-y-4 text-center shadow-xl"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <p className="text-sm font-bold text-rose-600 leading-relaxed">{erro}</p>
+              <button
+                type="button"
+                onClick={() => setErro('')}
+                className="w-full bg-emerald-700 text-white hover:bg-emerald-800 py-3.5 rounded-xl text-xs font-black uppercase tracking-wider transition-colors"
+              >
+                Entendi
+              </button>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );
