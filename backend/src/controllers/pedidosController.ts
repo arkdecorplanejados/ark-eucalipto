@@ -27,6 +27,7 @@ import {
   getExpiracaoPixMinutos,
   registrarErroMercadoPago,
 } from '../lib/mercadopago.js';
+import { abaterEstoqueDoPedido, estornarEstoqueDoPedido, STATUS_PAGO } from '../lib/estoque.js';
 
 // Express 5 tipa req.params como string | string[]; normaliza para string.
 const paramTexto = (valor: string | string[] | undefined): string =>
@@ -434,11 +435,20 @@ export const atualizarStatusPedido = async (req: Request, res: Response, next: N
       res.status(404).json({ error: 'Pedido não encontrado.' });
       return;
     }
+    const statusAnterior = (docSnap.data() as any)?.status;
     await docRef.update({
       status,
       atualizadoEm: admin.firestore.FieldValue.serverTimestamp(),
     });
     const atualizado = await docRef.get();
+    const pedidoAtual = atualizado.data() as any;
+    // 🟢 ESTOQUE: entrou no conjunto "pago" -> abate (idempotente);
+    // saiu de "pago" para CANCELADO -> estorna (idempotente).
+    if (STATUS_PAGO.includes(status) && !STATUS_PAGO.includes(statusAnterior)) {
+      try { await abaterEstoqueDoPedido(paramTexto(req.params.id), pedidoAtual); } catch (e) { console.error('⚠️ Falha ao abater estoque do pedido:', e); }
+    } else if (status === 'CANCELADO' && STATUS_PAGO.includes(statusAnterior)) {
+      try { await estornarEstoqueDoPedido(paramTexto(req.params.id), pedidoAtual); } catch (e) { console.error('⚠️ Falha ao estornar estoque do pedido:', e); }
+    }
     res.status(200).json(publicarPedido(docRef.id, atualizado.data()));
   } catch (error) {
     next(error);
@@ -583,6 +593,12 @@ export const webhookMercadoPago = async (req: Request, res: Response, next: Next
           'pagamento.status': 'approved',
           'pagamento.aprovadoEm': new Date().toISOString(),
         });
+        // 🟢 ESTOQUE: abate as quantidades do pedido (idempotente pela
+        // trava estoqueAbatido). O try/catch é proposital: a confirmação
+        // do pagamento NÃO pode falhar por causa do estoque — se o abate
+        // falhar aqui, o reparo é POST /api/estoque/abater-pedido/:id.
+        try { await abaterEstoqueDoPedido(pedidoId, pedido); }
+        catch (e) { console.error(`⚠️ Pedido ${pedido.numero}: pagamento confirmado, mas o abate de estoque falhou:`, e); }
         console.log(`✅ Pedido ${pedido.numero} confirmado via webhook (pagamento ${pagamentoId}).`);
       }
     } else {
