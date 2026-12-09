@@ -15,6 +15,11 @@
 //    configurada no Render, a assinatura x-signature do Mercado
 //    Pago é validada antes de qualquer processamento (ver
 //    validarAssinaturaWebhookMercadoPago abaixo).
+// 5. E-MAIL (2026-12-09): a confirmação de pagamento é enviada
+//    ao cliente via Resend (ver lib/email.ts) quando o pedido é
+//    confirmado — pelo webhook ou na mão no painel. O envio nunca
+//    quebra a confirmação: falha só no log, com reenvio manual
+//    (POST /api/pedidos/:id/reenviar-confirmacao).
 
 import { Request, Response, NextFunction } from 'express';
 import crypto from 'node:crypto';
@@ -28,6 +33,7 @@ import {
   registrarErroMercadoPago,
 } from '../lib/mercadopago.js';
 import { abaterEstoqueDoPedido, estornarEstoqueDoPedido, STATUS_PAGO } from '../lib/estoque.js';
+import { enviarConfirmacaoPagamento } from '../lib/email.js';
 import { normalizarCodigo, codigoExpirado, destinoConfere, liberarCodigoFreteDoPedido } from '../lib/frete.js';
 
 // Express 5 tipa req.params como string | string[]; normaliza para string.
@@ -283,6 +289,8 @@ export const criarPedido = async (req: Request, res: Response, next: NextFunctio
       criadoEm: admin.firestore.FieldValue.serverTimestamp(),
       atualizadoEm: admin.firestore.FieldValue.serverTimestamp(),
       pagoEm: null,
+      emailConfirmacaoEnviadoEm: null,
+      emailConfirmacaoId: null,
     });
 
     // 🚚 FRETE: o código só vale para entrega; retirada ignora
@@ -535,6 +543,10 @@ export const atualizarStatusPedido = async (req: Request, res: Response, next: N
     // saiu de "pago" para CANCELADO -> estorna (idempotente).
     if (STATUS_PAGO.includes(status) && !STATUS_PAGO.includes(statusAnterior)) {
       try { await abaterEstoqueDoPedido(paramTexto(req.params.id), pedidoAtual); } catch (e) { console.error('⚠️ Falha ao abater estoque do pedido:', e); }
+      // ✉️ E-MAIL: o pedido entrou no conjunto "pago" pela mão do
+      // admin (ex.: confirmação manual) — envia a confirmação de
+      // pagamento (idempotente; não reenvia se já foi enviado).
+      try { await enviarConfirmacaoPagamento(paramTexto(req.params.id), pedidoAtual); } catch (e) { console.error('⚠️ Falha ao enviar e-mail de confirmação do pedido:', e); }
     } else if (status === 'CANCELADO' && STATUS_PAGO.includes(statusAnterior)) {
       try { await estornarEstoqueDoPedido(paramTexto(req.params.id), pedidoAtual); } catch (e) { console.error('⚠️ Falha ao estornar estoque do pedido:', e); }
     }
@@ -546,6 +558,36 @@ export const atualizarStatusPedido = async (req: Request, res: Response, next: N
       try { await liberarCodigoFreteDoPedido(paramTexto(req.params.id), pedidoAtual); } catch (e) { console.error('⚠️ Falha ao liberar código de frete do pedido:', e); }
     }
     res.status(200).json(publicarPedido(docRef.id, atualizado.data()));
+  } catch (error) {
+    next(error);
+  }
+};
+
+// ---------- 5b. Reenviar confirmação por e-mail (painel) ----------
+// POST /api/pedidos/:id/reenviar-confirmacao (admin)
+// Reenvia a confirmação de pagamento para o e-mail do comprador,
+// mesmo que já tenha sido enviada (força o reenvio). Só vale para
+// pedido pago: sem pagamento confirmado não há o que confirmar.
+export const reenviarConfirmacao = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    const id = paramTexto(req.params.id);
+    const docRef = db.collection('pedidos').doc(id);
+    const docSnap = await docRef.get();
+    if (!docSnap.exists) {
+      res.status(404).json({ error: 'Pedido não encontrado.' });
+      return;
+    }
+    const pedido: any = docSnap.data();
+    if (!STATUS_PAGO.includes(pedido.status)) {
+      res.status(409).json({ error: `Só é possível reenviar a confirmação de um pedido pago. Status atual: ${pedido.status}.` });
+      return;
+    }
+    const resultado = await enviarConfirmacaoPagamento(id, pedido, { forcar: true });
+    if (!resultado.enviado) {
+      res.status(502).json({ error: `Não foi possível enviar o e-mail: ${resultado.motivo || 'falha no envio'}.` });
+      return;
+    }
+    res.status(200).json({ message: 'Confirmação reenviada.', emailId: resultado.emailId || null });
   } catch (error) {
     next(error);
   }
@@ -695,6 +737,12 @@ export const webhookMercadoPago = async (req: Request, res: Response, next: Next
         // falhar aqui, o reparo é POST /api/estoque/abater-pedido/:id.
         try { await abaterEstoqueDoPedido(pedidoId, pedido); }
         catch (e) { console.error(`⚠️ Pedido ${pedido.numero}: pagamento confirmado, mas o abate de estoque falhou:`, e); }
+        // ✉️ E-MAIL: confirmação de pagamento para o cliente
+        // (idempotente pela trava emailConfirmacaoEnviadoEm). O
+        // try/catch é proposital: a confirmação do pagamento NÃO
+        // pode falhar por causa do e-mail.
+        try { await enviarConfirmacaoPagamento(pedidoId, pedido); }
+        catch (e) { console.error(`⚠️ Pedido ${pedido.numero}: pagamento confirmado, mas o e-mail de confirmação falhou:`, e); }
         console.log(`✅ Pedido ${pedido.numero} confirmado via webhook (pagamento ${pagamentoId}).`);
       }
     } else {
