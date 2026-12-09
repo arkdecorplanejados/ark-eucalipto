@@ -13,8 +13,9 @@ import { cache } from 'react';
 import { precoTextoParaCentavos, formatarCentavos } from './precos';
 // 🟢 SSR (A5): mapeamento de categoria e tipo da vitrine vivem
 // no módulo puro ./produtos-padrao (importável do servidor e do
-// cliente). O tipo é só, mapearEtiqueta tipo — não cria ciclo em tempo de execução.
+// cliente). O tipo é só tipo — não cria ciclo em tempo de execução.
 import type { EtiquetaPromocao, ProdutoVitrine } from './produtos-padrao';
+import { mapearCategoria, mapearEtiqueta } from './produtos-padrao';
 
 export const SITE_URL = 'https://www.arkeucalipto.com.br';
 export const OG_IMAGE = '/images/og-ark-eucalipto.jpg';
