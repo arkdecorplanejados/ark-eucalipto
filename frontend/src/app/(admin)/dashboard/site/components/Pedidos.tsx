@@ -178,7 +178,16 @@ export default function Pedidos() {
                   </p>
                   <p className="text-xs text-zinc-500">
                     {pedido.entrega === 'RETIRADA' ? 'Retirada no pátio' : 'Entrega'}
-                    {pedido.freteACombinar ? ' · frete a combinar' : ''}
+                    {/* 🚚 Frete primeiro (C6): resumo mostra o frete real do
+                        pedido novo de entrega; pedido antigo mantém
+                        "frete a combinar"; retirada não tem sufixo. */}
+                    {pedido.entrega === 'RETIRADA'
+                      ? ''
+                      : pedido.freteACombinar
+                        ? ' · frete a combinar'
+                        : (pedido.freteCentavos || 0) > 0
+                          ? ` · frete ${formatarReais(pedido.freteCentavos)}`
+                          : ' · frete incluído'}
                   </p>
                 </div>
                 <span className={`text-[10px] font-black uppercase tracking-wider px-2.5 py-1 rounded-full border whitespace-nowrap shrink-0 ${status.classe}`}>
@@ -218,6 +227,13 @@ export default function Pedidos() {
                         {pedido.entrega === 'RETIRADA' ? 'Grátis' : pedido.freteACombinar ? 'A combinar' : formatarReais(pedido.freteCentavos || 0)}
                       </span>
                     </div>
+                    {/* 🚚 Frete primeiro (C6): código da cotação do pedido novo. */}
+                    {pedido.freteCodigo && (
+                      <div className="flex justify-between text-xs">
+                        <span className="text-zinc-500">Código do frete</span>
+                        <span className="font-bold">{pedido.freteCodigo}</span>
+                      </div>
+                    )}
                   </div>
 
                   {/* Comprador e entrega */}
