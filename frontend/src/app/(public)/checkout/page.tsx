@@ -464,7 +464,7 @@ export default function CheckoutPage() {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <button
                   type="button"
-                  onClick={() => setEntrega('RETIRADA')}
+                  onClick={() => { setEntrega('RETIRADA'); setErro(''); }}
                   aria-pressed={entrega === 'RETIRADA'}
                   className={`p-4 rounded-xl border text-left space-y-1 transition-all ${entrega === 'RETIRADA' ? 'bg-emerald-50 border-emerald-600 ring-1 ring-emerald-600' : 'bg-white border-zinc-200 hover:border-zinc-300'}`}
                 >
@@ -475,7 +475,7 @@ export default function CheckoutPage() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => setEntrega('ENTREGA')}
+                  onClick={() => { setEntrega('ENTREGA'); setErro(''); }}
                   aria-pressed={entrega === 'ENTREGA'}
                   className={`p-4 rounded-xl border text-left space-y-1 transition-all ${entrega === 'ENTREGA' ? 'bg-emerald-50 border-emerald-600 ring-1 ring-emerald-600' : 'bg-white border-zinc-200 hover:border-zinc-300'}`}
                 >
