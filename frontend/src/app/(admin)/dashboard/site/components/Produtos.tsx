@@ -1,8 +1,11 @@
 'use client';
 
 import { useState, useEffect, useRef } from 'react';
-import { Plus, Trash2, Tag, Image, FileText, Check, Upload, Loader2, Edit2, X, Save, Layout, Cloud, CloudOff } from 'lucide-react';
+import { Plus, Trash2, Image, FileText, Check, Upload, Loader2, Edit2, X, Cloud, CloudOff, Eye, EyeOff, Minus, Package } from 'lucide-react';
 import { apiFetch } from '@/services/api';
+import Estoque from './Estoque';
+import type { ResumoEstoque, AbrirFormulario } from './Estoque';
+import { mapearCategoria, mapearEtiqueta } from '@/lib/produtos-padrao';
 
 interface ProdutoVitrine {
   id: string;
@@ -12,44 +15,28 @@ interface ProdutoVitrine {
   imagemUrl: string;
   preco: string;
   etiqueta?: '' | 'promocao' | 'baixou-preco';
-}
-
-interface ParallaxConfig {
-  titulo: string;
-  subtitulo: string;
-  imagemUrl: string;
-}
-
-// 🟢 CORRIGIDO: Tipagem flexível na interface para aceitar todas as ramificações de Parallax do CMS
-interface ComponenteProps {
-  dados: {
-    parallax?: {
-      logistica?: ParallaxConfig;
-      catalogo?: ParallaxConfig;
-      faq?: ParallaxConfig;
-      [key: string]: any;
-    };
-  };
-  setDados: React.Dispatch<React.SetStateAction<any>>;
+  visivel?: boolean;
 }
 
 // URL do backend (Render em produção, localhost em desenvolvimento)
 const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
 
-export default function ProdutosComponent({ dados, setDados }: ComponenteProps) {
+export default function ProdutosComponent() {
   const [produtos, setProdutos] = useState<ProdutoVitrine[]>([]);
   const [carregandoImagem, setCarregandoImagem] = useState(false);
-  const [carregandoBanner, setCarregandoBanner] = useState(false);
-  const [salvandoLocal, setSalvandoLocal] = useState(false);
+  const [carregandoProdutos, setCarregandoProdutos] = useState(true);
+  const [erroCarregamento, setErroCarregamento] = useState<string | null>(null);
+  const [resumo, setResumo] = useState<ResumoEstoque[] | null>(null);
+  const [erroResumo, setErroResumo] = useState<string | null>(null);
+  const [abrirFormulario, setAbrirFormulario] = useState<AbrirFormulario | null>(null);
   const [sincronizando, setSincronizando] = useState(false);
   const [nuvemOk, setNuvemOk] = useState<boolean | null>(null);
   const [idEmEdicao, setIdEmEdicao] = useState<string | null>(null);
 
   const arquivoInputRef = useRef<HTMLInputElement>(null);
-  const bannerInputRef = useRef<HTMLInputElement>(null);
-
-  // Puxa as configurações atuais do banner do catálogo vindo do CMS global da rota mãe
-  const configBanner = dados?.parallax?.catalogo || { titulo: 'NOSSO CATÁLOGO', subtitulo: 'Madeira selecionada direto do pátio para a sua estrutura', imagemUrl: '' };
+  // Guarda o objeto original de cada produto como veio do servidor,
+  // para o save preservar campos que o painel não gerencia.
+  const servidorPorIdRef = useRef<Record<string, any>>({});
 
   // ☁️ Sincroniza a lista de produtos com o servidor (Firestore), para que
   // a vitrine pública mostre os mesmos produtos em qualquer navegador.
@@ -60,6 +47,10 @@ export default function ProdutosComponent({ dados, setDados }: ComponenteProps) 
       const resGet = await fetch(`${API_URL}/api/site/config`);
       const configAtual = resGet.ok ? await resGet.json() : {};
       const produtosNuvem = lista.map(p => ({
+        // Preserva qualquer campo que já exista no servidor (ex.:
+        // campos que o painel não gerencia) — o mapa explícito
+        // abaixo sobrescreve os campos que o painel gerencia.
+        ...(servidorPorIdRef.current[p.id] || {}),
         id: p.id,
         nome: p.titulo,
         categoria: p.categoria.toLowerCase(),
@@ -69,7 +60,7 @@ export default function ProdutosComponent({ dados, setDados }: ComponenteProps) 
         // Vazio = "Sob Consulta" no servidor e na página pública.
         preco: (p.preco || '').trim() ? (p.preco || '').trim() : 'Sob Consulta',
         etiqueta: p.etiqueta || '',
-        visivel: true,
+        visivel: p.visivel !== false,
       }));
       const payload = { ...configAtual, produtosVitrine: produtosNuvem };
       // 🔒 ETAPA 2 SEGURANÇA: escrita de gestão com idToken.
@@ -79,7 +70,7 @@ export default function ProdutosComponent({ dados, setDados }: ComponenteProps) 
         body: JSON.stringify(payload),
       });
       if (!res.ok) throw new Error('Falha ao salvar no servidor');
-      setDados((prev: any) => ({ ...prev, produtosVitrine: produtosNuvem }));
+      produtosNuvem.forEach((p: any) => { servidorPorIdRef.current[p.id] = p; });
       setNuvemOk(true);
     } catch (error) {
       console.error('Erro ao sincronizar produtos com a nuvem:', error);
@@ -90,20 +81,60 @@ export default function ProdutosComponent({ dados, setDados }: ComponenteProps) 
     }
   };
 
-  // 🔄 1. CARREGAMENTO INICIAL E PERSISTÊNCIA NO NAVEGADOR
-  useEffect(() => {
-    const dadosLocais = localStorage.getItem('ark_eucalipto_produtos');
-    if (dadosLocais !== null) {
-      setProdutos(JSON.parse(dadosLocais));
-    } else {
-      const dadosIniciais: ProdutoVitrine[] = [
-        { id: 'p1', titulo: 'Escora de Eucalipto In Natura 3m', categoria: 'INNATURA', descricao: 'Material selecionado de alta resistência, ideal para escoramento de lajes e estruturas de concreto na construção civil.', imagemUrl: '/images/produtos/escora-in-natura.jpg', preco: 'R$ 12,50' },
-        { id: 'p2', titulo: 'Mourão de Eucalipto Autoclavado 2,20m', categoria: 'TRATADO', descricao: 'Madeira tratada in autoclave com CCA, garantindo imunidade contra cupins, brocas e apodrecimento por umidade.', imagemUrl: '/images/produtos/mourao-autoclavado.jpg', preco: 'R$ 35,00' },
-        { id: 'p3', titulo: 'Poste de Eucalipto Duplo B Rural', categoria: 'RURAL', descricao: 'Postes robustos para eletrificação rural, estruturação de galpões e cercamentos de grande porte.', imagemUrl: '/images/produtos/poste-duplo-b-rural.jpg', preco: 'R$ 150,00' },
-      ];
-      setProdutos(dadosIniciais);
-      localStorage.setItem('ark_eucalipto_produtos', JSON.stringify(dadosIniciais));
+  // 🔄 1. CARREGAMENTO INICIAL DO SERVIDOR (nunca do localStorage)
+  // A lista de produtos vem de GET /api/site/config (público) e o
+  // resumo de estoque de GET /api/estoque/resumo (autenticado).
+  // Os 3 produtos fixos de exemplo e a leitura de
+  // 'ark_eucalipto_produtos' foram removidos: num navegador limpo
+  // eles apareciam no lugar dos 6 produtos do servidor, e salvar
+  // ali sobrescrevia o servidor com os 3 exemplos.
+  const carregarProdutos = async () => {
+    setCarregandoProdutos(true);
+    setErroCarregamento(null);
+    try {
+      const res = await fetch(`${API_URL}/api/site/config`);
+      if (!res.ok) throw new Error('Falha ao carregar produtos do servidor');
+      const config = await res.json();
+      const lista: any[] = Array.isArray(config?.produtosVitrine) ? config.produtosVitrine : [];
+      const mapa: Record<string, any> = {};
+      lista.forEach((p: any) => { if (p?.id) mapa[String(p.id)] = p; });
+      servidorPorIdRef.current = mapa;
+      setProdutos(lista.map((p: any) => ({
+        id: String(p.id),
+        titulo: String(p.nome ?? p.titulo ?? ''),
+        categoria: mapearCategoria(String(p.categoria || '')),
+        descricao: String(p.descricao || ''),
+        imagemUrl: String(p.imagemUrl || ''),
+        preco: String(p.preco || ''),
+        etiqueta: mapearEtiqueta(p.etiqueta) ?? '',
+        visivel: p.visivel !== false,
+      })));
+    } catch (error) {
+      console.error('Erro ao carregar produtos do servidor:', error);
+      setErroCarregamento('Não foi possível carregar os produtos do servidor.');
+    } finally {
+      setCarregandoProdutos(false);
     }
+  };
+
+  const carregarResumo = async () => {
+    setErroResumo(null);
+    try {
+      const res = await apiFetch('/api/estoque/resumo');
+      if (!res.ok) throw new Error('Falha ao carregar o resumo de estoque');
+      const dados = await res.json();
+      setResumo(Array.isArray(dados) ? dados : []);
+    } catch (error) {
+      console.error('Erro ao carregar resumo de estoque:', error);
+      setErroResumo('Não foi possível carregar o estoque.');
+      setResumo(null);
+    }
+  };
+
+  useEffect(() => {
+    carregarProdutos();
+    carregarResumo();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const [novo, setNovo] = useState({ titulo: '', categoria: 'INNATURA' as 'INNATURA' | 'TRATADO' | 'RURAL' | 'LENHA', descricao: '', imagemUrl: '', preco: '', etiqueta: '' as '' | 'promocao' | 'baixou-preco' });
@@ -168,57 +199,6 @@ export default function ProdutosComponent({ dados, setDados }: ComponenteProps) 
     };
     leitor.readAsDataURL(arquivo);
   };
-  const handleMudarBanner = (campo: keyof ParallaxConfig, valor: string) => {
-    setDados((prev: any) => ({
-      ...prev,
-      parallax: {
-        ...prev?.parallax,
-        catalogo: {
-          ...prev?.parallax?.catalogo,
-          [campo]: valor
-        }
-      }
-    }));
-  };
-
-  const handleTratarBanner = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const arquivo = e.target.files?.[0];
-    if (!arquivo) return;
-
-    setCarregandoBanner(true);
-    const leitor = new FileReader();
-    leitor.onloadend = () => {
-      comprimirImagem(leitor.result as string, (resultadoCompactado) => {
-        handleMudarBanner('imagemUrl', resultadoCompactado);
-        setCarregandoBanner(false);
-      });
-    };
-    leitor.readAsDataURL(arquivo);
-  };
-
-  const handleSalvarBannerDireto = () => {
-    setSalvandoLocal(true);
-try {
-  const configExistente = localStorage.getItem('ark_eucalipto_config') || '{}';
-  const objCompleto = JSON.parse(configExistente);
-
-  const dadosAtualizados = {
-    ...objCompleto,
-    parallax: {
-      ...objCompleto?.parallax,
-      catalogo: configBanner
-    }
-  };
-
-  localStorage.setItem('ark_eucalipto_config', JSON.stringify(dadosAtualizados));
-  alert('Configurações do Parallax do Catálogo salvas com sucesso! A página pública já reflete a nova foto do topo.');
-} catch (error) {
-  alert('Erro ao salvar no banco local do navegador.');
-} finally {
-  setSalvandoLocal(false);
-}
-  };
-
   const handleSalvarProduto = async () => {
     if (!novo.titulo.trim() || !novo.descricao.trim()) {
       return alert('Por favor, preencha ao menos o título e a descrição técnica do produto.');
@@ -240,16 +220,17 @@ try {
         categoria: novo.categoria,
         descricao: novo.descricao,
         imagemUrl: novo.imagemUrl.trim(),
-        preco: novo.preco.trim(), etiqueta: novo.etiqueta || ''
+        preco: novo.preco.trim(), etiqueta: novo.etiqueta || '', visivel: true
       };
       listaAtualizada = [novoItem, ...produtos];
     }
 
     setProdutos(listaAtualizada);
-    localStorage.setItem('ark_eucalipto_produtos', JSON.stringify(listaAtualizada));
     setNovo({ titulo: '', categoria: 'INNATURA', descricao: '', imagemUrl: '', preco: '', etiqueta: '' });
     // ☁️ Publica a lista no servidor para todos os visitantes verem
     await sincronizarComNuvem(listaAtualizada);
+    // O resumo de estoque reflete nomes/visibilidade — recarrega.
+    await carregarResumo();
   };
 
   const handlePrepararEdicao = (prod: ProdutoVitrine) => {
@@ -273,73 +254,36 @@ try {
     if (confirm('Deseja remover este produto do catálogo da vitrine?')) {
       const listaFiltrada = produtos.filter(p => p.id !== id);
       setProdutos(listaFiltrada);
-      localStorage.setItem('ark_eucalipto_produtos', JSON.stringify(listaFiltrada));
       if (idEmEdicao === id) handleCancelarEdicao();
       await sincronizarComNuvem(listaFiltrada);
+      await carregarResumo();
     }
   };
+
+  // 👁️ Alterna Visível/Oculto de um produto e publica na hora
+  // (mesmo comportamento do botão que só existia na tela antiga
+  // "Estoque da Vitrine"). Oculto some do site público.
+  const handleAlternarVisivel = async (id: string) => {
+    const listaAtualizada = produtos.map(p =>
+      p.id === id ? { ...p, visivel: p.visivel === false } : p
+    );
+    setProdutos(listaAtualizada);
+    await sincronizarComNuvem(listaAtualizada);
+    await carregarResumo();
+  };
+
+  // 📦 Abre o formulário de estoque já com produto e tipo.
+  const handleAbrirMovimentacao = (produtoId: string, tipo: 'ENTRADA' | 'SAIDA') => {
+    setAbrirFormulario({ produtoId, tipo });
+  };
+
+  // Mapa produtoId → resumo, para a coluna de estoque dos cartões.
+  const resumoPorId: Record<string, ResumoEstoque> = {};
+  (resumo || []).forEach((r) => { resumoPorId[r.produtoId] = r; });
 
   return (
     <div className="space-y-8 animate-fadeIn text-zinc-800">
       
-      {/* CONFIGURAR TOPO PARALLAX */}
-      <div className="bg-zinc-50 border border-zinc-200 rounded-2xl p-5 space-y-4">
-        <h4 className="text-xs font-black uppercase text-zinc-700 tracking-wide flex items-center gap-1.5">
-          <Layout className="w-4 h-4 text-emerald-700" /> Configurar Topo Parallax (Página de Produtos Públicos)
-        </h4>
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-4">
-          <div className="md:col-span-4 space-y-1">
-            <label className="text-[9px] font-black uppercase text-zinc-400">Título Principal do Banner</label>
-            <input 
-              type="text" 
-              placeholder="Ex: NOSSO CATÁLOGO" 
-              value={configBanner.titulo} 
-              onChange={e => handleMudarBanner('titulo', e.target.value)} 
-              className="w-full p-2.5 bg-white border rounded-xl text-xs font-bold" 
-            />
-          </div>
-          <div className="md:col-span-8 space-y-1">
-            <label className="text-[9px] font-black uppercase text-zinc-400">Subtítulo descritivo / Slogan</label>
-            <input 
-              type="text" 
-              placeholder="Ex: Eucalipto de alta performance e durabilidade estrutural" 
-              value={configBanner.subtitulo} 
-              onChange={e => handleMudarBanner('subtitulo', e.target.value)} 
-              className="w-full p-2.5 bg-white border rounded-xl text-xs font-medium" 
-            />
-          </div>
-          <div className="md:col-span-12 space-y-1">
-            <label className="text-[9px] font-black uppercase text-zinc-400">Imagem de Fundo do Parallax</label>
-            <div className="flex flex-col sm:flex-row gap-2">
-              <input type="file" ref={bannerInputRef} accept="image/*" onChange={handleTratarBanner} className="hidden" />
-              <button 
-                type="button" 
-                disabled={carregandoBanner} 
-                onClick={() => bannerInputRef.current?.click()} 
-                className="flex bg-white hover:bg-zinc-100 border border-zinc-200 text-zinc-700 text-xs font-bold px-4 py-2.5 rounded-xl items-center justify-center gap-2 transition-all disabled:opacity-50 shrink-0"
-              >
-                {carregandoBanner ? <Loader2 className="w-4 h-4 animate-spin text-emerald-700" /> : <Upload className="w-4 h-4 text-zinc-500" />}
-                <span>{configBanner.imagemUrl ? 'Fundo Carregado!' : 'Escolher Imagem do PC'}</span>
-              </button>
-              {/* 🎨 DESIGN: texto curto de status (antes a frase longa era
-                  cortada) e flex-1 min-w-0 para o campo não empurrar o
-                  botão para fora da tela. */}
-              <input type="text" readOnly placeholder="Nenhum arquivo enviado" value={configBanner.imagemUrl ? "Imagem carregada" : ""} className="flex-1 min-w-0 p-2.5 bg-zinc-100/50 border border-zinc-200 rounded-xl text-xs font-medium text-zinc-400 pointer-events-none truncate select-none" />
-            </div>
-          </div>
-        </div>
-        <div className="flex justify-end pt-2 border-t border-zinc-200/60">
-          <button 
-            type="button" 
-            disabled={salvandoLocal || carregandoBanner} 
-            onClick={handleSalvarBannerDireto} 
-            className="w-full sm:w-auto bg-zinc-900 text-white hover:bg-emerald-700 px-5 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider transition-colors flex items-center justify-center gap-2 shadow-sm disabled:opacity-50"
-          >
-            <Save className="w-4 h-4" /> {salvandoLocal ? 'Gravando...' : 'Salvar Configurações do Topo'}
-          </button>
-        </div>
-      </div>
-
       {/* FORMULÁRIO DE CADASTRO / EDIÇÃO */}
       <div className={`border rounded-2xl p-5 space-y-4 transition-all duration-300 ${idEmEdicao ? 'bg-amber-50/40 border-amber-300 shadow-inner' : 'bg-zinc-50 border-zinc-200'}`}>
         <div className="flex justify-between items-center">
@@ -486,6 +430,20 @@ try {
           {!sincronizando && nuvemOk === false && <span className="text-rose-600 normal-case flex items-center gap-1"><CloudOff className="w-3.5 h-3.5" /> Só neste navegador — falha ao publicar</span>}
         </h4>
 
+        {carregandoProdutos && (
+          <div className="text-center py-12 text-zinc-400 text-xs font-medium border border-dashed rounded-2xl bg-zinc-50/50 animate-pulse">
+            Carregando produtos do servidor...
+          </div>
+        )}
+        {!carregandoProdutos && erroCarregamento && (
+          <div className="text-center py-12 text-rose-600 text-xs font-medium border border-dashed border-rose-200 rounded-2xl bg-rose-50/50 space-y-3">
+            <p>{erroCarregamento}</p>
+            <button type="button" onClick={() => carregarProdutos()} className="bg-zinc-900 text-white px-4 py-2 rounded-xl text-[11px] font-black uppercase tracking-wider hover:bg-emerald-800 transition-colors">
+              Tentar novamente
+            </button>
+          </div>
+        )}
+        {!carregandoProdutos && !erroCarregamento && (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 min-w-0">
           {produtos.map((prod) => (
             <div
@@ -528,6 +486,11 @@ try {
               <span className="text-[9px] font-black uppercase tracking-wider px-2 py-0.5 rounded border bg-emerald-100 text-emerald-800 border-emerald-200">
               📉 Baixou preço</span>
               )}
+                    {prod.visivel === false && (
+                      <span className="text-[9px] font-black uppercase tracking-wider px-2 py-0.5 rounded border bg-zinc-200 text-zinc-600 border-zinc-300">
+                        Oculto
+                      </span>
+                    )}
                   </div>
 
                   <h5 className="text-sm font-serif font-black text-zinc-900 leading-tight group-hover:text-emerald-800 transition-colors break-words">
@@ -551,6 +514,57 @@ try {
                   ); })()}
                 </div>
 
+                {/* 📦 Estoque do pátio (resumo de GET /api/estoque/resumo) */}
+                {(() => {
+                  const item = resumoPorId[prod.id];
+                  if (!resumo) {
+                    return (
+                      <div className="rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-2.5 text-[11px] font-bold text-zinc-400">
+                        {erroResumo ? 'Estoque indisponível.' : 'Carregando estoque...'}
+                        {erroResumo && (
+                          <button type="button" onClick={() => carregarResumo()} className="ml-2 text-emerald-700 underline">Tentar novamente</button>
+                        )}
+                      </div>
+                    );
+                  }
+                  if (!item) return null;
+                  return (
+                    <div className="rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-2.5 space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-bold text-zinc-600 flex items-center gap-1.5">
+                          <Package className="w-3.5 h-3.5 text-zinc-400" />
+                          Estoque: {item.estoqueAtual === null ? '—' : `${item.estoqueAtual} un.`}
+                        </span>
+                        {item.estoqueAtual !== null && item.estoqueAtual < 0 && (
+                          <span className="text-[9px] font-black uppercase px-2 py-0.5 rounded border bg-rose-100 text-rose-800 border-rose-200">Saldo negativo</span>
+                        )}
+                        {item.estoqueAtual !== null && item.estoqueAtual >= 0 && item.abaixoDoMinimo && (
+                          <span className="text-[9px] font-black uppercase px-2 py-0.5 rounded border bg-amber-100 text-amber-800 border-amber-200">Abaixo do mínimo</span>
+                        )}
+                        {item.estoqueAtual === 0 && (
+                          <span className="text-[9px] font-black uppercase px-2 py-0.5 rounded border bg-rose-100 text-rose-800 border-rose-200">Sem estoque</span>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-2">
+                        {item.estoqueAtual === null ? (
+                          <button type="button" onClick={() => handleAbrirMovimentacao(prod.id, 'ENTRADA')} className="flex-1 bg-emerald-700 text-white hover:bg-emerald-800 py-2 rounded-lg text-[10px] font-black uppercase tracking-wider transition-colors">
+                            Cadastrar estoque
+                          </button>
+                        ) : (
+                          <>
+                            <button type="button" onClick={() => handleAbrirMovimentacao(prod.id, 'ENTRADA')} className="flex-1 bg-white border border-zinc-200 hover:border-emerald-600 hover:text-emerald-800 py-2 rounded-lg text-[10px] font-black uppercase tracking-wider transition-colors flex items-center justify-center gap-1">
+                              <Plus className="w-3 h-3" /> Entrada
+                            </button>
+                            <button type="button" onClick={() => handleAbrirMovimentacao(prod.id, 'SAIDA')} className="flex-1 bg-white border border-zinc-200 hover:border-rose-500 hover:text-rose-700 py-2 rounded-lg text-[10px] font-black uppercase tracking-wider transition-colors flex items-center justify-center gap-1">
+                              <Minus className="w-3 h-3" /> Saída
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })()}
+
                 <div className="flex items-center gap-2 pt-1">
                   <button 
                     type="button" 
@@ -558,6 +572,14 @@ try {
                     className="flex-1 bg-zinc-100 text-zinc-800 hover:bg-zinc-900 hover:text-white py-2.5 rounded-xl text-[10px] font-black uppercase tracking-wider transition-colors flex items-center justify-center gap-1.5"
                   >
                     <Edit2 className="w-3 h-3" /> Editar Item
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleAlternarVisivel(prod.id)}
+                    title={prod.visivel === false ? 'Mostrar no site público' : 'Ocultar do site público'}
+                    className="p-1.5 text-zinc-400 hover:text-zinc-800 hover:bg-zinc-100 border border-transparent hover:border-zinc-200 rounded-xl transition-all"
+                  >
+                    {prod.visivel === false ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                   </button>
                   <button 
                     type="button" 
@@ -577,7 +599,11 @@ try {
             </div>
           )}
         </div>
+        )}
       </div>
+
+      {/* 📦 Estoque do pátio — resumo, movimentações, mínimo e histórico */}
+      <Estoque resumo={resumo} erroResumo={erroResumo} aoAtualizar={carregarResumo} abrirPara={abrirFormulario} aoAbrirConsumido={() => setAbrirFormulario(null)} />
 
     </div>
   );
