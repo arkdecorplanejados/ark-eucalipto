@@ -7,6 +7,8 @@ import Diferenciais from '@/components/Diferenciais';
 import Setores from '@/components/Setores';
 import CalculadoraMadeira from '@/components/CalculadoraMadeira';
 import { formatarPreco } from '@/lib/precos';
+import EtiquetaPromocao from '@/components/EtiquetaPromocao';
+import { mapearEtiqueta } from '@/lib/produtos-padrao';
 
 interface Produto {
   id: string;
@@ -16,6 +18,7 @@ interface Produto {
   visivel: boolean;
   preco?: string;
     imagemUrl?: string;
+    etiqueta?: 'promocao' | 'baixou-preco';
 }
 
 // 🟢 Dados padrão para garantir que o Googlebot sempre encontre conteúdo HTML completo
@@ -317,7 +320,7 @@ export default function PublicPage() {
                   key={prod.id}
                   className="bg-zinc-900/90 backdrop-blur-sm border border-zinc-800/80 rounded-3xl p-8 flex flex-col justify-between shadow-2xl hover:border-emerald-600/40 hover:-translate-y-2 transition-all duration-500 group"
                 >
-                  <div className="space-y-4">{prod.imagemUrl && (<div className="h-44 w-full overflow-hidden rounded-2xl"><img src={otimizarImagemUrl(prod.imagemUrl)} alt={prod.nome} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" /></div>)}
+                  <div className="space-y-4">{prod.imagemUrl && (<div className="relative h-44 w-full overflow-hidden rounded-2xl"><EtiquetaPromocao etiqueta={mapearEtiqueta(prod.etiqueta)} /><img src={otimizarImagemUrl(prod.imagemUrl)} alt={prod.nome} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" /></div>)}
                     <span className="inline-block bg-zinc-950 text-emerald-400 text-[10px] font-black uppercase tracking-wider px-3 py-1 rounded-md border border-zinc-800">
                       {prod.categoria === 'rural' && 'Linha Rural'}
                       {prod.categoria === 'innatura' && 'In Natura'} {prod.categoria === 'tratado' && 'Tratado Autoclave'}

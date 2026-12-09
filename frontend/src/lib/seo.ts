@@ -13,9 +13,8 @@ import { cache } from 'react';
 import { precoTextoParaCentavos, formatarCentavos } from './precos';
 // 🟢 SSR (A5): mapeamento de categoria e tipo da vitrine vivem
 // no módulo puro ./produtos-padrao (importável do servidor e do
-// cliente). O tipo é só tipo — não cria ciclo em tempo de execução.
-import { mapearCategoria } from './produtos-padrao';
-import type { ProdutoVitrine } from './produtos-padrao';
+// cliente). O tipo é só, mapearEtiqueta tipo — não cria ciclo em tempo de execução.
+import type { EtiquetaPromocao, ProdutoVitrine } from './produtos-padrao';
 
 export const SITE_URL = 'https://www.arkeucalipto.com.br';
 export const OG_IMAGE = '/images/og-ark-eucalipto.jpg';
@@ -51,6 +50,7 @@ export interface ProdutoSeo {
   precoCentavos: number | null;
   precoFormatado: string | null; // ex.: "R$ 7,00"
   visivel: boolean;
+  etiqueta?: EtiquetaPromocao;
 }
 
 const API_URL =
@@ -62,6 +62,7 @@ function normalizarProduto(p: any): ProdutoSeo {
     id: String(p?.id || ''),
     titulo: String(p?.nome || p?.titulo || 'Produto Ark Eucalipto'),
     categoria: mapearCategoria(p?.categoria),
+    etiqueta: mapearEtiqueta(p?.etiqueta),
     descricao: String(p?.descricao || ''),
     imagemUrl: String(p?.imagemUrl || ''),
     precoTexto: String(p?.preco || ''),
@@ -83,6 +84,7 @@ export function paraProdutoVitrine(p: ProdutoSeo): ProdutoVitrine {
     descricao: p.descricao,
     imagemUrl: p.imagemUrl,
     preco: p.precoTexto,
+    etiqueta: p.etiqueta,
   };
 }
 

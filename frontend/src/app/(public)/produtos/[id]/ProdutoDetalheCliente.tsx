@@ -6,10 +6,11 @@ import Link from 'next/link';
 // 🟢 ETAPA 4: Carrinho e formatação de preço compartilhada
 import { useCarrinho } from '@/contexts/CarrinhoContext';
 import { formatarPreco } from '@/lib/precos';
+import EtiquetaPromocao from '@/components/EtiquetaPromocao';
 // 🟢 SSR (A5): tipo, produtos padrão e mapeamento de categoria
 // vivem no módulo puro @/lib/produtos-padrao (antes, duplicados
 // aqui e em /produtos).
-import { DADOS_INICIAIS, mapearCategoria, rotuloCategoria } from '@/lib/produtos-padrao';
+import { DADOS_INICIAIS, mapearCategoria, mapearEtiqueta, rotuloCategoria } from '@/lib/produtos-padrao';
 import type { ProdutoVitrine } from '@/lib/produtos-padrao';
 
 // URL do backend (Render em produção, localhost em desenvolvimento)
@@ -67,6 +68,7 @@ export default function ProdutoDetalheCliente({ id, produtoInicial, outrosInicia
               descricao: p.descricao || '',
               imagemUrl: p.imagemUrl || '',
               preco: p.preco || '',
+              etiqueta: mapearEtiqueta(p.etiqueta),
             }));
           const achado = lista.find((p) => p.id === id);
           if (achado) {
@@ -168,7 +170,8 @@ export default function ProdutoDetalheCliente({ id, produtoInicial, outrosInicia
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
           {/* 🖼️ Foto do produto */}
-          <div className="bg-zinc-50 border border-zinc-200 rounded-2xl overflow-hidden flex items-center justify-center min-h-[320px]">
+          <div className="relative bg-zinc-50 border border-zinc-200 rounded-2xl overflow-hidden flex items-center justify-center min-h-[320px]">
+            <EtiquetaPromocao etiqueta={produto.etiqueta} className="top-10 left-4" />
             {produto.imagemUrl ? (
               <img
                 src={otimizarImagemUrl(produto.imagemUrl)}
@@ -293,7 +296,8 @@ export default function ProdutoDetalheCliente({ id, produtoInicial, outrosInicia
                   href={`/produtos/${outro.id}`}
                   className="bg-white border border-zinc-200 rounded-2xl overflow-hidden shadow-sm hover:shadow-md hover:-translate-y-1 transition-all duration-300 group"
                 >
-                  <div className="h-44 w-full bg-zinc-50 overflow-hidden">
+                  <div className="relative h-44 w-full bg-zinc-50 overflow-hidden">
+                    <EtiquetaPromocao etiqueta={outro.etiqueta} />
                     {outro.imagemUrl ? (
                       <img
                         src={otimizarImagemUrl(outro.imagemUrl)}

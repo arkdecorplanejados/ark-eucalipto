@@ -18,6 +18,7 @@ export interface ProdutoVitrine {
   descricao: string;
   imagemUrl: string;
   preco: string;
+  etiqueta?: EtiquetaPromocao;
 }
 
 // Mesmos padrões das páginas, para o caso de não haver nada no
@@ -38,6 +39,11 @@ export const mapearCategoria = (cat: string): ProdutoVitrine['categoria'] => {
   return 'INNATURA';
 };
 
+export type EtiquetaPromocao = 'promocao' | 'baixou-preco';
+export function mapearEtiqueta(v: unknown): EtiquetaPromocao | undefined {
+
+  if (v === 'promocao' || v === 'baixou-preco') return v;
+return undefined;}
 // Rótulo legível da categoria para os selos (a categoria crua
 // 'INNATURA' aparecia sem espaço no selo do produto).
 export const rotuloCategoria = (cat: ProdutoVitrine['categoria']): string =>

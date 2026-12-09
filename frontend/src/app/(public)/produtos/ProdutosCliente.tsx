@@ -7,9 +7,10 @@ import Link from 'next/link';
 // vivem no módulo puro @/lib/produtos-padrao (antes, duplicados
 // aqui e em /produtos/[id]). Preço formatado por @/lib/precos —
 // mesma função que a página de detalhe já usava.
-import { DADOS_INICIAIS, mapearCategoria, rotuloCategoria } from '@/lib/produtos-padrao';
+import { DADOS_INICIAIS, mapearCategoria, mapearEtiqueta, rotuloCategoria } from '@/lib/produtos-padrao';
 import type { ProdutoVitrine } from '@/lib/produtos-padrao';
 import { formatarPreco } from '@/lib/precos';
+import EtiquetaPromocao from '@/components/EtiquetaPromocao';
 
 interface ParallaxConfig {
   titulo: string;
@@ -79,6 +80,7 @@ export default function ProdutosCliente({ produtosIniciais, origemServidor }: Pr
               descricao: p.descricao || '',
               imagemUrl: p.imagemUrl || '',
               preco: p.preco || '',
+      etiqueta: mapearEtiqueta(p.etiqueta),
             })));
             return;
           }
