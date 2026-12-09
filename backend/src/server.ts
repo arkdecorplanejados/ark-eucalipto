@@ -49,6 +49,8 @@ import financeRoutes from './routes/finance.js';
 // 🟢 ETAPA 4: Rotas de pedidos e checkout Pix (Mercado Pago)
 import pedidosRoutes from './routes/pedidos.js';
 import estoqueRoutes from './routes/estoque.js';
+// 🚚 Frete primeiro: cotações de frete (código FRETE-XXXXXX)
+import freteRoutes from './routes/frete.js';
 import { registrarErroMercadoPago } from './lib/mercadopago.js';
 // 🔒 ETAPA 2 SEGURANÇA: middleware que valida o idToken do Firebase
 // em todas as rotas de gestão (ver backend/src/middleware/auth.ts).
@@ -116,6 +118,7 @@ app.use('/api/finance', financeRoutes);
 // 🟢 ETAPA 4: Pedidos e checkout Pix
 app.use('/api/pedidos', pedidosRoutes);
 app.use('/api/estoque', estoqueRoutes);
+app.use('/api/frete', freteRoutes);
 
 // ========================================================
 // 🔐 ENDPOINTS DE AUTENTICAÇÃO INTERNOS
