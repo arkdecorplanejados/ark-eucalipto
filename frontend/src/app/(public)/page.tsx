@@ -6,6 +6,7 @@ import Link from 'next/link';
 import Diferenciais from '@/components/Diferenciais';
 import Setores from '@/components/Setores';
 import CalculadoraMadeira from '@/components/CalculadoraMadeira';
+import { formatarPreco } from '@/lib/precos';
 
 interface Produto {
   id: string;
@@ -14,6 +15,7 @@ interface Produto {
   categoria: string;
   visivel: boolean;
   preco?: string;
+    imagemUrl?: string;
 }
 
 // 🟢 Dados padrão para garantir que o Googlebot sempre encontre conteúdo HTML completo
@@ -290,12 +292,12 @@ export default function PublicPage() {
             { id: 'todos', label: 'Ver Todo o Estoque' },
             { id: 'innatura', label: '🪵 In Natura' },
             { id: 'rural', label: '🌲 Linha Rural' },
-            { id: 'lenha', label: '🔥 Biomassa / Lenha' },
+            { id: 'lenha', label: '🔥 Biomassa / Lenha' }, { id: 'tratado', label: '🛡️ Tratado' },
           ].map((tab) => (
             <button
               key={tab.id}
               type="button"
-              onClick={() => setCategoriaAtiva(tab.id)}
+                                          onClick={() => setCategoriaAtiva(tab.id)}
               className={`px-5 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider border transition-all ${
                 categoriaAtiva === tab.id
                   ? 'bg-emerald-700 border-emerald-500 text-white shadow-lg scale-105'
@@ -315,12 +317,12 @@ export default function PublicPage() {
                   key={prod.id}
                   className="bg-zinc-900/90 backdrop-blur-sm border border-zinc-800/80 rounded-3xl p-8 flex flex-col justify-between shadow-2xl hover:border-emerald-600/40 hover:-translate-y-2 transition-all duration-500 group"
                 >
-                  <div className="space-y-4">
+                  <div className="space-y-4">{prod.imagemUrl && (<div className="h-44 w-full overflow-hidden rounded-2xl"><img src={otimizarImagemUrl(prod.imagemUrl)} alt={prod.nome} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" /></div>)}
                     <span className="inline-block bg-zinc-950 text-emerald-400 text-[10px] font-black uppercase tracking-wider px-3 py-1 rounded-md border border-zinc-800">
                       {prod.categoria === 'rural' && 'Linha Rural'}
-                      {prod.categoria === 'innatura' && 'In Natura'}
+                      {prod.categoria === 'innatura' && 'In Natura'} {prod.categoria === 'tratado' && 'Tratado Autoclave'}
                       {prod.categoria === 'lenha' && 'Biomassa / Lenha'}
-                      {!['rural', 'innatura', 'lenha'].includes(prod.categoria) && prod.categoria}
+                      {!['rural', 'innatura', 'tratado', 'lenha'].includes(prod.categoria) && prod.categoria}
                     </span>
                     <h3 className="font-serif font-black text-xl text-white tracking-tight leading-snug group-hover:text-emerald-400 transition-colors">
                       {temPaginaProduto(prod.id) ? (
@@ -337,7 +339,7 @@ export default function PublicPage() {
                   <div className="pt-8 space-y-4">
                     <div className="flex items-baseline gap-2 border-t border-zinc-800 pt-4">
                       <span className="text-[10px] uppercase font-black tracking-wider text-zinc-500">Preço Pátio:</span>
-                      <span className="text-emerald-400 font-serif font-black text-lg">{prod.preco || 'Sob Consulta'}</span>
+                      <span className="text-emerald-400 font-serif font-black text-lg">{formatarPreco(prod.preco) || 'Sob Consulta'}</span>
                     </div>
                     {/* 🟢 SEO (A12): link interno para a página do produto */}
                     {temPaginaProduto(prod.id) && (
