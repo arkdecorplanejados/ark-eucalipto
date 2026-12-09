@@ -9,7 +9,7 @@ import { formatarPreco } from '@/lib/precos';
 // 🟢 SSR (A5): tipo, produtos padrão e mapeamento de categoria
 // vivem no módulo puro @/lib/produtos-padrao (antes, duplicados
 // aqui e em /produtos).
-import { DADOS_INICIAIS, mapearCategoria } from '@/lib/produtos-padrao';
+import { DADOS_INICIAIS, mapearCategoria, rotuloCategoria } from '@/lib/produtos-padrao';
 import type { ProdutoVitrine } from '@/lib/produtos-padrao';
 
 // URL do backend (Render em produção, localhost em desenvolvimento)
@@ -151,6 +151,10 @@ export default function ProdutoDetalheCliente({ id, produtoInicial, outrosInicia
   }
 
   const preco = formatarPreco(produto.preco);
+  // A descrição do servidor vem em 2 parágrafos separados por linha
+  // em branco: especificação + condições de envio. Renderizar
+  // separado acaba com a "parede de texto".
+  const [descricaoPrincipal, ...descricaoResto] = (produto.descricao || '').split('\n\n');
 
   return (
     <div className="bg-white min-h-screen text-zinc-800 antialiased selection:bg-emerald-50 selection:text-emerald-800">
@@ -190,7 +194,7 @@ export default function ProdutoDetalheCliente({ id, produtoInicial, outrosInicia
               {produto.categoria === 'TRATADO' && <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 stroke-[2.5]" />}
               {produto.categoria === 'INNATURA' && <Trees className="w-3.5 h-3.5 text-teal-600" />}
               {produto.categoria === 'LENHA' && <Flame className="w-3.5 h-3.5 text-orange-600" />}
-              {produto.categoria === 'TRATADO' ? 'Tratado Autoclave' : produto.categoria}
+              {rotuloCategoria(produto.categoria)}
             </span>
 
             <h1 className="text-2xl md:text-3xl font-serif font-black text-zinc-900 leading-tight">
@@ -198,8 +202,17 @@ export default function ProdutoDetalheCliente({ id, produtoInicial, outrosInicia
             </h1>
 
             <p className="text-sm text-zinc-500 leading-relaxed">
-              {produto.descricao}
+              {descricaoPrincipal}
             </p>
+            {descricaoResto.length > 0 && (
+              <div className="border-t border-zinc-100 pt-4 space-y-2">
+                {descricaoResto.map((paragrafo, i) => (
+                  <p key={i} className="text-xs text-zinc-400 leading-relaxed">
+                    {paragrafo}
+                  </p>
+                ))}
+              </div>
+            )}
 
             {/* 💲 Preço em campo próprio (etapa 3) */}
             {preco ? (

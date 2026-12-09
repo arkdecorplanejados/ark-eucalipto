@@ -37,3 +37,8 @@ export const mapearCategoria = (cat: string): ProdutoVitrine['categoria'] => {
   if (c === 'lenha') return 'LENHA';
   return 'INNATURA';
 };
+
+// Rótulo legível da categoria para os selos (a categoria crua
+// 'INNATURA' aparecia sem espaço no selo do produto).
+export const rotuloCategoria = (cat: ProdutoVitrine['categoria']): string =>
+  ({ INNATURA: 'In Natura', TRATADO: 'Tratado Autoclave', RURAL: 'Rural', LENHA: 'Lenha' })[cat] || cat;

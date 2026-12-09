@@ -7,7 +7,7 @@ import Link from 'next/link';
 // vivem no módulo puro @/lib/produtos-padrao (antes, duplicados
 // aqui e em /produtos/[id]). Preço formatado por @/lib/precos —
 // mesma função que a página de detalhe já usava.
-import { DADOS_INICIAIS, mapearCategoria } from '@/lib/produtos-padrao';
+import { DADOS_INICIAIS, mapearCategoria, rotuloCategoria } from '@/lib/produtos-padrao';
 import type { ProdutoVitrine } from '@/lib/produtos-padrao';
 import { formatarPreco } from '@/lib/precos';
 
@@ -233,7 +233,7 @@ export default function ProdutosCliente({ produtosIniciais, origemServidor }: Pr
                       {prod.categoria === 'TRATADO' && <ShieldCheck className="w-3 h-3 text-emerald-600 stroke-[2.5]" />}
                       {prod.categoria === 'INNATURA' && <Trees className="w-3 h-3 text-teal-600" />}
                       {prod.categoria === 'LENHA' && <Flame className="w-3 h-3 text-orange-600" />}
-                      {prod.categoria === 'TRATADO' ? 'Tratado Autoclave' : prod.categoria}
+                      {rotuloCategoria(prod.categoria)}
                     </span>
                   </div>
 
@@ -242,7 +242,7 @@ export default function ProdutosCliente({ produtosIniciais, origemServidor }: Pr
                   </h3>
 
                   <p className="text-xs text-zinc-500 font-normal leading-relaxed">
-                    {prod.descricao}
+                    {prod.descricao.split('\n\n')[0]}
                   </p>
 
                   {/* 💲 Preço em campo próprio (etapa 3) */}
