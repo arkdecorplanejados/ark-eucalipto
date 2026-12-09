@@ -220,8 +220,7 @@ export default function ProdutosCliente({ produtosIniciais, origemServidor }: Pr
                     <Layers className="w-7 h-7 stroke-[1.2] text-zinc-300" />
                     <span className="text-[9px] font-black text-zinc-400 tracking-widest uppercase">Ark Eucalipto</span>
                   </div>
-              
-                )}
+                              )}
               </Link>
 
               {/* Corpo de Informações do Card */}
