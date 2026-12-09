@@ -27,13 +27,13 @@ export const EMPRESA = {
   telefone: '+55-77-99806-0448',
   telefoneExibicao: '(77) 99806-0448',
   email: 'contato@arkeucalipto.com.br',
-  rua: 'Rua Calcutá II, quadra A, lote 06 — Ibirapuera',
+  rua: 'Rua B, quadra A, lote 06 — Ibirapuera',
   cidade: 'Vitória da Conquista',
   estado: 'BA',
   cep: '45075-375',
   // Link "Ver no Google Maps" (busca pelo endereço; sem place_id fixo)
   mapsUrl:
-    'https://www.google.com/maps/search/?api=1&query=Ark+Eucalipto+Rua+Calcut%C3%A1+II+Ibirapuera+Vit%C3%B3ria+da+Conquista+BA',
+    'https://www.google.com/maps/search/?api=1&query=Ark+Eucalipto+Rua+B+Ibirapuera+Vit%C3%B3ria+da+Conquista+BA',
   // Sem latitude/longitude: as coordenadas antigas eram do escritório
   // (Av. Guanambi, 3583). Adicionar o geo do pátio quando ele estiver
   // marcado no Google Maps.

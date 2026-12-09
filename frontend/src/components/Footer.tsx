@@ -217,12 +217,12 @@ export default function Footer({ dados }: FooterProps) {
                     da Empresa no Google — o site só mostrava a cidade.
                     Link para o Maps com o endereço do pátio. */}
                 <a
-                  href="https://www.google.com/maps/search/?api=1&query=Ark+Eucalipto+Rua+Calcut%C3%A1+II+Ibirapuera+Vit%C3%B3ria+da+Conquista+BA"
+                  href="https://www.google.com/maps/search/?api=1&query=Ark+Eucalipto+Rua+B+Ibirapuera+Vit%C3%B3ria+da+Conquista+BA"
                   target="_blank"
                   rel="noopener noreferrer"
                   className="text-[11px] text-emerald-400 hover:text-emerald-300 font-medium leading-relaxed block"
                 >
-                  Rua Calcutá II, quadra A, lote 06 — Ibirapuera, Vitória da Conquista, BA — CEP 45075-375 · Ver no Google Maps
+                  Rua B, quadra A, lote 06 — Ibirapuera, Vitória da Conquista, BA — CEP 45075-375 · Ver no Google Maps
                 </a>
                 <span className="text-[11px] text-zinc-500 font-normal leading-relaxed block">
                   Atendimento estratégico voltado a Canteiros de Obra, Construtoras e Indústrias da região.
