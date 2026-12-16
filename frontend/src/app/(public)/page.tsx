@@ -99,6 +99,80 @@ export default function PublicPage() {
       });
   }, []);
 
+  // 🧭 CORREÇÃO ROLAGEM ÂNCORA (2026-12-16): ao chegar na home com hash
+  // (ex.: /#calculadora vindo de outra página ou URL direta), o navegador
+  // rola uma única vez sobre o layout inicial curto. Depois o conteúdo
+  // assíncrono (Diferenciais/Setores e catálogo 3 placeholders → produtos
+  // reais) entra acima da calculadora e empurra a seção para baixo,
+  // deixando a tela parada no meio dos produtos. Aqui reaplicamos a
+  // rolagem para o hash enquanto a altura da página muda, por até 4s,
+  // e paramos na hora se o usuário rolar manualmente. Vale para
+  // qualquer âncora da home (#calculadora, #catalogo, #diferenciais...).
+  useEffect(() => {
+    if (!window.location.hash) return;
+
+    let cancelado = false;
+    let debounce: ReturnType<typeof setTimeout> | undefined;
+    const inicio = Date.now();
+    const JANELA_MS = 4000;
+
+    const rolarParaHash = () => {
+      if (cancelado || Date.now() - inicio > JANELA_MS) return;
+      const id = decodeURIComponent(window.location.hash.slice(1));
+      if (!id) return;
+      const el = document.getElementById(id);
+      if (!el) return;
+      // Só rola se ainda não estiver alinhado (respeita scroll-margin),
+      // para não gerar tremida quando já está no lugar certo.
+      const margem = parseFloat(getComputedStyle(el).scrollMarginTop) || 0;
+      if (Math.abs(el.getBoundingClientRect().top - margem) > 4) {
+        el.scrollIntoView({ block: 'start', behavior: 'auto' });
+      }
+    };
+
+    const agendar = () => {
+      if (debounce) clearTimeout(debounce);
+      debounce = setTimeout(rolarParaHash, 60);
+    };
+
+    const cancelar = () => {
+      cancelado = true;
+    };
+    const cancelarPorTecla = (e: KeyboardEvent) => {
+      if (['ArrowDown', 'ArrowUp', 'PageDown', 'PageUp', 'Home', 'End', ' '].includes(e.key)) {
+        cancelado = true;
+      }
+    };
+
+    window.addEventListener('wheel', cancelar, { passive: true });
+    window.addEventListener('touchmove', cancelar, { passive: true });
+    window.addEventListener('keydown', cancelarPorTecla);
+
+    // Reancora quando a altura da página muda (seções/catálogo carregando).
+    const observer = new ResizeObserver(agendar);
+    observer.observe(document.body);
+
+    // Tentativas iniciais e de reserva enquanto o conteúdo estabiliza.
+    const raf = requestAnimationFrame(rolarParaHash);
+    const timers = [250, 750, 1500, 2500].map((ms) => setTimeout(rolarParaHash, ms));
+    const fim = setTimeout(() => {
+      cancelado = true;
+      observer.disconnect();
+    }, JANELA_MS);
+
+    return () => {
+      cancelado = true;
+      cancelAnimationFrame(raf);
+      timers.forEach(clearTimeout);
+      clearTimeout(fim);
+      if (debounce) clearTimeout(debounce);
+      observer.disconnect();
+      window.removeEventListener('wheel', cancelar);
+      window.removeEventListener('touchmove', cancelar);
+      window.removeEventListener('keydown', cancelarPorTecla);
+    };
+  }, []);
+
   useEffect(() => {
     if (!config?.slides || config.slides.length <= 1) return;
 
