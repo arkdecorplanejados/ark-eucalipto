@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { Plus, Minus, Loader2, RefreshCw, Package } from 'lucide-react';
+import { Plus, Minus, Loader2, RefreshCw, Package, ClipboardList, X } from 'lucide-react';
 import { apiFetch } from '@/services/api';
 
 export type TipoMovimentacao = 'ENTRADA' | 'SAIDA' | 'AJUSTE';
@@ -16,6 +16,10 @@ export interface ResumoEstoque {
   estoqueMinimo: number;
   abaixoDoMinimo: boolean;
   temMovimentacao: boolean;
+  // 📉 C2 (Pacote Admin 7): saídas de 30 dias e previsão de
+  // ruptura em dias (null = sem ritmo/sem saldo, sem previsão).
+  saidasUltimos30Dias?: number;
+  previsaoRupturaDias?: number | null;
 }
 
 export interface AbrirFormulario {
@@ -44,7 +48,8 @@ export interface Movimentacao {
 // valida o motivo contra elas; o select só oferece motivos válidos.
 const MOTIVOS_ENTRADA = ['Chegada de carga', 'Estoque inicial', 'Devolução de cliente', 'Ajuste de contagem', 'Outro'];
 const MOTIVOS_SAIDA = ['Venda no balcão / WhatsApp', 'Perda / quebra', 'Uso próprio / obra', 'Ajuste de contagem', 'Outro'];
-const MOTIVOS_AJUSTE = ['Ajuste de contagem'];
+// 📋 C4 (Pacote Admin 7): 'Inventário' é o motivo do inventário guiado.
+const MOTIVOS_AJUSTE = ['Ajuste de contagem', 'Inventário'];
 
 function motivosDoTipo(tipo: TipoMovimentacao): string[] {
   if (tipo === 'ENTRADA') return MOTIVOS_ENTRADA;
@@ -113,6 +118,14 @@ export default function Estoque({ resumo, erroResumo, aoAtualizar, abrirPara, ao
   const [minimoEditando, setMinimoEditando] = useState<Record<string, string>>({});
   const [salvandoMinimo, setSalvandoMinimo] = useState<string | null>(null);
   const [erroMinimo, setErroMinimo] = useState<string | null>(null);
+
+  // --- Inventário guiado (C4) ---
+  const [inventarioAberto, setInventarioAberto] = useState(false);
+  const [inventarioEtapa, setInventarioEtapa] = useState<'contagem' | 'revisao'>('contagem');
+  const [contagens, setContagens] = useState<Record<string, string>>({});
+  const [gravandoInventario, setGravandoInventario] = useState(false);
+  const [erroInventario, setErroInventario] = useState<string | null>(null);
+  const [resultadoInventario, setResultadoInventario] = useState<string | null>(null);
 
   const produtoSelecionado = (resumo || []).find((r) => r.produtoId === produtoId) || null;
   const semCadastro = produtoSelecionado !== null && produtoSelecionado.estoqueAtual === null;
@@ -265,6 +278,77 @@ export default function Estoque({ resumo, erroResumo, aoAtualizar, abrirPara, ao
   const semCadastroCount = (resumo || []).filter((r) => r.estoqueAtual === null).length;
   const historicoFiltrado = movimentacoes.filter((m) => filtroTipo === 'todos' || m.tipo === filtroTipo);
 
+  // 📋 C4: só produtos COM saldo cadastrado entram no inventário;
+  // sem cadastro é "Estoque inicial", não ajuste.
+  const itensInventario = (resumo || []).filter((r) => r.estoqueAtual !== null);
+  const diferencasInventario = itensInventario
+    .map((item) => {
+      const texto = (contagens[item.produtoId] ?? '').trim();
+      if (texto === '') return null;
+      const contado = Number(texto);
+      if (!Number.isInteger(contado) || contado < 0) return null;
+      const delta = contado - (item.estoqueAtual as number);
+      return delta === 0 ? null : { item, contado, delta };
+    })
+    .filter((d): d is NonNullable<typeof d> => d !== null);
+  const contagemInvalida = itensInventario.some((item) => {
+    const texto = (contagens[item.produtoId] ?? '').trim();
+    if (texto === '') return false;
+    const contado = Number(texto);
+    return !Number.isInteger(contado) || contado < 0 || contado > 99999;
+  });
+
+  const abrirInventario = () => {
+    setContagens({});
+    setInventarioEtapa('contagem');
+    setErroInventario(null);
+    setResultadoInventario(null);
+    setInventarioAberto(true);
+  };
+
+  const gravarInventario = async () => {
+    setGravandoInventario(true);
+    setErroInventario(null);
+    let gravados = 0;
+    const falhas: string[] = [];
+    for (const d of diferencasInventario) {
+      try {
+        const res = await apiFetch('/api/estoque/movimentacoes', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            produtoId: d.item.produtoId,
+            tipo: 'AJUSTE',
+            quantidade: d.delta,
+            motivo: 'Inventário',
+            observacao: `Inventário guiado — contado ${d.contado} un. no pátio (sistema tinha ${d.item.estoqueAtual} un.)`,
+            data: hojeLocal(),
+          }),
+        });
+        if (!res.ok) {
+          const corpo = await res.json().catch(() => null);
+          throw new Error(corpo?.error || 'Falha ao gravar o ajuste.');
+        }
+        gravados++;
+      } catch (e: any) {
+        falhas.push(`${d.item.titulo}: ${e?.message || 'erro'}`);
+      }
+    }
+    setGravandoInventario(false);
+    if (falhas.length > 0) {
+      setErroInventario(
+        `${gravados} ajuste(s) gravado(s). Falhou: ${falhas.join(' · ')} — confira o saldo antes de tentar de novo, para não ajustar duas vezes.`
+      );
+      await aoAtualizar();
+      await carregarHistorico();
+      return;
+    }
+    setInventarioAberto(false);
+    setSucesso(`Inventário gravado: ${gravados} ajuste(s) com motivo "Inventário". Histórico preservado.`);
+    await aoAtualizar();
+    await carregarHistorico();
+  };
+
   return (
     <div className="space-y-6">
       {/* RESUMO DO ESTOQUE */}
@@ -273,13 +357,23 @@ export default function Estoque({ resumo, erroResumo, aoAtualizar, abrirPara, ao
           <h4 className="text-xs font-black uppercase text-zinc-700 tracking-wide flex items-center gap-1.5">
             <Package className="w-4 h-4 text-emerald-700" /> Estoque do Pátio
           </h4>
-          <button
-            type="button"
-            onClick={() => aoAtualizar()}
-            className="text-[10px] bg-white border border-zinc-200 hover:bg-zinc-100 text-zinc-700 font-bold uppercase tracking-wider px-2.5 py-1.5 rounded-lg flex items-center gap-1"
-          >
-            <RefreshCw className="w-3 h-3" /> Atualizar
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={abrirInventario}
+              disabled={!resumo || itensInventario.length === 0}
+              className="text-[10px] bg-zinc-900 hover:bg-emerald-800 text-white font-bold uppercase tracking-wider px-2.5 py-1.5 rounded-lg flex items-center gap-1 disabled:opacity-50"
+            >
+              <ClipboardList className="w-3 h-3" /> Inventário
+            </button>
+            <button
+              type="button"
+              onClick={() => aoAtualizar()}
+              className="text-[10px] bg-white border border-zinc-200 hover:bg-zinc-100 text-zinc-700 font-bold uppercase tracking-wider px-2.5 py-1.5 rounded-lg flex items-center gap-1"
+            >
+              <RefreshCw className="w-3 h-3" /> Atualizar
+            </button>
+          </div>
         </div>
 
         {resumo === null ? (
@@ -307,6 +401,11 @@ export default function Estoque({ resumo, erroResumo, aoAtualizar, abrirPara, ao
                         : `${item.estoqueAtual} un. em estoque`}
                       {item.estoqueAtual !== null && item.estoqueAtual < 0 && ' — saldo negativo, conferir'}
                     </p>
+                    {typeof item.previsaoRupturaDias === 'number' && (
+                      <p className={`text-[11px] font-bold ${item.previsaoRupturaDias <= 15 ? 'text-rose-600' : item.previsaoRupturaDias <= 45 ? 'text-amber-700' : 'text-zinc-500'}`}>
+                        📉 No ritmo dos últimos 30 dias ({item.saidasUltimos30Dias} saídas), acaba em ~{item.previsaoRupturaDias} {item.previsaoRupturaDias === 1 ? 'dia' : 'dias'} (estimativa)
+                      </p>
+                    )}
                   </div>
                   {item.estoqueAtual !== null && item.estoqueAtual >= 0 && item.abaixoDoMinimo && (
                     <span className="text-[9px] font-black uppercase px-2 py-0.5 rounded border bg-amber-100 text-amber-800 border-amber-200">Abaixo do mínimo</span>
@@ -559,6 +658,112 @@ export default function Estoque({ resumo, erroResumo, aoAtualizar, abrirPara, ao
           </div>
         )}
       </div>
+
+      {/* 📋 C4 — INVENTÁRIO GUIADO */}
+      {inventarioAberto && (
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-end sm:items-center justify-center p-3" role="dialog" aria-modal="true" aria-label="Inventário guiado">
+          <div className="bg-white rounded-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto p-5 space-y-4">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h4 className="text-sm font-black uppercase text-zinc-800 flex items-center gap-1.5">
+                  <ClipboardList className="w-4 h-4 text-emerald-700" /> Inventário do pátio
+                </h4>
+                <p className="text-[11px] text-zinc-500 mt-1">
+                  {inventarioEtapa === 'contagem'
+                    ? 'Conte no pátio e digite a quantidade real de cada produto. Campo vazio = não contado, fica como está.'
+                    : 'Confira as diferenças. Nada foi gravado ainda — só grava ao confirmar.'}
+                </p>
+              </div>
+              <button type="button" onClick={() => setInventarioAberto(false)} disabled={gravandoInventario} className="text-zinc-400 hover:text-zinc-700 shrink-0" aria-label="Fechar inventário">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {inventarioEtapa === 'contagem' ? (
+              <>
+                <div className="space-y-2">
+                  {itensInventario.map((item) => (
+                    <div key={item.produtoId} className="flex items-center gap-3 bg-zinc-50 border border-zinc-200 rounded-xl px-3.5 py-2.5">
+                      <div className="min-w-0 flex-1">
+                        <p className="text-xs font-bold text-zinc-800 truncate">{item.titulo}</p>
+                        <p className="text-[11px] text-zinc-500">Sistema: {item.estoqueAtual} un.</p>
+                      </div>
+                      <label className="flex items-center gap-1.5 text-[10px] font-black uppercase text-zinc-400">
+                        Contado
+                        <input
+                          type="number" min={0} max={99999} step={1} inputMode="numeric"
+                          placeholder={String(item.estoqueAtual)}
+                          value={contagens[item.produtoId] ?? ''}
+                          onChange={(e) => setContagens((prev) => ({ ...prev, [item.produtoId]: e.target.value }))}
+                          className="w-24 p-2 bg-white border border-zinc-200 rounded-lg text-sm font-bold text-zinc-800"
+                        />
+                      </label>
+                    </div>
+                  ))}
+                </div>
+                {semCadastroCount > 0 && (
+                  <p className="text-[11px] text-zinc-500">
+                    {semCadastroCount} produto(s) sem estoque cadastrado não entram aqui — cadastre pelo “Estoque inicial” no formulário de movimentação.
+                  </p>
+                )}
+                {contagemInvalida && <p className="text-xs font-bold text-rose-600">A contagem deve ser um número inteiro entre 0 e 99999.</p>}
+                <div className="flex gap-2 justify-end">
+                  <button type="button" onClick={() => setInventarioAberto(false)} className="bg-white border border-zinc-200 hover:bg-zinc-100 text-zinc-700 px-4 py-2.5 rounded-xl text-[11px] font-black uppercase tracking-wider">Cancelar</button>
+                  <button
+                    type="button"
+                    disabled={contagemInvalida}
+                    onClick={() => { setErroInventario(null); setInventarioEtapa('revisao'); }}
+                    className="bg-zinc-900 hover:bg-emerald-800 text-white px-4 py-2.5 rounded-xl text-[11px] font-black uppercase tracking-wider disabled:opacity-50"
+                  >
+                    Revisar diferenças ({diferencasInventario.length})
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
+                {diferencasInventario.length === 0 ? (
+                  <p className="text-xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-xl p-3">
+                    Nenhuma diferença: o que foi contado bate com o sistema. Nada para gravar.
+                  </p>
+                ) : (
+                  <div className="space-y-2">
+                    {diferencasInventario.map((d) => (
+                      <div key={d.item.produtoId} className="flex items-center gap-3 bg-zinc-50 border border-zinc-200 rounded-xl px-3.5 py-2.5">
+                        <div className="min-w-0 flex-1">
+                          <p className="text-xs font-bold text-zinc-800 truncate">{d.item.titulo}</p>
+                          <p className="text-[11px] text-zinc-500">Sistema {d.item.estoqueAtual} un. → contado {d.contado} un.</p>
+                        </div>
+                        <span className={`text-[11px] font-black px-2 py-0.5 rounded shrink-0 ${d.delta > 0 ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'}`}>
+                          {d.delta > 0 ? `+${d.delta}` : d.delta}
+                        </span>
+                      </div>
+                    ))}
+                    <p className="text-[11px] text-zinc-500">
+                      Ao confirmar, cada diferença vira uma movimentação de ajuste com motivo “Inventário”. O histórico anterior não é apagado.
+                    </p>
+                  </div>
+                )}
+                {erroInventario && <p className="text-xs font-bold text-rose-600">{erroInventario}</p>}
+                {resultadoInventario && <p className="text-xs font-bold text-emerald-700">{resultadoInventario}</p>}
+                <div className="flex gap-2 justify-end">
+                  <button type="button" disabled={gravandoInventario} onClick={() => setInventarioEtapa('contagem')} className="bg-white border border-zinc-200 hover:bg-zinc-100 text-zinc-700 px-4 py-2.5 rounded-xl text-[11px] font-black uppercase tracking-wider disabled:opacity-50">Voltar e corrigir</button>
+                  {diferencasInventario.length > 0 && (
+                    <button
+                      type="button"
+                      disabled={gravandoInventario}
+                      onClick={gravarInventario}
+                      className="bg-emerald-700 hover:bg-emerald-800 text-white px-4 py-2.5 rounded-xl text-[11px] font-black uppercase tracking-wider disabled:opacity-50 flex items-center gap-2"
+                    >
+                      {gravandoInventario && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                      {gravandoInventario ? 'Gravando...' : `Confirmar e gravar ${diferencasInventario.length} ajuste(s)`}
+                    </button>
+                  )}
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
