@@ -11,6 +11,11 @@
 // pílulas de filtro, apiFetch de @/services/api).
 // A aba NÃO participa do "Publicar Mudanças": gerencia o
 // próprio estado via API, como Pedidos.
+// 🚚 PACOTE ADMIN 4 (D1): vindo de um lead (botão "Cotação" na
+// tela de Leads), o formulário abre pré-preenchido pelos
+// parâmetros da URL (nome, telefone, cidade, uf, itens, obs).
+// Nenhuma cotação é criada automaticamente — o dono revisa,
+// completa destino e valor, e gera o código quando quiser.
 
 import { useState, useEffect, useCallback } from 'react';
 import { Truck, RefreshCw, Copy, Check, RotateCcw, Phone, X } from 'lucide-react';
@@ -123,6 +128,7 @@ export default function CotacoesFrete() {
   const [criada, setCriada] = useState<any | null>(null);
 
   const [copiado, setCopiado] = useState<string | null>(null);
+  const [veioDoLead, setVeioDoLead] = useState(false);
   const [agindo, setAgindo] = useState<string | null>(null);
 
   const setCampo = (campo: keyof typeof FORM_VAZIO, valor: string) =>
@@ -146,6 +152,26 @@ export default function CotacoesFrete() {
   useEffect(() => {
     carregar();
   }, [carregar]);
+
+  // 🚚 Pré-preenchimento a partir do lead: lê os parâmetros uma
+  // única vez ao abrir a aba e limpa a URL, para um F5 não
+  // re-preencher por cima do que o dono já editou.
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const nome = params.get('nome');
+    if (!nome && !params.get('telefone') && !params.get('itens')) return;
+    setForm((f) => ({
+      ...f,
+      clienteNome: nome || f.clienteNome,
+      clienteTelefone: params.get('telefone') || f.clienteTelefone,
+      cidade: params.get('cidade') || f.cidade,
+      uf: (params.get('uf') || f.uf).toUpperCase().slice(0, 2),
+      itensResumo: (params.get('itens') || f.itensResumo).slice(0, 300),
+      observacao: (params.get('obs') || f.observacao).slice(0, 200),
+    }));
+    setVeioDoLead(true);
+    window.history.replaceState(null, '', '/dashboard/site?aba=frete');
+  }, []);
 
   const copiarCodigo = async (codigo: string) => {
     try {
@@ -348,6 +374,12 @@ export default function CotacoesFrete() {
       {/* Formulário — nova cotação */}
       <form onSubmit={handleCriar} className="bg-white border border-zinc-200 rounded-2xl shadow-sm p-5 space-y-4">
         <h5 className="text-[10px] font-black uppercase tracking-wider text-zinc-400">Nova cotação</h5>
+        {veioDoLead && (
+          <p className="text-xs font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded-xl p-3">
+            🚚 Pré-preenchido a partir do lead — confira os dados, complete o valor do frete e o endereço
+            de destino. Nenhum código foi gerado ainda.
+          </p>
+        )}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
             <label htmlFor="frete-valor" className={rotuloClasse}>Valor do frete (R$) *</label>
