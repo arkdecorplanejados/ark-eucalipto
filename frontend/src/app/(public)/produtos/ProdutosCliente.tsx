@@ -9,7 +9,9 @@ import Link from 'next/link';
 // mesma função que a página de detalhe já usava.
 import { DADOS_INICIAIS, mapearCategoria, mapearEtiqueta, rotuloCategoria } from '@/lib/produtos-padrao';
 import type { ProdutoVitrine } from '@/lib/produtos-padrao';
-import { formatarPreco } from '@/lib/precos';
+import { formatarCentavos } from '@/lib/precos';
+// 🏷️ G3 (Pacote Admin 10): preço efetivo e "de/por" da promoção.
+import { infoPrecoProduto, formatarDataCurta } from '@/lib/promocao';
 import EtiquetaPromocao from '@/components/EtiquetaPromocao';
 
 interface ParallaxConfig {
@@ -81,6 +83,9 @@ export default function ProdutosCliente({ produtosIniciais, origemServidor }: Pr
               imagemUrl: p.imagemUrl || '',
               preco: p.preco || '',
       etiqueta: mapearEtiqueta(p.etiqueta),
+              precoPromocional: p.precoPromocional || '',
+              promocaoInicio: p.promocaoInicio || '',
+              promocaoFim: p.promocaoFim || '',
             })));
             return;
           }
@@ -206,7 +211,7 @@ export default function ProdutosCliente({ produtosIniciais, origemServidor }: Pr
             >
               {/* 🖼️ Espaço para Foto com Compressão Ativa — abre a página do produto */}
               <Link href={`/produtos/${prod.id}`} className="h-52 w-full bg-zinc-50 overflow-hidden relative border-b border-zinc-100 flex items-center justify-center text-zinc-300 select-none">
-                <EtiquetaPromocao etiqueta={prod.etiqueta} />
+                <EtiquetaPromocao etiqueta={infoPrecoProduto(prod).emPromocao ? 'promocao' : prod.etiqueta} />
                 {prod.imagemUrl ? (
                   <img
                     src={otimizarImagemUrl(prod.imagemUrl)}
@@ -248,11 +253,23 @@ export default function ProdutosCliente({ produtosIniciais, origemServidor }: Pr
                     {prod.descricao.split('\n\n')[0]}
                   </p>
 
-                  {/* 💲 Preço em campo próprio (etapa 3) */}
-                  {(() => { const preco = formatarPreco(prod.preco); return preco ? (
-                    <p className="text-lg font-black text-emerald-800 leading-none pt-1">
-                      {preco} <span className="text-xs font-bold text-zinc-500">a peça</span>
-                    </p>
+                  {/* 💲 Preço efetivo; em promoção, "de/por" + prazo */}
+                  {(() => { const info = infoPrecoProduto(prod); return info.efetivoCentavos !== null ? (
+                    <div className="pt-1">
+                      {info.emPromocao && info.originalCentavos !== null && (
+                        <p className="text-xs font-bold text-zinc-400 line-through leading-none">
+                          de {formatarCentavos(info.originalCentavos)}
+                        </p>
+                      )}
+                      <p className="text-lg font-black text-emerald-800 leading-none pt-1">
+                        {info.emPromocao ? 'por ' : ''}{formatarCentavos(info.efetivoCentavos)} <span className="text-xs font-bold text-zinc-500">a peça</span>
+                      </p>
+                      {info.emPromocao && formatarDataCurta(info.promocaoFim) && (
+                        <p className="text-[11px] font-black uppercase tracking-wider text-amber-700 mt-1">
+                          Promoção até {formatarDataCurta(info.promocaoFim)}
+                        </p>
+                      )}
+                    </div>
                   ) : (
                     <p className="text-sm font-bold text-zinc-500 pt-1">Sob consulta</p>
                   ); })()}
