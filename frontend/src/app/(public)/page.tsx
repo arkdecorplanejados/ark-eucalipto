@@ -6,7 +6,9 @@ import Link from 'next/link';
 import Diferenciais from '@/components/Diferenciais';
 import Setores from '@/components/Setores';
 import CalculadoraMadeira from '@/components/CalculadoraMadeira';
-import { formatarPreco } from '@/lib/precos';
+import { formatarCentavos } from '@/lib/precos';
+// 🏷️ G3 (Pacote Admin 10): preço efetivo e "de/por" da promoção.
+import { infoPrecoProduto, formatarDataCurta } from '@/lib/promocao';
 import EtiquetaPromocao from '@/components/EtiquetaPromocao';
 import { mapearEtiqueta } from '@/lib/produtos-padrao';
 
@@ -19,6 +21,9 @@ interface Produto {
   preco?: string;
     imagemUrl?: string;
     etiqueta?: 'promocao' | 'baixou-preco';
+  precoPromocional?: string;
+  promocaoInicio?: string;
+  promocaoFim?: string;
 }
 
 // 🟢 Dados padrão para garantir que o Googlebot sempre encontre conteúdo HTML completo
@@ -394,7 +399,7 @@ export default function PublicPage() {
                   key={prod.id}
                   className="bg-zinc-900/90 backdrop-blur-sm border border-zinc-800/80 rounded-3xl p-8 flex flex-col justify-between shadow-2xl hover:border-emerald-600/40 hover:-translate-y-2 transition-all duration-500 group"
                 >
-                  <div className="space-y-4">{prod.imagemUrl && (<div className="relative h-44 w-full overflow-hidden rounded-2xl"><EtiquetaPromocao etiqueta={mapearEtiqueta(prod.etiqueta)} /><img src={otimizarImagemUrl(prod.imagemUrl)} alt={prod.nome} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" /></div>)}
+                  <div className="space-y-4">{prod.imagemUrl && (<div className="relative h-44 w-full overflow-hidden rounded-2xl"><EtiquetaPromocao etiqueta={infoPrecoProduto(prod).emPromocao ? 'promocao' : mapearEtiqueta(prod.etiqueta)} /><img src={otimizarImagemUrl(prod.imagemUrl)} alt={prod.nome} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" /></div>)}
                     <span className="inline-block bg-zinc-950 text-emerald-400 text-[10px] font-black uppercase tracking-wider px-3 py-1 rounded-md border border-zinc-800">
                       {prod.categoria === 'rural' && 'Linha Rural'}
                       {prod.categoria === 'innatura' && 'In Natura'} {prod.categoria === 'tratado' && 'Tratado Autoclave'}
@@ -414,10 +419,18 @@ export default function PublicPage() {
                   </div>
 
                   <div className="pt-8 space-y-4">
-                    <div className="flex items-baseline gap-2 border-t border-zinc-800 pt-4">
+                    {(() => { const info = infoPrecoProduto(prod); return (
+                    <div className="flex items-baseline flex-wrap gap-x-2 gap-y-1 border-t border-zinc-800 pt-4">
                       <span className="text-[10px] uppercase font-black tracking-wider text-zinc-500">Preço Pátio:</span>
-                      <span className="text-emerald-400 font-serif font-black text-lg">{formatarPreco(prod.preco) || 'Sob Consulta'}</span>
+                      {info.emPromocao && info.originalCentavos !== null && (
+                        <span className="text-stone-500 line-through text-sm font-bold">{formatarCentavos(info.originalCentavos)}</span>
+                      )}
+                      <span className="text-emerald-400 font-serif font-black text-lg">{info.efetivoCentavos !== null ? formatarCentavos(info.efetivoCentavos) : 'Sob Consulta'}</span>
+                      {info.emPromocao && formatarDataCurta(info.promocaoFim) && (
+                        <span className="text-[10px] font-black uppercase tracking-wider text-amber-400">Promoção até {formatarDataCurta(info.promocaoFim)}</span>
+                      )}
                     </div>
+                    ); })()}
                     {/* 🟢 SEO (A12): link interno para a página do produto */}
                     {temPaginaProduto(prod.id) && (
                       <Link
