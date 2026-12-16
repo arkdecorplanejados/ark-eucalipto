@@ -54,7 +54,7 @@ router.get('/newsletter', autenticarAdmin, async (req: Request, res: Response, n
 // "nao-e-email" na base). A inscrição continua pública.
 router.post('/newsletter', publicWriteLimiter, async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const { email } = req.body;
+    const { email, origem } = req.body;
 
     if (!email) {
        res.status(400).json({ error: 'O campo e-mail é obrigatório.' });
@@ -80,8 +80,12 @@ router.post('/newsletter', publicWriteLimiter, async (req: Request, res: Respons
     }
 
     // 💾 Salva com segurança na mesma coleção que o Admin lê
+    // 📍 Origem da inscrição (Pacote Admin 6 — E3): só valores
+    // conhecidos do site; qualquer outra coisa vira 'site'.
+    const origemTratada = ['rodape', 'popup'].includes(origem) ? origem : 'site';
     await newsletterRef.add({
       email: emailTratado,
+      origem: origemTratada,
       dataInscricao: admin.firestore.FieldValue.serverTimestamp()
     });
 
