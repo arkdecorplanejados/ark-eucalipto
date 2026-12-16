@@ -16,7 +16,7 @@ import { OG_IMAGE, OG_IMAGE_ALT, SITE_URL, serializarJsonLd } from '@/lib/seo';
 
 const TITLE = 'Qual bitola de mourão usar? Guia completo | Ark Eucalipto';
 const DESCRIPTION =
-  'BT 6-8, 8-10 ou 10-12? Veja qual mourão de eucalipto usar para divisa, gado, curral e porteira, quantos por 100 m e a diferença entre in natura e tratado. Entrega para todo o Brasil.';
+  'BT 6-8, 8-10 ou 10-12? Veja qual mourão usar para divisa, gado, curral e porteira, quantos por 100 m e in natura x tratado. Entrega para todo o Brasil.';
 
 export const metadata: Metadata = {
   title: TITLE,
@@ -26,7 +26,16 @@ export const metadata: Metadata = {
     title: TITLE,
     description: DESCRIPTION,
     url: `${SITE_URL}/guia-de-bitolas`,
+    siteName: 'Ark Eucalipto',
+    locale: 'pt_BR',
+    type: 'website',
     images: [{ url: OG_IMAGE, width: 1200, height: 630, alt: OG_IMAGE_ALT }],
+  },
+  twitter: {
+    card: 'summary_large_image',
+    title: TITLE,
+    description: DESCRIPTION,
+    images: [OG_IMAGE],
   },
 };
 
