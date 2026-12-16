@@ -79,6 +79,24 @@ function motivosDoTipo(tipo: TipoMovimentacao): string[] {
 export const getResumoEstoque = async (_req: Request, res: Response, next: NextFunction): Promise<void> => {
   try {
     const produtos = await carregarProdutosVitrine();
+    // 📉 C2 (Pacote Admin 7): saídas dos últimos 30 dias por
+    // produto, para a previsão de ruptura. Só tipo SAIDA conta
+    // (venda no site + saída manual); ajuste/estorno não são
+    // ritmo de venda. Janela pela data de negócio.
+    const corte30d = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+    const saidasSnap = await db
+      .collection('movimentacoes_estoque')
+      .where('data', '>=', admin.firestore.Timestamp.fromDate(corte30d))
+      .get();
+    const saidas30d = new Map<string, number>();
+    saidasSnap.forEach((doc) => {
+      const d: any = doc.data();
+      if (d.tipo !== 'SAIDA') return;
+      const pid = String(d.produtoId || '');
+      if (!pid) return;
+      saidas30d.set(pid, (saidas30d.get(pid) || 0) + Math.abs(Number(d.quantidade) || 0));
+    });
+
     const saldosSnap = await db.collection('estoque').get();
     const saldos = new Map<string, any>();
     saldosSnap.forEach((doc) => saldos.set(doc.id, doc.data()));
@@ -99,6 +117,13 @@ export const getResumoEstoque = async (_req: Request, res: Response, next: NextF
         estoqueMinimo,
         abaixoDoMinimo: estoqueAtual !== null && estoqueAtual < estoqueMinimo,
         temMovimentacao: estoqueAtual !== null,
+        // 📉 C2: previsão só com saldo positivo E saída no
+        // período — sem ritmo, sem previsão inventada (null).
+        saidasUltimos30Dias: saidas30d.get(String(p.id)) || 0,
+        previsaoRupturaDias:
+          estoqueAtual !== null && estoqueAtual > 0 && (saidas30d.get(String(p.id)) || 0) > 0
+            ? Math.floor(estoqueAtual / ((saidas30d.get(String(p.id)) || 0) / 30))
+            : null,
       };
     });
 
