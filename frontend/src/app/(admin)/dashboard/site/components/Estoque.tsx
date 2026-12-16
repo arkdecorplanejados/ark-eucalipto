@@ -204,12 +204,17 @@ export default function Estoque({ resumo, erroResumo, aoAtualizar, abrirPara, ao
 
   const handleSalvarMovimentacao = async () => {
     if (!produtoId) { setErro('Escolha o produto.'); return; }
+    // Campo vazio não vira zero (Number('') === 0).
+    if (quantidade.trim() === '') { setErro('Informe a quantidade.'); return; }
     const qtd = Number(quantidade);
     if (!Number.isInteger(qtd)) { setErro('A quantidade deve ser um número inteiro.'); return; }
     if (tipo === 'AJUSTE') {
       if (qtd === 0 || qtd < -9999 || qtd > 9999) { setErro('O ajuste deve ser um número inteiro entre -9999 e 9999, diferente de zero.'); return; }
+    } else if (qtd === 0 && tipo === 'ENTRADA' && motivo === 'Estoque inicial') {
+      // 📦 Cadastro inicial zerado: saldo 0 cadastrado, pronto
+      // para lançar as quantidades reais depois.
     } else if (qtd < 1 || qtd > 9999) {
-      setErro('A quantidade deve ser um número inteiro entre 1 e 9999.'); return;
+      setErro('A quantidade deve ser um número inteiro entre 1 e 9999 (zero só no estoque inicial).'); return;
     }
     if (!motivosDoTipo(tipo).includes(motivo)) { setErro('Escolha um motivo válido para este tipo.'); return; }
     if (observacao.trim().length > 200) { setErro('A observação deve ter no máximo 200 caracteres.'); return; }
@@ -455,7 +460,7 @@ export default function Estoque({ resumo, erroResumo, aoAtualizar, abrirPara, ao
         </h4>
         {semCadastro && (
           <p className="text-[11px] text-zinc-500 leading-relaxed">
-            Primeiro lançamento deste produto: entra como “Estoque inicial”. Nenhuma quantidade é pré-preenchida — é você quem informa quanto tem no pátio.
+            Primeiro lançamento deste produto: entra como “Estoque inicial”. Nenhuma quantidade é pré-preenchida — é você quem informa quanto tem no pátio (pode ser 0, para cadastrar zerado e lançar depois).
           </p>
         )}
 
@@ -503,7 +508,7 @@ export default function Estoque({ resumo, erroResumo, aoAtualizar, abrirPara, ao
             <input
               type="number"
               step={1}
-              min={tipo === 'AJUSTE' ? -9999 : 1}
+              min={tipo === 'AJUSTE' ? -9999 : tipo === 'ENTRADA' && motivo === 'Estoque inicial' ? 0 : 1}
               max={9999}
               placeholder={tipo === 'AJUSTE' ? 'Ex: -5 ou 10' : 'Ex: 100'}
               value={quantidade}
@@ -511,7 +516,7 @@ export default function Estoque({ resumo, erroResumo, aoAtualizar, abrirPara, ao
               className="w-full p-2.5 bg-white border rounded-xl text-xs font-bold"
             />
             <p className="text-[10px] text-zinc-400 font-medium">
-              {tipo === 'AJUSTE' ? 'Negativo tira, positivo põe.' : 'De 1 a 9999 unidades.'}
+              {tipo === 'AJUSTE' ? 'Negativo tira, positivo põe.' : tipo === 'ENTRADA' && motivo === 'Estoque inicial' ? 'De 0 a 9999 unidades (0 cadastra o produto zerado).' : 'De 1 a 9999 unidades.'}
             </p>
           </div>
 
