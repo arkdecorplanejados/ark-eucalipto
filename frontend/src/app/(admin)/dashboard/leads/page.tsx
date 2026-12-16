@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { Mail, Copy, Check, Calendar, UserCheck, MessageSquare, Trash2, CheckCircle, Clock, AlertCircle, Search, Target, Users, Eye, ArrowRight, History, FileDown } from 'lucide-react';
+import { Mail, Copy, Check, Calendar, UserCheck, MessageSquare, MessageCircle, Trash2, CheckCircle, Clock, AlertCircle, Search, Target, Users, Eye, ArrowRight, History, FileDown } from 'lucide-react';
 import { apiFetch } from '@/services/api';
 
 interface Interacao {
@@ -29,6 +29,23 @@ interface LeadNewsletter {
   dataInscricao?: {
     _seconds: number;
   };
+}
+
+// 💬 Follow-up de lead no WhatsApp (2026-12-16): botão abre a
+// conversa com mensagem pronta agradecendo a simulação e pedindo
+// cidade e quantidade — quem envia é o dono.
+function linkWhatsAppLead(lead: LeadProspeccao): string | null {
+  const digitos = String(lead.phone || '').replace(/\D/g, '');
+  const numero = digitos.length >= 12 && digitos.startsWith('55')
+    ? digitos
+    : digitos.length === 10 || digitos.length === 11
+      ? `55${digitos}`
+      : null;
+  if (!numero) return null;
+  const primeiroNome = String(lead.contactName || '').trim().split(/\s+/)[0];
+  const ola = primeiroNome ? `Olá, ${primeiroNome}!` : 'Olá!';
+  const mensagem = `${ola} Aqui é da Ark Eucalipto. Recebemos sua simulação pelo site, obrigado! Para fechar a cotação certinha, me confirma: qual a cidade de entrega ou retirada e a quantidade que você precisa?`;
+  return `https://wa.me/${numero}?text=${encodeURIComponent(mensagem)}`;
 }
 
 export default function LeadsPage() {
@@ -318,6 +335,19 @@ export default function LeadsPage() {
                       <button type="button" onClick={() => setLeadSelecionado(lead)} className="px-3.5 py-2 rounded-xl text-white bg-emerald-700 hover:bg-emerald-800 transition-all flex items-center gap-1.5 text-[11px] font-bold shadow-sm">
                         <Eye className="w-3.5 h-3.5" /> Analisar
                       </button>
+                      {/* 💬 Follow-up rápido: WhatsApp com mensagem pronta. */}
+                      {linkWhatsAppLead(lead) && (
+                        <a
+                          href={linkWhatsAppLead(lead) as string}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          title="Chamar no WhatsApp com mensagem pronta"
+                          aria-label={`Chamar ${lead.companyName} no WhatsApp`}
+                          className="px-3 py-2 rounded-xl text-emerald-800 bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 transition-all flex items-center gap-1.5 text-[11px] font-bold shadow-sm"
+                        >
+                          <MessageCircle className="w-3.5 h-3.5" /> WhatsApp
+                        </a>
+                      )}
                     </div>
                   </div>
                 ))
@@ -341,6 +371,19 @@ export default function LeadsPage() {
                     >
                       <FileDown className="w-4 h-4" /> Baixar Orçamento PDF
                     </button>
+
+                    {/* 💬 Follow-up: WhatsApp com mensagem pronta
+                        (agradecer a simulação, pedir cidade/quantidade). */}
+                    {linkWhatsAppLead(leadSelecionado) && (
+                      <a
+                        href={linkWhatsAppLead(leadSelecionado) as string}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="mt-2 w-full bg-emerald-700 hover:bg-emerald-800 text-white px-4 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider transition-all flex items-center justify-center gap-2 shadow-sm"
+                      >
+                        <MessageCircle className="w-4 h-4" /> Chamar no WhatsApp
+                      </a>
+                    )}
                   </div>
 
                   <div className="space-y-2 text-xs">
