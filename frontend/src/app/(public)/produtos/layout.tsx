@@ -5,10 +5,13 @@
 import type { Metadata } from 'next';
 import { OG_IMAGE, OG_IMAGE_ALT, SITE_URL } from '@/lib/seo';
 
+// Título/descrição curtos (<= 60/160 caracteres) para não cortar
+// no resultado de busca. Preços confirmados em 15/12/2026 — se a
+// vitrine mudar, atualizar aqui também.
 const TITLE =
-  'Mourões, escoras e postes de eucalipto em Vitória da Conquista (BA) | Ark Eucalipto';
+  'Mourões de eucalipto em Vitória da Conquista | Ark Eucalipto';
 const DESCRIPTION =
-  'Mourão in natura 2,20m a partir de R$ 7,00 a peça, mourão tratado autoclavado R$ 35,00, escora 3m R$ 12,50 e poste rural R$ 150,00. Retirada no pátio em Vitória da Conquista (BA) ou entrega para todo o Brasil.';
+  'Mourão in natura 2,20m a partir de R$ 7,00, autoclavado R$ 35,00, escora 3m R$ 12,50 e poste rural R$ 150,00. Retirada no pátio ou entrega no Brasil.';
 
 export const metadata: Metadata = {
   title: TITLE,
@@ -18,7 +21,16 @@ export const metadata: Metadata = {
     title: TITLE,
     description: DESCRIPTION,
     url: `${SITE_URL}/produtos`,
+    siteName: 'Ark Eucalipto',
+    locale: 'pt_BR',
+    type: 'website',
     images: [{ url: OG_IMAGE, width: 1200, height: 630, alt: OG_IMAGE_ALT }],
+  },
+  twitter: {
+    card: 'summary_large_image',
+    title: TITLE,
+    description: DESCRIPTION,
+    images: [OG_IMAGE],
   },
 };
 
