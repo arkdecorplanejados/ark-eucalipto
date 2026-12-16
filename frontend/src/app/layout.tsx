@@ -2,8 +2,8 @@
 import './globals.css'; // Carrega os estilos globais do Tailwind
 
 export const metadata = {
-  title: 'Ark Eucalipto | Madeiras In Natura e Eucalipto Tratado em Vitória da Conquista',
-  description: 'Soluções sustentáveis em madeira bruta, mourões para cerca, escoramentos para construção civil e biomassa. Atendimento direto do pátio em Vitória da Conquista e toda a Bahia.',
+  title: 'Ark Eucalipto | Mourões In Natura e Eucalipto Tratado',
+  description: 'Mourões de eucalipto in natura a partir de R$ 7,00 e tratado autoclavado em Vitória da Conquista (BA). Retirada no pátio ou entrega para todo o Brasil.',
   keywords: [
     'eucalipto tratado', 
     'eucalipto in natura', 

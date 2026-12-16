@@ -8,7 +8,9 @@ export default function robots(): MetadataRoute.Robots {
       {
         userAgent: '*',
         allow: '/',
-        disallow: ['/api/', '/dashboard', '/dashboard/'],
+        // /acompanhar fica fora daqui de propósito: ele tem noindex e o
+        // Google precisa conseguir ler a página para respeitar o noindex.
+        disallow: ['/api/', '/dashboard', '/dashboard/', '/carrinho', '/checkout'],
       },
     ],
     sitemap: `${baseUrl}/sitemap.xml`,
