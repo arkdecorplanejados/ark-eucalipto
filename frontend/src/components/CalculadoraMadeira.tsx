@@ -16,6 +16,8 @@ import {
 } from 'lucide-react';
 import Link from 'next/link';
 import { formatarCentavos } from '@/lib/precos';
+// 📍 A3 (Pacote Admin 8): origem da venda guardada na sessão.
+import { lerOrigemSessao } from '@/lib/origem';
 import { useCarrinho } from '@/contexts/CarrinhoContext';
 import type { ProdutoParaCarrinho } from '@/contexts/CarrinhoContext';
 
@@ -339,6 +341,9 @@ export default function CalculadoraMadeira({ whatsappLimpo = '5577998060448' }: 
           email: null,
           categoria: tipo === 'cerca' ? 'rural' : tipo === 'curral' ? 'tratado' : 'innatura',
           origem: cidade ? `Calculadora (${cidade})` : 'Calculadora do Site',
+          // 📍 A3: canal de onde o cliente veio (Instagram, TikTok…),
+          // separado da localidade acima.
+          origemVenda: lerOrigemSessao(),
           mensagem: mensagemCompleta
         }),
       });
