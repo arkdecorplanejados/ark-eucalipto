@@ -16,10 +16,13 @@
 // parâmetros da URL (nome, telefone, cidade, uf, itens, obs).
 // Nenhuma cotação é criada automaticamente — o dono revisa,
 // completa destino e valor, e gera o código quando quiser.
+// 📍 PACOTE ADMIN 8 (A3): campo manual opcional "Origem da
+// venda" — o pedido criado com o código herda essa origem.
 
 import { useState, useEffect, useCallback } from 'react';
 import { Truck, RefreshCw, Copy, Check, RotateCcw, Phone, X } from 'lucide-react';
 import { apiFetch } from '@/services/api';
+import { ORIGENS_VENDA, normalizarOrigemVenda, rotuloOrigemVenda } from '@/lib/origem';
 
 const STATUS_PILULA: Record<string, { texto: string; classe: string }> = {
   ATIVA: { texto: 'Ativa', classe: 'bg-emerald-50 text-emerald-800 border-emerald-100' },
@@ -118,6 +121,7 @@ const FORM_VAZIO = {
   itensResumo: '',
   pesoToneladas: '',
   observacao: '',
+  origemVenda: '',
 };
 
 const inputClasse =
@@ -177,6 +181,8 @@ export default function CotacoesFrete() {
       uf: (params.get('uf') || f.uf).toUpperCase().slice(0, 2),
       itensResumo: (params.get('itens') || f.itensResumo).slice(0, 300),
       observacao: (params.get('obs') || f.observacao).slice(0, 200),
+      // 📍 A3: origem que veio com o lead, se houver.
+      origemVenda: normalizarOrigemVenda(params.get('origemVenda')) || f.origemVenda,
     }));
     setVeioDoLead(true);
     window.history.replaceState(null, '', '/dashboard/site?aba=frete');
@@ -254,6 +260,7 @@ export default function CotacoesFrete() {
       };
       if (form.itensResumo.trim()) body.itensResumo = form.itensResumo.trim();
       if (form.observacao.trim()) body.observacao = form.observacao.trim();
+      if (form.origemVenda) body.origemVenda = form.origemVenda;
       if (form.pesoToneladas.trim()) body.pesoToneladas = Number(form.pesoToneladas.trim().replace(',', '.'));
 
       const res = await apiFetch('/api/frete/cotacoes', {
@@ -579,6 +586,21 @@ export default function CotacoesFrete() {
             />
             <p className="text-[11px] text-zinc-400 mt-1">Opcional. Máximo 200 caracteres.</p>
           </div>
+          <div>
+            <label htmlFor="frete-origem" className={rotuloClasse}>Origem da venda</label>
+            <select
+              id="frete-origem"
+              value={form.origemVenda}
+              onChange={(e) => setCampo('origemVenda', e.target.value)}
+              className={inputClasse}
+            >
+              <option value="">Não sei / não registrada</option>
+              {ORIGENS_VENDA.map((origem) => (
+                <option key={origem.valor} value={origem.valor}>{origem.rotulo}</option>
+              ))}
+            </select>
+            <p className="text-[11px] text-zinc-400 mt-1">Opcional — de onde o cliente veio. O pedido com este código herda a origem.</p>
+          </div>
         </div>
         {erroForm && (
           <p className="text-sm font-bold text-rose-600 bg-rose-50 border border-rose-100 rounded-xl p-4">{erroForm}</p>
@@ -680,6 +702,11 @@ export default function CotacoesFrete() {
                   ) : null}
                 </div>
 
+                {cotacao.origemVenda && (
+                  <p className="text-xs text-zinc-500">
+                    Origem: <span className="font-bold text-zinc-700">{rotuloOrigemVenda(cotacao.origemVenda)}</span>
+                  </p>
+                )}
                 {cotacao.itensResumo && <p className="text-xs text-zinc-500">Produtos: {cotacao.itensResumo}</p>}
                 {cotacao.observacao && <p className="text-xs text-zinc-500">Obs.: {cotacao.observacao}</p>}
 
