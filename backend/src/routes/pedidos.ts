@@ -3,6 +3,7 @@ import {
   criarPedido,
   criarPagamentoPix,
   consultarPedido,
+  acompanharPedido,
   listarPedidos,
   atualizarStatusPedido,
   reenviarConfirmacao,
@@ -12,7 +13,7 @@ import {
 import { autenticarAdmin } from '../middleware/auth.js';
 // 🔒 ETAPA 3 SEGURANÇA (M1): limite de escritas públicas por IP
 // (ver backend/src/middleware/rateLimit.ts).
-import { publicWriteLimiter } from '../middleware/rateLimit.js';
+import { publicWriteLimiter, acompanharLimiter } from '../middleware/rateLimit.js';
 
 const router = Router();
 
@@ -34,6 +35,11 @@ router.post('/', publicWriteLimiter, criarPedido);
 // 🔒 ETAPA 3 SEGURANÇA (M1): no máximo 10 criações de Pix por hora
 // por IP, para não esgotar chamadas ao Mercado Pago.
 router.post('/:id/pagamento-pix', publicWriteLimiter, criarPagamentoPix);
+
+// 📦 Acompanhar pedido pelo número ARK + telefone da compra
+// (leitura pura; resposta genérica e limite de tentativas —
+// ver acompanharPedido no controller e acompanharLimiter).
+router.post('/acompanhar', acompanharLimiter, acompanharPedido);
 
 // 🔍 Consultar um pedido (página de confirmação do cliente)
 router.get('/:id', consultarPedido);
