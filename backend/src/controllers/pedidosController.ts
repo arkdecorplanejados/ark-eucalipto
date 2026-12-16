@@ -505,6 +505,62 @@ export const consultarPedido = async (req: Request, res: Response, next: NextFun
   }
 };
 
+// ---------- 3b. Acompanhar pedido pelo número ARK ----------
+// POST /api/pedidos/acompanhar  { numeroPedido, telefone }
+// Leitura pura: não altera pedido, pagamento nem estoque.
+// O número ARK é previsível (data + sequência), então a busca
+// exige o telefone usado na compra como conferência e responde
+// com o MESMO 404 genérico para número inexistente, formato
+// inválido e telefone errado — ninguém descobre se um número
+// existe testando. O limite de tentativas fica na rota
+// (acompanharLimiter). Conferindo, devolve só o ID do documento
+// para o site abrir a página /pedido/[id] que já existe.
+const ERRO_ACOMPANHAR = 'Não encontramos um pedido com esses dados. Confira o número e o telefone e tente de novo.';
+
+// "ark202612096898" | "ARK-20261209-6898" -> "ARK-20261209-6898" | null
+function normalizarNumeroPedido(valor: unknown): string | null {
+  const limpo = String(valor || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const m = limpo.match(/^ARK(\d{8})(\d{4})$/);
+  return m ? `ARK-${m[1]}-${m[2]}` : null;
+}
+
+// Telefone só em dígitos, sem o 55 do país quando presente.
+// O pedido guarda comprador.telefone só em dígitos (criarPedido).
+function normalizarTelefone(valor: unknown): string {
+  const digitos = somenteDigitos(valor);
+  if ((digitos.length === 12 || digitos.length === 13) && digitos.startsWith('55')) {
+    return digitos.slice(2);
+  }
+  return digitos;
+}
+
+export const acompanharPedido = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    const numero = normalizarNumeroPedido(req.body?.numeroPedido);
+    const telefone = normalizarTelefone(req.body?.telefone);
+    if (!numero || telefone.length < 10) {
+      res.status(404).json({ error: ERRO_ACOMPANHAR });
+      return;
+    }
+    // Campo gravado na criação do pedido: `numero` (montarPedido).
+    const snapshot = await db
+      .collection('pedidos')
+      .where('numero', '==', numero)
+      .limit(5)
+      .get();
+    const encontrado = snapshot.docs.find(
+      (doc) => normalizarTelefone(doc.data()?.comprador?.telefone) === telefone
+    );
+    if (!encontrado) {
+      res.status(404).json({ error: ERRO_ACOMPANHAR });
+      return;
+    }
+    res.status(200).json({ id: encontrado.id, numero });
+  } catch (error) {
+    next(error);
+  }
+};
+
 // ---------- 4. Listar pedidos (painel) ----------
 // GET /api/pedidos
 export const listarPedidos = async (_req: Request, res: Response, next: NextFunction): Promise<void> => {
