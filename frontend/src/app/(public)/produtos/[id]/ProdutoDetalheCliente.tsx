@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { Phone, ArrowLeft, ShieldCheck, Layers, Flame, Trees, ShoppingCart, Check } from 'lucide-react';
+import { Phone, ArrowLeft, ShieldCheck, Layers, Flame, Trees, ShoppingCart, Check, Calculator } from 'lucide-react';
 import Link from 'next/link';
 // 🟢 ETAPA 4: Carrinho e formatação de preço compartilhada
 import { useCarrinho } from '@/contexts/CarrinhoContext';
@@ -289,6 +289,14 @@ export default function ProdutoDetalheCliente({ id, produtoInicial, outrosInicia
             >
               <Phone className="w-4 h-4" /> Solicitar Cotação no WhatsApp
             </button>
+
+            {/* 🧮 Calculadora: quantos mourões a cerca precisa */}
+            <Link
+              href="/#calculadora"
+              className="w-full sm:w-auto border-2 border-emerald-700 text-emerald-800 hover:bg-emerald-50 px-6 py-4 rounded-xl text-sm font-black uppercase tracking-wider transition-colors flex items-center justify-center gap-2"
+            >
+              <Calculator className="w-4 h-4" /> Calcular quantos mourões preciso
+            </Link>
 
             <p className="text-xs text-zinc-400 leading-relaxed">
               Retirada imediata em Vitória da Conquista (BA), com entrega para todo o Brasil. Chama no WhatsApp (77) 99806-0448 e faz sua cotação.
