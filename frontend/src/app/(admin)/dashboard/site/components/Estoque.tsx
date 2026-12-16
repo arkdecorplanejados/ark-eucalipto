@@ -362,14 +362,14 @@ export default function Estoque({ resumo, erroResumo, aoAtualizar, abrirPara, ao
               type="button"
               onClick={abrirInventario}
               disabled={!resumo || itensInventario.length === 0}
-              className="text-[10px] bg-zinc-900 hover:bg-emerald-800 text-white font-bold uppercase tracking-wider px-2.5 py-1.5 rounded-lg flex items-center gap-1 disabled:opacity-50"
+              className="text-[10px] bg-zinc-900 hover:bg-emerald-800 text-white font-bold uppercase tracking-wider min-h-11 px-3 py-1.5 rounded-lg flex items-center gap-1 disabled:opacity-50"
             >
               <ClipboardList className="w-3 h-3" /> Inventário
             </button>
             <button
               type="button"
               onClick={() => aoAtualizar()}
-              className="text-[10px] bg-white border border-zinc-200 hover:bg-zinc-100 text-zinc-700 font-bold uppercase tracking-wider px-2.5 py-1.5 rounded-lg flex items-center gap-1"
+              className="text-[10px] bg-white border border-zinc-200 hover:bg-zinc-100 text-zinc-700 font-bold uppercase tracking-wider min-h-11 px-3 py-1.5 rounded-lg flex items-center gap-1"
             >
               <RefreshCw className="w-3 h-3" /> Atualizar
             </button>
@@ -426,7 +426,7 @@ export default function Estoque({ resumo, erroResumo, aoAtualizar, abrirPara, ao
                     type="button"
                     disabled={salvandoMinimo === item.produtoId}
                     onClick={() => handleSalvarMinimo(item.produtoId)}
-                    className="bg-zinc-900 text-white hover:bg-emerald-800 px-3 py-2 rounded-lg text-[10px] font-black uppercase tracking-wider transition-colors disabled:opacity-50"
+                    className="bg-zinc-900 text-white hover:bg-emerald-800 min-h-11 px-3 py-2 rounded-lg text-[10px] font-black uppercase tracking-wider transition-colors disabled:opacity-50"
                   >
                     {salvandoMinimo === item.produtoId ? 'Salvando...' : 'Salvar'}
                   </button>
@@ -600,7 +600,7 @@ export default function Estoque({ resumo, erroResumo, aoAtualizar, abrirPara, ao
           <button
             type="button"
             onClick={() => carregarHistorico()}
-            className="text-[10px] bg-white border border-zinc-200 hover:bg-zinc-100 text-zinc-700 font-bold uppercase tracking-wider px-2.5 py-2 rounded-xl flex items-center gap-1"
+            className="text-[10px] bg-white border border-zinc-200 hover:bg-zinc-100 text-zinc-700 font-bold uppercase tracking-wider min-h-11 px-3 py-2 rounded-xl flex items-center gap-1"
           >
             <RefreshCw className="w-3 h-3" /> Atualizar
           </button>
