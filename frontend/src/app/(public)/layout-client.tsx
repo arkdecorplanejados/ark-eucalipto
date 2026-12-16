@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react';
 import dynamic from 'next/dynamic';
 import Header from '@/components/Header';
+import BannerAviso from '@/components/BannerAviso';
 import Footer from '@/components/Footer';
 // 🟢 ETAPA 4: Carrinho disponível em todas as páginas públicas
 import { CarrinhoProvider } from '@/contexts/CarrinhoContext';
@@ -51,6 +52,8 @@ export default function PublicLayout({ children }: { children: React.ReactNode }
   return (
     <CarrinhoProvider>
     <div className="min-h-screen bg-stone-50 text-zinc-800 font-sans flex flex-col justify-between selection:bg-emerald-50 selection:text-emerald-800">
+      {/* 📣 Banner de aviso editável no painel (só aparece ligado) */}
+      <BannerAviso banner={config?.bannerAviso} />
       <Header 
         config={config} 
         whatsappLimpo={whatsappLimpo} 
