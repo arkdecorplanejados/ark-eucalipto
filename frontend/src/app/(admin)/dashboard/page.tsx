@@ -638,6 +638,16 @@ type ProdutoVitrine = {
   preco?: string | number;
   categoria?: string;
   visivel?: boolean;
+  imagemUrl?: string;
+  etiqueta?: string;
+};
+
+// Rótulo legível da categoria que vem do servidor (minúscula).
+const ROTULO_CATEGORIA_VITRINE: Record<string, string> = {
+  innatura: 'In Natura',
+  tratado: 'Tratado',
+  rural: 'Rural',
+  lenha: 'Lenha / Biomassa',
 };
 
 function GraficoVitrine3D({
@@ -768,7 +778,7 @@ function GraficoVitrine3D({
                 {p.nome.length > 22 ? `${p.nome.slice(0, 21)}…` : p.nome}
               </text>
               <text x={centro(i)} y={ALT - 8} textAnchor="middle" fill="#6B8271" fontSize={10}>
-                {p.categoria || 'madeira'}
+                {ROTULO_CATEGORIA_VITRINE[(p.categoria || '').toLowerCase()] || p.categoria || 'Madeira'}
               </text>
             </g>
           );
@@ -781,7 +791,7 @@ function GraficoVitrine3D({
         >
           <p className="text-[11px] font-bold uppercase tracking-wider text-emerald-300">{produtoAtivo.nome}</p>
           <p className="mt-1 text-sm font-bold text-white">{formatar(extrairValor({ preco: produtoAtivo.preco }))} a peça</p>
-          <p className="text-[11px] text-zinc-400">{produtoAtivo.categoria || 'madeira'} · retirada no pátio</p>
+          <p className="text-[11px] text-zinc-400">{ROTULO_CATEGORIA_VITRINE[(produtoAtivo.categoria || '').toLowerCase()] || produtoAtivo.categoria || 'Madeira'} · retirada no pátio</p>
         </div>
       )}
     </div>
@@ -1573,16 +1583,24 @@ export default function DashboardPage() {
             <div className="min-w-0">
               <h3 className="text-xl font-extrabold tracking-tight text-white">Vitrine do Pátio</h3>
               <p className="mt-0.5 text-xs text-zinc-500">
-                Preço por peça dos produtos visíveis — a altura do bloco é o preço (o Poste, o mais caro, fica dourado).
-                Passe o mouse para ver o detalhe.
+                Somente leitura, direto do servidor — preço por peça dos produtos visíveis (a altura do bloco é o preço; o Poste, o mais caro, fica dourado).
+                Para cadastrar, editar ou ocultar, use Madeiras e Estoque.
               </p>
             </div>
-            <a
-              href="/produtos"
-              className="shrink-0 whitespace-nowrap rounded-full border border-emerald-400/30 bg-emerald-400/10 px-3 py-1.5 text-xs font-bold text-emerald-100 transition-colors hover:bg-emerald-400/20 self-start"
-            >
-              Ver vitrine →
-            </a>
+            <div className="flex shrink-0 flex-wrap gap-2 self-start">
+              <a
+                href="/dashboard/produtos"
+                className="whitespace-nowrap rounded-full border border-emerald-400/30 bg-emerald-400/10 px-3 py-1.5 text-xs font-bold text-emerald-100 transition-colors hover:bg-emerald-400/20"
+              >
+                Gerenciar em Madeiras e Estoque →
+              </a>
+              <a
+                href="/produtos"
+                className="whitespace-nowrap rounded-full border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs font-bold text-zinc-300 transition-colors hover:bg-white/10"
+              >
+                Ver vitrine pública →
+              </a>
+            </div>
           </div>
           <div className="mt-5 h-64 w-full min-w-0">
             <GraficoVitrine3D
@@ -1594,6 +1612,66 @@ export default function DashboardPage() {
               extrairValor={extrairValor}
             />
           </div>
+
+          {/* 📋 PACOTE ADMIN 3: lista somente leitura de TODOS os
+              produtos do servidor (inclusive ocultos, que o gráfico
+              não mostra), com foto, preço e selos. Nada aqui salva:
+              a edição vive só em Madeiras e Estoque, que lê e grava
+              no servidor — sem cópia no navegador. */}
+          {!carregando && !falhou('vitrine') && vitrine.length > 0 && (
+            <>
+              <p className="mt-5 text-sm text-zinc-300">
+                <span className="font-extrabold text-white">{vitrine.length} {vitrine.length === 1 ? 'produto' : 'produtos'} no catálogo</span>
+                {' · '}
+                {vitrine.filter((p) => p.visivel === false).length} oculto(s) do site público
+              </p>
+              <ul className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                {vitrine.map((p) => {
+                  const preco = extrairValor({ preco: p.preco });
+                  const categoria = ROTULO_CATEGORIA_VITRINE[(p.categoria || '').toLowerCase()] || p.categoria || 'Madeira';
+                  return (
+                    <li
+                      key={p.id || p.nome}
+                      className={`flex min-w-0 items-center gap-3 rounded-2xl border border-white/10 bg-white/[0.03] p-3 ${p.visivel === false ? 'opacity-60' : ''}`}
+                    >
+                      {p.imagemUrl ? (
+                        // Foto do catálogo (Cloudinary) — <img> simples,
+                        // mesmo padrão dos cartões de Madeiras e Estoque.
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img src={p.imagemUrl} alt={p.nome} className="h-14 w-14 shrink-0 rounded-xl object-cover" />
+                      ) : (
+                        <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl bg-white/[0.06] text-[10px] font-bold uppercase text-zinc-500">
+                          Sem foto
+                        </span>
+                      )}
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-bold text-white">{p.nome}</p>
+                        <p className="text-xs text-zinc-400">
+                          {preco > 0 ? `${formatarMoeda(preco)} a peça` : 'Sob consulta'}
+                          {' · '}
+                          {categoria}
+                        </p>
+                        <p className="mt-1 flex flex-wrap gap-1.5">
+                          {(p.categoria || '').toLowerCase() === 'tratado' && (
+                            <span className="rounded-full bg-emerald-400/15 px-2 py-0.5 text-[10px] font-black uppercase tracking-wider text-emerald-200">Tratado</span>
+                          )}
+                          {p.visivel === false && (
+                            <span className="rounded-full bg-zinc-400/20 px-2 py-0.5 text-[10px] font-black uppercase tracking-wider text-zinc-300">Oculto</span>
+                          )}
+                          {p.etiqueta === 'promocao' && (
+                            <span className="rounded-full bg-amber-400/15 px-2 py-0.5 text-[10px] font-black uppercase tracking-wider text-amber-200">Promoção</span>
+                          )}
+                          {p.etiqueta === 'baixou-preco' && (
+                            <span className="rounded-full bg-emerald-400/15 px-2 py-0.5 text-[10px] font-black uppercase tracking-wider text-emerald-200">Baixou preço</span>
+                          )}
+                        </p>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            </>
+          )}
         </div>
 
         {/* 4b. ESTOQUE DO PÁTIO — retrato do agora, fora do período */}
