@@ -6,8 +6,9 @@
 // Lista os itens do carrinho (navegador), permite mudar a
 // quantidade ou remover, mostra o subtotal e leva ao checkout.
 // O frete aparece aqui como informação: retirada no pátio é
-// grátis; entrega tem frete a combinar após o pedido (v1).
+// grátis; entrega tem frete combinado no WhatsApp antes da compra.
 
+import { useState } from 'react';
 import Link from 'next/link';
 import { ArrowLeft, ShoppingCart, Trash2, Truck } from 'lucide-react';
 import { useCarrinho } from '@/contexts/CarrinhoContext';
@@ -15,6 +16,7 @@ import { formatarCentavos } from '@/lib/precos';
 
 export default function CarrinhoPage() {
   const { itens, totalCentavos, totalItens, alterarQuantidade, remover, limpar } = useCarrinho();
+  const [confirmandoLimpeza, setConfirmandoLimpeza] = useState(false);
 
   if (itens.length === 0) {
     return (
@@ -115,15 +117,36 @@ export default function CarrinhoPage() {
               </div>
             ))}
 
-            <button
-              type="button"
-              onClick={() => {
-                if (confirm('Deseja esvaziar o carrinho?')) limpar();
-              }}
-              className="text-xs font-bold text-zinc-400 hover:text-rose-500 underline underline-offset-2"
-            >
-              Esvaziar carrinho
-            </button>
+            {confirmandoLimpeza ? (
+              <span className="inline-flex items-center gap-3 text-xs font-bold text-zinc-500">
+                Esvaziar o carrinho?
+                <button
+                  type="button"
+                  onClick={() => {
+                    limpar();
+                    setConfirmandoLimpeza(false);
+                  }}
+                  className="text-rose-600 underline underline-offset-2"
+                >
+                  Sim, esvaziar
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmandoLimpeza(false)}
+                  className="text-zinc-500 underline underline-offset-2"
+                >
+                  Cancelar
+                </button>
+              </span>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setConfirmandoLimpeza(true)}
+                className="text-xs font-bold text-zinc-400 hover:text-rose-500 underline underline-offset-2"
+              >
+                Esvaziar carrinho
+              </button>
+            )}
           </div>
 
           {/* Resumo */}
@@ -140,7 +163,7 @@ export default function CarrinhoPage() {
               <span className="font-bold text-zinc-700 text-right">
                 Retirada no pátio: grátis
                 <br />
-                <span className="text-xs font-normal text-zinc-500">Entrega: a combinar após o pedido</span>
+                <span className="text-xs font-normal text-zinc-500">Entrega: combine o frete no WhatsApp antes de comprar</span>
               </span>
             </div>
             <div className="flex justify-between text-base border-t border-zinc-200 pt-4">
