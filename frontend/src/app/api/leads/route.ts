@@ -13,7 +13,7 @@ const TELEGRAM_CHAT_ID = process.env.TELEGRAM_CHAT_ID;
 export async function POST(request: Request) {
   try {
     const corpoRequisicao = await request.json();
-    const { nome, empresa, telefone, categoria, mensagem, origem, email } = corpoRequisicao;
+    const { nome, empresa, telefone, categoria, mensagem, origem, email, origemVenda } = corpoRequisicao;
 
     let setorResponsavel = 'PÁTIO CENTRAL';
     let canalAtendimento = 'Geral';
@@ -54,7 +54,9 @@ export async function POST(request: Request) {
           email: email || null,
           location: origem || 'Vitória da Conquista - BA',
           aiScore: origem?.includes('Calculadora') ? 95 : 90,
-          aiJustification: mensagem || 'Lead capturado via site da Ark Eucalipto.'
+          aiJustification: mensagem || 'Lead capturado via site da Ark Eucalipto.',
+          // 📍 A3: canal de origem — o backend valida/normaliza.
+          origemVenda: origemVenda || null
         })
       });
       
@@ -70,7 +72,7 @@ export async function POST(request: Request) {
       const isCalculadora = origem?.includes('Calculadora');
       const tituloMensagem = isCalculadora ? '🧮 NOVO ORÇAMENTO DA CALCULADORA!' : '🌲 NOVO LEAD CAPTURADO!';
 
-      const mensagemTelegram = `${tituloMensagem}\n\n👤 Cliente: ${nome || 'Não informado'}\n🏢 Empresa/Registro: ${empresa || 'Não Informada'}\n📞 WhatsApp: ${telefone || 'Não informado'}\n📧 E-mail: ${email || 'Não informado'}\n📍 Origem: ${origem || 'Site'}\n\n💬 Detalhes / Itens:\n${mensagem || 'Sem observações.'}`;
+      const mensagemTelegram = `${tituloMensagem}\n\n👤 Cliente: ${nome || 'Não informado'}\n🏢 Empresa/Registro: ${empresa || 'Não Informada'}\n📞 WhatsApp: ${telefone || 'Não informado'}\n📧 E-mail: ${email || 'Não informado'}\n📍 Origem: ${origem || 'Site'}${origemVenda ? `\n📣 Canal: ${origemVenda}` : ''}\n\n💬 Detalhes / Itens:\n${mensagem || 'Sem observações.'}`;
 
       try {
         const telResponse = await fetch(`https://api.telegram.org/bot${TELEGRAM_TOKEN}/sendMessage`, {
