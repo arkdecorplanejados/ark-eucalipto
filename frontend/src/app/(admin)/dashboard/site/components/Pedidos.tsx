@@ -18,9 +18,14 @@
 // WhatsApp do comprador com a mensagem pronta do status atual
 // (quem envia é o dono). Pedido ENTREGUE ganha também o botão
 // "Pedir avaliação no Google", com o link do perfil do pátio.
+// 🔍 PACOTE ADMIN 4 (B3 + B5): busca livre por número ARK, nome
+// ou telefone sobre a lista carregada; exportação CSV do
+// filtro/busca atual (separador ";" e valores pt-BR, para o
+// Excel); e botão "Romaneio" nos detalhes, que abre a lista de
+// separação do pátio em /dashboard/romaneio/[id].
 
 import { useState, useEffect, useCallback } from 'react';
-import { ShoppingCart, RefreshCw, ChevronDown, ChevronUp, Store, Truck, Phone, Mail, Printer, MessageCircle, Star } from 'lucide-react';
+import { ShoppingCart, RefreshCw, ChevronDown, ChevronUp, Store, Truck, Phone, Mail, Printer, MessageCircle, Star, Search, FileDown, ClipboardList } from 'lucide-react';
 import { apiFetch } from '@/services/api';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
@@ -111,11 +116,81 @@ function mensagemAvaliacaoGoogle(pedido: any): string {
   return `${ola} Aqui é da Ark Eucalipto. Obrigado por comprar com a gente (pedido ${pedido.numero})! Se puder, deixe sua avaliação honesta no Google — ajuda muito o nosso trabalho: ${LINK_AVALIACAO_GOOGLE}`;
 }
 
+// 🔍 Busca sem acento e sem caixa; telefone compara só dígitos,
+// para achar "99806" dentro de "(77) 99806-0448" e vice-versa.
+function normalizarTexto(valor: string | null | undefined): string {
+  return String(valor || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+}
+
+function pedidoBateBusca(pedido: any, busca: string): boolean {
+  const termo = normalizarTexto(busca);
+  if (!termo) return true;
+  if (normalizarTexto(pedido.numero).includes(termo)) return true;
+  if (normalizarTexto(pedido.comprador?.nome).includes(termo)) return true;
+  const digitosTermo = termo.replace(/\D/g, '');
+  if (digitosTermo.length >= 3) {
+    const digitosTelefone = String(pedido.comprador?.telefone || '').replace(/\D/g, '');
+    if (digitosTelefone.includes(digitosTermo)) return true;
+  }
+  return false;
+}
+
+// 📄 CSV para o Excel brasileiro: separador ";", valores com
+// vírgula decimal e BOM para os acentos abrirem certos.
+function campoCsv(valor: string | number): string {
+  const texto = String(valor ?? '');
+  return /[";\n]/.test(texto) ? `"${texto.replace(/"/g, '""')}"` : texto;
+}
+
+function reaisCsv(centavos: number): string {
+  return ((centavos || 0) / 100).toLocaleString('pt-BR', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+}
+
+function exportarPedidosCsv(pedidos: any[]) {
+  const cabecalho = [
+    'Número', 'Data', 'Cliente', 'Telefone', 'Status',
+    'Entrega/Retirada', 'Subtotal (R$)', 'Frete (R$)', 'Total (R$)',
+  ];
+  const linhas = pedidos.map((pedido) => [
+    pedido.numero || '',
+    formatarData(pedido.criadoEm),
+    pedido.comprador?.nome || '',
+    pedido.comprador?.telefone || '',
+    STATUS_LABEL[pedido.status]?.texto || pedido.status || '',
+    pedido.entrega === 'RETIRADA' ? 'Retirada no pátio' : 'Entrega',
+    reaisCsv(pedido.subtotalCentavos || 0),
+    pedido.entrega === 'RETIRADA'
+      ? reaisCsv(0)
+      : pedido.freteACombinar
+        ? 'A combinar'
+        : reaisCsv(pedido.freteCentavos || 0),
+    reaisCsv(pedido.totalCentavos || 0),
+  ]);
+  const csv = '\uFEFF' + [cabecalho, ...linhas].map((linha) => linha.map(campoCsv).join(';')).join('\r\n');
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `pedidos-ark-${new Date().toISOString().slice(0, 10)}.csv`;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+}
+
 export default function Pedidos() {
   const [pedidos, setPedidos] = useState<any[]>([]);
   const [carregando, setCarregando] = useState(true);
   const [erro, setErro] = useState('');
   const [filtro, setFiltro] = useState('TODOS');
+  const [busca, setBusca] = useState('');
   const [expandido, setExpandido] = useState<string | null>(null);
   const [atualizandoId, setAtualizandoId] = useState<string | null>(null);
 
@@ -159,7 +234,9 @@ export default function Pedidos() {
     }
   };
 
-  const pedidosFiltrados = pedidos.filter((p) => filtro === 'TODOS' || p.status === filtro);
+  const pedidosFiltrados = pedidos.filter(
+    (p) => (filtro === 'TODOS' || p.status === filtro) && pedidoBateBusca(p, busca)
+  );
 
   return (
     <div className="space-y-6 animate-fadeIn text-zinc-800">
@@ -175,6 +252,28 @@ export default function Pedidos() {
         >
           <RefreshCw className={`w-3.5 h-3.5 ${carregando ? 'animate-spin' : ''}`} />
           {carregando ? 'Carregando...' : 'Atualizar lista'}
+        </button>
+      </div>
+
+      {/* 🔍 Busca livre + exportação do filtro atual */}
+      <div className="flex flex-col sm:flex-row gap-2">
+        <div className="relative flex-1">
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400 w-4 h-4" />
+          <input
+            type="text"
+            value={busca}
+            onChange={(e) => setBusca(e.target.value)}
+            placeholder="Buscar por número ARK, nome ou telefone..."
+            className="w-full p-2.5 pl-10 bg-white border border-zinc-200 rounded-xl text-xs focus:outline-none focus:border-emerald-600"
+          />
+        </div>
+        <button
+          type="button"
+          onClick={() => exportarPedidosCsv(pedidosFiltrados)}
+          disabled={pedidosFiltrados.length === 0}
+          className="bg-white border border-zinc-200 hover:bg-zinc-100 text-zinc-700 text-xs font-bold px-4 py-2.5 rounded-xl flex items-center justify-center gap-2 transition-all disabled:opacity-50"
+        >
+          <FileDown className="w-3.5 h-3.5" /> Exportar CSV ({pedidosFiltrados.length})
         </button>
       </div>
 
@@ -208,7 +307,9 @@ export default function Pedidos() {
 
       {!carregando && pedidosFiltrados.length === 0 && (
         <div className="text-center py-12 text-zinc-400 text-xs font-medium border border-dashed rounded-2xl bg-zinc-50/50">
-          Nenhum pedido {filtro === 'TODOS' ? 'ainda' : 'com este status'}. Os pedidos do checkout Pix aparecem aqui.
+          {busca.trim()
+            ? `Nenhum pedido encontrado para "${busca.trim()}". Confira o número, nome ou telefone.`
+            : `Nenhum pedido ${filtro === 'TODOS' ? 'ainda' : 'com este status'}. Os pedidos do checkout Pix aparecem aqui.`}
         </div>
       )}
 
@@ -374,14 +475,26 @@ export default function Pedidos() {
                     </select>
                     {atualizandoId === pedido.id && <span className="text-xs text-amber-600 font-bold">Salvando...</span>}
                     {/* 🖨️ Recibo de entrega: abre a página do recibo em nova aba. */}
-                    <a
-                      href={`/dashboard/recibo/${pedido.id}`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1.5 bg-white border border-zinc-200 hover:bg-zinc-100 text-zinc-700 text-xs font-bold px-4 py-2.5 rounded-xl transition-all sm:ml-auto"
-                    >
-                      <Printer className="w-3.5 h-3.5" /> Imprimir recibo
-                    </a>
+                    <span className="flex flex-wrap gap-2 sm:ml-auto">
+                      {/* 📋 Romaneio de separação do pátio: itens e
+                          quantidades para conferir na separação. */}
+                      <a
+                        href={`/dashboard/romaneio/${pedido.id}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 bg-white border border-zinc-200 hover:bg-zinc-100 text-zinc-700 text-xs font-bold px-4 py-2.5 rounded-xl transition-all"
+                      >
+                        <ClipboardList className="w-3.5 h-3.5" /> Romaneio
+                      </a>
+                      <a
+                        href={`/dashboard/recibo/${pedido.id}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 bg-white border border-zinc-200 hover:bg-zinc-100 text-zinc-700 text-xs font-bold px-4 py-2.5 rounded-xl transition-all"
+                      >
+                        <Printer className="w-3.5 h-3.5" /> Imprimir recibo
+                      </a>
+                    </span>
                   </div>
 
                   {/* 💬 Avisar o cliente no WhatsApp com a mensagem
