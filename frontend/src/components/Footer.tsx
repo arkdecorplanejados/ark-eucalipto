@@ -147,6 +147,7 @@ export default function Footer({ dados }: FooterProps) {
               {[
                 { label: 'Início', href: '/' },
                 { label: 'Produtos', href: '#catalogo' },
+                { label: 'Calculadora de mourões', href: '/#calculadora' },
                 { label: 'Diferenciais', href: '/diferenciais' },
                 { label: 'Dúvidas (FAQ)', href: '/faq' },
                 // 🟢 ADICIONADO: Link mapeado apontando para a nova rota institucional

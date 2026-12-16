@@ -14,6 +14,12 @@ interface HeaderProps {
 
 export default function Header({ config, whatsappLimpo, menuAberto, setMenuAberto }: HeaderProps) {
   const { totalItens } = useCarrinho();
+  // 🧮 Links fixos do menu (calculadora/guia/acompanhar): o menu do
+  // painel pode já ter algum deles — filtrar para não duplicar.
+  const menuPainel = (config?.menu || []).filter((link: any) => {
+    const titulo = String(link.titulo || link.label || '').toLowerCase();
+    return !titulo.includes('calculadora') && !titulo.includes('acompanhar');
+  });
   // Otimização dinâmica da URL do Cloudinary para injetar f_auto,q_auto automaticamente
   const otimizarLogoUrl = (url: string) => {
     if (!url) return '';
@@ -48,8 +54,8 @@ export default function Header({ config, whatsappLimpo, menuAberto, setMenuAbert
         </div>
         
         {/* NAVEGAÇÃO DESKTOP */}
-        <nav className="hidden lg:flex items-center gap-8">
-          {(config?.menu || []).map((link: any, index: number) => (
+        <nav className="hidden lg:flex items-center gap-5 xl:gap-8">
+          {menuPainel.map((link: any, index: number) => (
             <a 
               key={index} 
               href={link.url || link.href} 
@@ -59,6 +65,13 @@ export default function Header({ config, whatsappLimpo, menuAberto, setMenuAbert
               <span className="absolute bottom-0 left-0 w-full h-[2px] bg-emerald-700 scale-x-0 group-hover:scale-x-100 transition-transform origin-left duration-300" />
             </a>
           ))}
+          <a
+            href="/#calculadora"
+            className="group relative text-sm font-bold text-zinc-600 hover:text-emerald-900 py-2 block transition-colors whitespace-nowrap"
+          >
+            Calculadora
+            <span className="absolute bottom-0 left-0 w-full h-[2px] bg-emerald-700 scale-x-0 group-hover:scale-x-100 transition-transform origin-left duration-300" />
+          </a>
         </nav>
 
         {/* REDES SOCIAIS E ORÇAMENTO */}
@@ -121,7 +134,7 @@ export default function Header({ config, whatsappLimpo, menuAberto, setMenuAbert
       {menuAberto && (
         <div className="lg:hidden bg-white border-t border-stone-100 px-6 py-6 space-y-4 shadow-inner">
           <nav className="flex flex-col gap-4">
-            {(config?.menu || []).map((link: any, index: number) => (
+            {menuPainel.map((link: any, index: number) => (
               <a 
                 key={index} 
                 href={link.url || link.href} 
@@ -131,6 +144,13 @@ export default function Header({ config, whatsappLimpo, menuAberto, setMenuAbert
                 {link.titulo || link.label}
               </a>
             ))}
+            <a
+              href="/#calculadora"
+              onClick={() => setMenuAberto(false)}
+              className="text-base font-bold text-zinc-700 hover:text-emerald-900"
+            >
+              Calculadora
+            </a>
           </nav>
           <div className="pt-4 border-t border-stone-100 flex flex-col gap-4">
             <div className="flex gap-4 justify-center py-2">

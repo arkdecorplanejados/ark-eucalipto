@@ -12,8 +12,12 @@ import {
   RotateCcw,
   FileText,
   ShieldCheck,
+  ShoppingCart,
 } from 'lucide-react';
+import Link from 'next/link';
 import { formatarCentavos } from '@/lib/precos';
+import { useCarrinho } from '@/contexts/CarrinhoContext';
+import type { ProdutoParaCarrinho } from '@/contexts/CarrinhoContext';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
 
@@ -42,6 +46,9 @@ interface ItemResultado {
   situacao: SituacaoItem;
   precoCentavos?: number;
   explicacao?: string;
+  // 🛒 Produto real da loja (só itens 'loja'): é ele que entra
+  // no carrinho. Sob encomenda/cotação nunca têm este campo.
+  produtoCarrinho?: ProdutoParaCarrinho;
 }
 
 const SELO_POR_SITUACAO: Record<SituacaoItem, string> = {
@@ -81,6 +88,9 @@ export default function CalculadoraMadeira({ whatsappLimpo = '5577998060448' }: 
 
   // Estado da Proposta Gerada
   const [protocoloGerado, setProtocoloGerado] = useState<string | null>(null);
+  // 🛒 Confirmação de itens da simulação adicionados ao carrinho
+  const [adicionadoAoCarrinho, setAdicionadoAoCarrinho] = useState(false);
+  const { adicionar } = useCarrinho();
   const [dataEmissao, setDataEmissao] = useState<string>('');
 
   // Garante que o número de WhatsApp sempre tenha o DDI 55 do Brasil
@@ -112,6 +122,12 @@ export default function CalculadoraMadeira({ whatsappLimpo = '5577998060448' }: 
             qtdNum: mouroesIntermediarios,
             situacao: 'loja' as SituacaoItem,
             precoCentavos: PRECO_MOURAO_BT_8_10_CENTAVOS,
+            produtoCarrinho: {
+              id: 'prod_1796525553699',
+              titulo: 'Mourão In Natura BT 8-10 2,20m',
+              imagemUrl: '',
+              preco: 'R$ 9,00',
+            },
             explicacao: 'Fica ao longo do trecho da cerca e sustenta os fios de arame.',
           },
           {
@@ -132,6 +148,12 @@ export default function CalculadoraMadeira({ whatsappLimpo = '5577998060448' }: 
             qtdNum: escoras,
             situacao: 'loja' as SituacaoItem,
             precoCentavos: PRECO_ESCORA_3M_CENTAVOS,
+            produtoCarrinho: {
+              id: 'p1',
+              titulo: 'Escora de Eucalipto In Natura 3m',
+              imagemUrl: '/images/produtos/escora-in-natura.jpg',
+              preco: 'R$ 12,50',
+            },
             explicacao:
               'É a peça de apoio que reforça o esticador/canto para a cerca não ceder com a força do arame.',
           },
@@ -211,6 +233,19 @@ export default function CalculadoraMadeira({ whatsappLimpo = '5577998060448' }: 
     [resultado]
   );
   const temItemLoja = resultado.itens.some((item) => item.situacao === 'loja');
+
+  // 🛒 Adiciona SÓ os itens da loja, nas quantidades calculadas,
+  // somando ao que já estiver no carrinho (o contexto soma e
+  // limita a 999 por item). Sob encomenda/arame nunca entram.
+  const handleAdicionarItensDaLoja = () => {
+    let adicionou = false;
+    for (const item of resultado.itens) {
+      if (item.situacao === 'loja' && item.produtoCarrinho && item.qtdNum > 0) {
+        if (adicionar(item.produtoCarrinho, item.qtdNum)) adicionou = true;
+      }
+    }
+    if (adicionou) setAdicionadoAoCarrinho(true);
+  };
 
   // 💬 WhatsApp com a simulação completa escrita (etapa C)
   const urlWhatsAppSimulacao = useMemo(() => {
@@ -440,8 +475,8 @@ export default function CalculadoraMadeira({ whatsappLimpo = '5577998060448' }: 
   }, [protocoloGerado, resultado.titulo, nome, whatsappFormatado]);
 
   return (
-    <section id="calculadora" className="py-20 bg-stone-100 border-y border-stone-200">
-      <div className="max-w-7xl mx-auto px-6">
+    <section id="calculadora" className="py-14 md:py-20 bg-stone-100 border-y border-stone-200 scroll-mt-32">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6">
         {/* Cabeçalho da Seção */}
         <div className="max-w-2xl mb-10">
           <span className="inline-flex items-center gap-1.5 bg-emerald-900/10 text-emerald-900 text-xs font-black uppercase tracking-widest px-3 py-1 rounded-full">
@@ -457,7 +492,7 @@ export default function CalculadoraMadeira({ whatsappLimpo = '5577998060448' }: 
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
           {/* COLUNA ESQUERDA: Parâmetros da Obra (7 Colunas) */}
-          <div className="lg:col-span-7 bg-white p-6 md:p-8 rounded-2xl border border-stone-200 shadow-sm space-y-6">
+          <div className="lg:col-span-7 bg-white p-4 sm:p-6 md:p-8 rounded-2xl border border-stone-200 shadow-sm space-y-6">
             <div>
               <label className="block text-xs font-black uppercase tracking-wider text-zinc-500 mb-3">
                 1. Selecione a finalidade da estrutura
@@ -475,6 +510,7 @@ export default function CalculadoraMadeira({ whatsappLimpo = '5577998060448' }: 
                     onClick={() => {
                       setTipo(aba.id as TipoProjeto);
                       setProtocoloGerado(null);
+                      setAdicionadoAoCarrinho(false);
                     }}
                     className={`py-3 px-3 rounded-xl text-xs font-black uppercase tracking-wider border transition-all ${
                       tipo === aba.id
@@ -503,6 +539,7 @@ export default function CalculadoraMadeira({ whatsappLimpo = '5577998060448' }: 
                     onChange={(e) => {
                       setMetrosLineares(Math.max(1, Number(e.target.value)));
                       setProtocoloGerado(null);
+                      setAdicionadoAoCarrinho(false);
                     }}
                     className="w-full px-4 py-3 border border-stone-300 rounded-xl text-base font-bold text-zinc-900 focus:outline-none focus:ring-2 focus:ring-emerald-700"
                   />
@@ -519,12 +556,13 @@ export default function CalculadoraMadeira({ whatsappLimpo = '5577998060448' }: 
                         onChange={(e) => {
                           setEspacamento(Number(e.target.value));
                           setProtocoloGerado(null);
+                      setAdicionadoAoCarrinho(false);
                         }}
-                        className="w-full px-3 py-3 border border-stone-300 rounded-xl text-sm font-bold text-zinc-900 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-700"
+                        className="w-full min-h-[52px] px-3 py-3 border border-stone-300 rounded-xl text-base sm:text-sm font-bold text-zinc-900 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-700"
                       >
-                        <option value={2}>A cada 2,0 metros (Reforçada)</option>
-                        <option value={2.5}>A cada 2,5 metros (Padrão)</option>
-                        <option value={3}>A cada 3,0 metros (Econômica)</option>
+                        <option value={2}>2,0 m — reforçada</option>
+                        <option value={2.5}>2,5 m — padrão</option>
+                        <option value={3}>3,0 m — econômica</option>
                       </select>
                     </div>
 
@@ -537,13 +575,14 @@ export default function CalculadoraMadeira({ whatsappLimpo = '5577998060448' }: 
                         onChange={(e) => {
                           setFiosArame(Number(e.target.value));
                           setProtocoloGerado(null);
+                      setAdicionadoAoCarrinho(false);
                         }}
-                        className="w-full px-3 py-3 border border-stone-300 rounded-xl text-sm font-bold text-zinc-900 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-700"
+                        className="w-full min-h-[52px] px-3 py-3 border border-stone-300 rounded-xl text-base sm:text-sm font-bold text-zinc-900 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-700"
                       >
-                        <option value={4}>4 Fios</option>
-                        <option value={5}>5 Fios (Padrão Gado)</option>
-                        <option value={6}>6 Fios (Divisa / Criação)</option>
-                        <option value={8}>8 Fios (Alta Contenção)</option>
+                        <option value={4}>4 fios</option>
+                        <option value={5}>5 fios — padrão para gado</option>
+                        <option value={6}>6 fios — divisa/criação</option>
+                        <option value={8}>8 fios — alta contenção</option>
                       </select>
                     </div>
                   </>
@@ -564,6 +603,7 @@ export default function CalculadoraMadeira({ whatsappLimpo = '5577998060448' }: 
                     onChange={(e) => {
                       setLargura(Math.max(1, Number(e.target.value)));
                       setProtocoloGerado(null);
+                      setAdicionadoAoCarrinho(false);
                     }}
                     className="w-full px-4 py-3 border border-stone-300 rounded-xl text-base font-bold text-zinc-900 focus:outline-none focus:ring-2 focus:ring-emerald-700"
                   />
@@ -581,6 +621,7 @@ export default function CalculadoraMadeira({ whatsappLimpo = '5577998060448' }: 
                     onChange={(e) => {
                       setComprimento(Math.max(1, Number(e.target.value)));
                       setProtocoloGerado(null);
+                      setAdicionadoAoCarrinho(false);
                     }}
                     className="w-full px-4 py-3 border border-stone-300 rounded-xl text-base font-bold text-zinc-900 focus:outline-none focus:ring-2 focus:ring-emerald-700"
                   />
@@ -589,7 +630,7 @@ export default function CalculadoraMadeira({ whatsappLimpo = '5577998060448' }: 
             )}
 
             {/* Prévia da Lista Técnica */}
-            <div className="bg-emerald-950 text-white p-6 rounded-2xl space-y-4">
+            <div className="bg-emerald-950 text-white p-4 sm:p-6 rounded-2xl space-y-4">
               <div className="flex items-center justify-between border-b border-emerald-800/60 pb-3">
                 <div>
                   <span className="text-[10px] font-black uppercase tracking-widest text-emerald-400">
@@ -605,7 +646,7 @@ export default function CalculadoraMadeira({ whatsappLimpo = '5577998060448' }: 
                 {resultado.itens.map((item, index) => (
                   <div
                     key={index}
-                    className="flex items-start justify-between bg-emerald-900/50 px-4 py-3 rounded-xl border border-emerald-800/50 text-sm"
+                    className="flex items-start justify-between gap-3 bg-emerald-900/50 px-3 sm:px-4 py-3 rounded-xl border border-emerald-800/50 text-sm"
                   >
                     <div>
                       <span className="text-white font-bold block">
@@ -656,6 +697,46 @@ export default function CalculadoraMadeira({ whatsappLimpo = '5577998060448' }: 
                 <p>{AVISO_RETIRADA_FRETE}</p>
               </div>
 
+              {temItemLoja && (
+                <div className="space-y-2">
+                  <button
+                    type="button"
+                    onClick={handleAdicionarItensDaLoja}
+                    className="w-full bg-white hover:bg-emerald-50 text-emerald-950 font-black text-xs uppercase tracking-wider py-4 px-4 rounded-xl shadow-md transition-all flex items-center justify-center gap-2 text-center"
+                  >
+                    <ShoppingCart className="w-4 h-4" />
+                    Adicionar itens da loja ao carrinho
+                  </button>
+                  <p className="text-xs text-emerald-200/80 text-center">
+                    Entram no carrinho apenas os itens da loja. Os itens sob
+                    encomenda são cotados no WhatsApp.
+                  </p>
+                  {adicionadoAoCarrinho && (
+                    <div className="bg-emerald-900/70 border border-emerald-700 rounded-xl px-4 py-3 text-center space-y-2">
+                      <p className="text-sm font-bold text-white flex items-center justify-center gap-2">
+                        <CheckCircle2 className="w-4 h-4 text-emerald-300" />
+                        Itens adicionados ao carrinho.
+                      </p>
+                      <div className="flex flex-col sm:flex-row gap-2 justify-center">
+                        <Link
+                          href="/carrinho"
+                          className="bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs uppercase tracking-wider px-5 py-3 rounded-xl transition-colors"
+                        >
+                          Ver carrinho
+                        </Link>
+                        <button
+                          type="button"
+                          onClick={() => setAdicionadoAoCarrinho(false)}
+                          className="border border-emerald-700 text-emerald-100 hover:bg-emerald-900 font-black text-xs uppercase tracking-wider px-5 py-3 rounded-xl transition-colors"
+                        >
+                          Continuar na calculadora
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
               <a
                 href={urlWhatsAppSimulacao}
                 target="_blank"
@@ -671,7 +752,7 @@ export default function CalculadoraMadeira({ whatsappLimpo = '5577998060448' }: 
           {/* COLUNA DIREITA: Alterna entre Formulário e Cartão de Proposta Oficial (5 Colunas) */}
           <div className="lg:col-span-5">
             {!protocoloGerado ? (
-              <div className="bg-white p-6 md:p-8 rounded-2xl border border-stone-200 shadow-sm">
+              <div className="bg-white p-4 sm:p-6 md:p-8 rounded-2xl border border-stone-200 shadow-sm">
                 <div className="inline-flex items-center gap-1.5 text-emerald-800 bg-emerald-50 px-3 py-1 rounded-lg text-[11px] font-black uppercase tracking-wider mb-3">
                   <FileText className="w-3.5 h-3.5" /> Emissão de Proposta & PDF
                 </div>
