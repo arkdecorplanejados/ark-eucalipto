@@ -5,7 +5,9 @@ import { Phone, ArrowLeft, ShieldCheck, Layers, Flame, Trees, ShoppingCart, Chec
 import Link from 'next/link';
 // 🟢 ETAPA 4: Carrinho e formatação de preço compartilhada
 import { useCarrinho } from '@/contexts/CarrinhoContext';
-import { formatarPreco } from '@/lib/precos';
+import { formatarCentavos } from '@/lib/precos';
+// 🏷️ G3 (Pacote Admin 10): preço efetivo e "de/por" da promoção.
+import { infoPrecoProduto, formatarDataCurta } from '@/lib/promocao';
 import EtiquetaPromocao from '@/components/EtiquetaPromocao';
 // 🟢 SSR (A5): tipo, produtos padrão e mapeamento de categoria
 // vivem no módulo puro @/lib/produtos-padrao (antes, duplicados
@@ -71,6 +73,9 @@ export default function ProdutoDetalheCliente({ id, produtoInicial, outrosInicia
               imagemUrl: p.imagemUrl || '',
               preco: p.preco || '',
               etiqueta: mapearEtiqueta(p.etiqueta),
+              precoPromocional: p.precoPromocional || '',
+              promocaoInicio: p.promocaoInicio || '',
+              promocaoFim: p.promocaoFim || '',
             }));
           const achado = lista.find((p) => p.id === id);
           if (achado) {
@@ -127,8 +132,12 @@ export default function ProdutoDetalheCliente({ id, produtoInicial, outrosInicia
   // 🟢 ETAPA 4: Adicionar ao carrinho (só quando há preço no servidor)
   const handleAdicionarAoCarrinho = () => {
     if (!produto) return;
+    // Carrinho recebe o preço EFETIVO (promoção vigente ou
+    // normal) — o mesmo que o servidor cobra ao criar o pedido.
+    const info = infoPrecoProduto(produto);
+    if (info.efetivoCentavos === null) return;
     const ok = adicionar(
-      { id: produto.id, titulo: produto.titulo, imagemUrl: produto.imagemUrl, preco: produto.preco },
+      { id: produto.id, titulo: produto.titulo, imagemUrl: produto.imagemUrl, preco: formatarCentavos(info.efetivoCentavos) },
       quantidade
     );
     if (ok) setAdicionado(true);
@@ -154,7 +163,8 @@ export default function ProdutoDetalheCliente({ id, produtoInicial, outrosInicia
     );
   }
 
-  const preco = formatarPreco(produto.preco);
+  const infoPreco = infoPrecoProduto(produto);
+  const preco = infoPreco.efetivoCentavos !== null ? formatarCentavos(infoPreco.efetivoCentavos) : null;
   // A descrição do servidor vem em 2 parágrafos separados por linha
   // em branco: especificação + condições de envio. Renderizar
   // separado acaba com a "parede de texto".
@@ -178,7 +188,7 @@ export default function ProdutoDetalheCliente({ id, produtoInicial, outrosInicia
             onMouseLeave={() => setZoom(null)}
             onClick={() => setZoom((z) => (z ? null : { x: 50, y: 50 }))}
           >
-            <EtiquetaPromocao etiqueta={produto.etiqueta} className="top-10 left-4" />
+            <EtiquetaPromocao etiqueta={infoPreco.emPromocao ? 'promocao' : produto.etiqueta} className="top-10 left-4" />
             {produto.imagemUrl ? (
               <img
                 src={otimizarImagemUrl(produto.imagemUrl)}
@@ -228,11 +238,23 @@ export default function ProdutoDetalheCliente({ id, produtoInicial, outrosInicia
               </div>
             )}
 
-            {/* 💲 Preço em campo próprio (etapa 3) */}
+            {/* 💲 Preço efetivo; em promoção, "de/por" + prazo */}
             {preco ? (
-              <p className="text-3xl font-black text-emerald-800 leading-none">
-                {preco} <span className="text-sm font-bold text-zinc-500">a peça</span>
-              </p>
+              <div>
+                {infoPreco.emPromocao && infoPreco.originalCentavos !== null && (
+                  <p className="text-base font-bold text-zinc-400 line-through leading-none mb-1">
+                    de {formatarCentavos(infoPreco.originalCentavos)}
+                  </p>
+                )}
+                <p className="text-3xl font-black text-emerald-800 leading-none">
+                  {infoPreco.emPromocao ? 'por ' : ''}{preco} <span className="text-sm font-bold text-zinc-500">a peça</span>
+                </p>
+                {infoPreco.emPromocao && formatarDataCurta(infoPreco.promocaoFim) && (
+                  <p className="text-xs font-black uppercase tracking-wider text-amber-700 mt-2">
+                    Promoção até {formatarDataCurta(infoPreco.promocaoFim)}
+                  </p>
+                )}
+              </div>
             ) : (
               <p className="text-xl font-bold text-zinc-500">Sob consulta</p>
             )}
@@ -324,7 +346,7 @@ export default function ProdutoDetalheCliente({ id, produtoInicial, outrosInicia
                   className="bg-white border border-zinc-200 rounded-2xl overflow-hidden shadow-sm hover:shadow-md hover:-translate-y-1 transition-all duration-300 group"
                 >
                   <div className="relative h-44 w-full bg-zinc-50 overflow-hidden">
-                    <EtiquetaPromocao etiqueta={outro.etiqueta} />
+                    <EtiquetaPromocao etiqueta={infoPrecoProduto(outro).emPromocao ? 'promocao' : outro.etiqueta} />
                     {outro.imagemUrl ? (
                       <img
                         src={otimizarImagemUrl(outro.imagemUrl)}
@@ -341,8 +363,13 @@ export default function ProdutoDetalheCliente({ id, produtoInicial, outrosInicia
                     <h3 className="text-sm font-serif font-black text-zinc-900 leading-tight group-hover:text-emerald-800 transition-colors">
                       {outro.titulo}
                     </h3>
-                    {(() => { const p = formatarPreco(outro.preco); return p ? (
-                      <p className="text-base font-black text-emerald-800">{p} <span className="text-xs font-bold text-zinc-500">a peça</span></p>
+                    {(() => { const info = infoPrecoProduto(outro); return info.efetivoCentavos !== null ? (
+                      <p className="text-base font-black text-emerald-800">
+                        {info.emPromocao && info.originalCentavos !== null && (
+                          <span className="text-xs font-bold text-zinc-400 line-through mr-1.5">{formatarCentavos(info.originalCentavos)}</span>
+                        )}
+                        {formatarCentavos(info.efetivoCentavos)} <span className="text-xs font-bold text-zinc-500">a peça</span>
+                      </p>
                     ) : (
                       <p className="text-sm font-bold text-zinc-500">Sob consulta</p>
                     ); })()}
