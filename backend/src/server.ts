@@ -53,6 +53,8 @@ import estoqueRoutes from './routes/estoque.js';
 import freteRoutes from './routes/frete.js';
 // 🌅 Pacote Admin 5: resumo diário de pendências (Telegram)
 import resumoRoutes from './routes/resumo.js';
+// 👤 Pacote Admin 6: ficha do cliente por telefone (só admin)
+import clientesRoutes from './routes/clientes.js';
 import { registrarErroMercadoPago } from './lib/mercadopago.js';
 // 🔒 ETAPA 2 SEGURANÇA: middleware que valida o idToken do Firebase
 // em todas as rotas de gestão (ver backend/src/middleware/auth.ts).
@@ -122,6 +124,7 @@ app.use('/api/pedidos', pedidosRoutes);
 app.use('/api/estoque', estoqueRoutes);
 app.use('/api/frete', freteRoutes);
 app.use('/api/resumo', resumoRoutes);
+app.use('/api/clientes', clientesRoutes);
 
 // ========================================================
 // 🔐 ENDPOINTS DE AUTENTICAÇÃO INTERNOS
