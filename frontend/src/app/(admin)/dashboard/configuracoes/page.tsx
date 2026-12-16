@@ -268,7 +268,7 @@ export default function ConfiguracoesPage() {
       <section className="rounded-2xl border border-zinc-200 bg-white p-4 shadow-sm sm:p-6">
         <h2 className="text-xs font-black uppercase tracking-wider text-zinc-400">Registro de alterações</h2>
         <p className="mt-2 text-xs leading-relaxed text-zinc-500">
-          Quem mudou preço de produto e status de pedido, e quando. O registro começa a valer a partir
+          Quem mudou preço de produto, status de pedido e excluiu lead, e quando. O registro começa a valer a partir
           deste pacote — alterações antigas não aparecem aqui.
         </p>
 
@@ -278,7 +278,7 @@ export default function ConfiguracoesPage() {
         )}
         {auditoria !== null && auditoria.length === 0 && (
           <p className="mt-4 rounded-xl border border-dashed border-zinc-200 bg-zinc-50 p-4 text-center text-xs text-zinc-400">
-            Nenhuma alteração registrada ainda. A próxima mudança de preço ou de status aparece aqui.
+            Nenhuma alteração registrada ainda. A próxima mudança de preço, de status ou exclusão de lead aparece aqui.
           </p>
         )}
         {auditoria !== null && auditoria.length > 0 && (
