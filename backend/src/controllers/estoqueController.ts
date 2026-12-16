@@ -25,6 +25,8 @@ import {
   MOTIVOS_SAIDA,
   MOTIVOS_AJUSTE,
 } from '../lib/estoque.js';
+// 🕐 B4 (Pacote Admin 8): reparo manual de abate entra na linha do tempo.
+import { registrarEventoPedido } from '../lib/eventosPedido.js';
 
 // Express 5 tipa req.params como string | string[]; normaliza para string.
 // (Mesmo helper de pedidosController.ts — copiado, não importado.)
@@ -373,6 +375,9 @@ export const abaterPedido = async (req: Request, res: Response, next: NextFuncti
       return;
     }
     const abatido = await abaterEstoqueDoPedido(pedidoId, pedido);
+    if (abatido) {
+      await registrarEventoPedido(pedidoId, 'ESTOQUE_ABATIDO', 'Estoque abatido (reparo manual no painel)');
+    }
     res.status(200).json({ abatido });
   } catch (error) {
     next(error);
