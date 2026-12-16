@@ -146,7 +146,7 @@ export default function Footer({ dados }: FooterProps) {
             <ul className="space-y-2 text-xs font-medium">
               {[
                 { label: 'Início', href: '/' },
-                { label: 'Produtos', href: '#catalogo' },
+                { label: 'Produtos', href: '/produtos' },
                 { label: 'Calculadora de mourões', href: '/#calculadora' },
                 { label: 'Guia de bitolas', href: '/guia-de-bitolas' },
                 { label: 'Acompanhar pedido', href: '/acompanhar' },
