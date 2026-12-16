@@ -40,6 +40,8 @@ import { normalizarCodigo, codigoExpirado, destinoConfere, liberarCodigoFreteDoP
 // linha do tempo do pedido (eventos a partir de agora).
 import { normalizarOrigemVenda } from '../lib/origem.js';
 import { montarEventoPedido, registrarEventoPedido } from '../lib/eventosPedido.js';
+// 🧾 F1 (Pacote Admin 9): conciliação Pix (valor, taxa, líquido).
+import { extrairConciliacaoMercadoPago, montarConciliacaoManual } from '../lib/conciliacao.js';
 
 // Express 5 tipa req.params como string | string[]; normaliza para string.
 const paramTexto = (valor: string | string[] | undefined): string =>
@@ -638,6 +640,18 @@ export const atualizarStatusPedido = async (req: Request, res: Response, next: N
     // saiu de "pago" para CANCELADO -> estorna (idempotente).
     if (STATUS_PAGO.includes(status) && !STATUS_PAGO.includes(statusAnterior)) {
       await registrarEventoPedido(paramTexto(req.params.id), 'PAGAMENTO_CONFIRMADO', 'Pagamento confirmado manualmente no painel');
+      // 🧾 F1: confirmação manual registra conciliação "manual"
+      // (valor do pedido, taxa/líquido não registrados) — só se
+      // ainda não houver registro de provedor, para não sobrescrever.
+      // Try/catch próprio: nunca derruba a mudança de status.
+      if (!pedidoAtual.pagamento?.conciliacao) {
+        try {
+          await docRef.update({
+            'pagamento.conciliacao': montarConciliacaoManual(pedidoAtual.totalCentavos),
+            atualizadoEm: admin.firestore.FieldValue.serverTimestamp(),
+          });
+        } catch (e) { console.error('⚠️ Falha ao gravar conciliação manual do pedido:', e); }
+      }
       try {
         const abateu = await abaterEstoqueDoPedido(paramTexto(req.params.id), pedidoAtual);
         if (abateu) await registrarEventoPedido(paramTexto(req.params.id), 'ESTOQUE_ABATIDO', 'Estoque abatido');
@@ -849,6 +863,15 @@ export const webhookMercadoPago = async (req: Request, res: Response, next: Next
         // falhar aqui, o reparo é POST /api/estoque/abater-pedido/:id.
         // 🕐 B4: pagamento confirmado entra na linha do tempo.
         await registrarEventoPedido(pedidoId, 'PAGAMENTO_CONFIRMADO', 'Pagamento confirmado via Pix (Mercado Pago)');
+        // 🧾 F1: conciliação (bruto, taxa, líquido) a partir da
+        // resposta já buscada do MP — nenhuma chamada nova. Try/catch
+        // próprio: gravar conciliação nunca derruba a confirmação.
+        try {
+          await docRef.update({
+            'pagamento.conciliacao': extrairConciliacaoMercadoPago(resultado),
+            atualizadoEm: admin.firestore.FieldValue.serverTimestamp(),
+          });
+        } catch (e) { console.error(`⚠️ Pedido ${pedido.numero}: pagamento confirmado, mas a conciliação falhou:`, e); }
         try {
           const abateu = await abaterEstoqueDoPedido(pedidoId, pedido);
           if (abateu) await registrarEventoPedido(pedidoId, 'ESTOQUE_ABATIDO', 'Estoque abatido');
