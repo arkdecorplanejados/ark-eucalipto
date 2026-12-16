@@ -13,6 +13,13 @@
 //      lead novo sem resposta.
 //   3. RANKING DE PRODUTOS DO MÊS — peças e receita por produto
 //      a partir dos itens dos pedidos pagos.
+//   4. FUNIL (A2, Pacote Admin 8) — contadores do período
+//      (mês atual ou últimos 30 dias): leads/simulações,
+//      cotações de frete geradas, códigos usados, pedidos
+//      criados e pedidos pagos, com conversão entre etapas e
+//      resumo de origens (A3). São contadores do período, NÃO
+//      a jornada do mesmo cliente — lead, cotação e pedido não
+//      têm vínculo individual garantido.
 //
 // Fontes (todas já existentes, somente leitura):
 //   GET /api/pedidos            (auth do painel via apiFetch)
@@ -41,6 +48,8 @@
 import { useState, useEffect, useMemo, useCallback } from 'react';
 import Link from 'next/link';
 import { apiFetch } from '@/services/api';
+// 📍 A3: rótulo da origem da venda (Instagram, TikTok, direto…).
+import { rotuloOrigemVenda } from '@/lib/origem';
 
 const STATUS_PAGO = ['PAGAMENTO_CONFIRMADO', 'EM_PREPARO', 'PRONTO_RETIRADA', 'EM_ENTREGA', 'ENTREGUE'];
 const STATUS_PAGO_PARADO = ['PAGAMENTO_CONFIRMADO', 'EM_PREPARO', 'PRONTO_RETIRADA', 'EM_ENTREGA'];
@@ -100,6 +109,8 @@ export default function PainelVendasPendencias() {
   const [cotacoes, setCotacoes] = useState<any[]>([]);
   const [carregando, setCarregando] = useState(true);
   const [falhas, setFalhas] = useState<string[]>([]);
+  // 🧭 A2: período do funil — mês atual ou últimos 30 dias.
+  const [periodoFunil, setPeriodoFunil] = useState<'mes' | '30dias'>('mes');
 
   const carregar = useCallback(async () => {
     setCarregando(true);
@@ -208,6 +219,64 @@ export default function PainelVendasPendencias() {
 
     return [...mapa.values()].sort((a, b) => b.receita - a.receita).slice(0, 6);
   }, [pedidos]);
+
+  // ---------- Funil do período (A2) + origens (A3) ----------
+  const funil = useMemo(() => {
+    const agora = new Date();
+    const inicio =
+      periodoFunil === 'mes'
+        ? new Date(agora.getFullYear(), agora.getMonth(), 1)
+        : new Date(agora.getTime() - 30 * DIA_MS);
+    const noPeriodo = (valor: any) => {
+      const d = extrairData(valor);
+      return d !== null && d >= inicio;
+    };
+
+    const leadsPeriodo = leads.filter((l) => noPeriodo(l.createdAt || l.criadoEm));
+    const leadsCalculadora = leadsPeriodo.filter((l) =>
+      String(l.location || '').toLowerCase().includes('calculadora')
+    ).length;
+    const cotacoesGeradas = cotacoes.filter((c) => noPeriodo(c.criadoEm)).length;
+    // Código usado no período: pelo usadoEm; cotação antiga USADA
+    // sem usadoEm conta pela criação (melhor aproximação).
+    const codigosUsados = cotacoes.filter((c) => {
+      if (c.usadoEm) return noPeriodo(c.usadoEm);
+      return (c.statusCalculado || c.status) === 'USADA' && noPeriodo(c.criadoEm);
+    }).length;
+    const pedidosCriadosLista = pedidos.filter((p) => noPeriodo(p.criadoEm));
+    // Pedido pago no período: pelo pagoEm; pago antigo sem pagoEm
+    // conta pela criação.
+    const pedidosPagos = pedidos.filter((p) => {
+      if (!STATUS_PAGO.includes(p.status)) return false;
+      return p.pagoEm ? noPeriodo(p.pagoEm) : noPeriodo(p.criadoEm);
+    }).length;
+
+    const etapas = [
+      { rotulo: 'Leads / simulações', valor: leadsPeriodo.length, fonte: 'leads', detalhe: `${leadsCalculadora} da calculadora` },
+      { rotulo: 'Cotações de frete', valor: cotacoesGeradas, fonte: 'cotações', detalhe: 'códigos gerados' },
+      { rotulo: 'Códigos usados', valor: codigosUsados, fonte: 'cotações', detalhe: 'frete no checkout' },
+      { rotulo: 'Pedidos criados', valor: pedidosCriadosLista.length, fonte: 'pedidos', detalhe: 'checkout do site' },
+      { rotulo: 'Pedidos pagos', valor: pedidosPagos, fonte: 'pedidos', detalhe: 'Pix confirmado' },
+    ];
+
+    // 📍 A3: origens dos pedidos criados e dos leads do período.
+    const contarOrigens = (lista: any[]) => {
+      const mapa = new Map<string, number>();
+      lista.forEach((item) => {
+        const rotulo = rotuloOrigemVenda(item.origemVenda);
+        mapa.set(rotulo, (mapa.get(rotulo) || 0) + 1);
+      });
+      return [...mapa.entries()]
+        .map(([rotulo, quantidade]) => ({ rotulo, quantidade }))
+        .sort((a, b) => b.quantidade - a.quantidade);
+    };
+
+    return {
+      etapas,
+      origensPedidos: contarOrigens(pedidosCriadosLista),
+      origensLeads: contarOrigens(leadsPeriodo),
+    };
+  }, [leads, cotacoes, pedidos, periodoFunil]);
 
   // ---------- Fila "Precisa de você" ----------
   const pendencias = useMemo<Pendencia[]>(() => {
@@ -387,6 +456,114 @@ export default function PainelVendasPendencias() {
             ].join(' · ')
           )}
         </div>
+      </div>
+
+      {/* FUNIL DO PERÍODO (A2) + ORIGENS (A3) */}
+      <div className="cartao-3d rounded-3xl border border-white/10 bg-[#0E2418] p-6 shadow-[0_18px_40px_rgba(0,0,0,0.45)] sm:p-7">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h3 className="text-xl font-extrabold tracking-tight text-white">Funil de vendas</h3>
+            <p className="mt-0.5 text-xs text-zinc-500">
+              Contadores do período — mostram onde o cliente desiste. Não é a jornada do mesmo
+              cliente: lead, cotação e pedido são registros separados.
+            </p>
+          </div>
+          <div className="flex gap-2">
+            {([
+              { id: 'mes', rotulo: 'Mês atual' },
+              { id: '30dias', rotulo: 'Últimos 30 dias' },
+            ] as const).map((opcao) => (
+              <button
+                key={opcao.id}
+                type="button"
+                onClick={() => setPeriodoFunil(opcao.id)}
+                className={`rounded-xl border px-3 py-1.5 text-[11px] font-bold transition-colors ${
+                  periodoFunil === opcao.id
+                    ? 'border-amber-400/40 bg-amber-400/15 text-amber-100'
+                    : 'border-white/10 bg-white/[0.03] text-zinc-400 hover:text-zinc-200'
+                }`}
+              >
+                {opcao.rotulo}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {carregando ? (
+          <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+            {[0, 1, 2, 3, 4].map((i) => (
+              <span key={i} className="block h-20 animate-pulse rounded-2xl bg-white/[0.06]" />
+            ))}
+          </div>
+        ) : (
+          <>
+            <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+              {funil.etapas.map((etapa, i) => {
+                const anterior = i > 0 ? funil.etapas[i - 1].valor : null;
+                const conversao =
+                  anterior !== null && anterior > 0
+                    ? Math.round((etapa.valor / anterior) * 100)
+                    : null;
+                return (
+                  <div
+                    key={etapa.rotulo}
+                    className="rounded-2xl border border-white/10 bg-white/[0.03] px-4 py-3"
+                  >
+                    <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-emerald-300">
+                      {etapa.rotulo}
+                    </p>
+                    <p className="mt-1 text-2xl font-extrabold tracking-tight text-white">
+                      {falhou(etapa.fonte) ? '—' : etapa.valor}
+                    </p>
+                    <p className="mt-0.5 text-[11px] text-zinc-500">
+                      {falhou(etapa.fonte)
+                        ? 'Não foi possível carregar'
+                        : conversao !== null
+                          ? `${conversao}% da etapa anterior · ${etapa.detalhe}`
+                          : etapa.detalhe}
+                    </p>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* 📍 Origens do período */}
+            <div className="mt-5 grid grid-cols-1 gap-4 border-t border-white/10 pt-4 sm:grid-cols-2">
+              {([
+                { titulo: 'Origem dos pedidos do período', itens: funil.origensPedidos, fonte: 'pedidos' },
+                { titulo: 'Origem dos leads do período', itens: funil.origensLeads, fonte: 'leads' },
+              ]).map((grupo) => (
+                <div key={grupo.titulo}>
+                  <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-zinc-400">
+                    {grupo.titulo}
+                  </p>
+                  {falhou(grupo.fonte) ? (
+                    <p className="mt-1.5 text-xs text-zinc-500">Não foi possível carregar.</p>
+                  ) : grupo.itens.length === 0 ? (
+                    <p className="mt-1.5 text-xs text-zinc-500">Nada no período ainda.</p>
+                  ) : (
+                    <div className="mt-2 flex flex-wrap gap-1.5">
+                      {grupo.itens.map((item) => (
+                        <span
+                          key={item.rotulo}
+                          className="rounded-full border border-emerald-400/25 bg-emerald-400/10 px-2.5 py-1 text-[11px] font-bold text-emerald-100"
+                        >
+                          {item.rotulo}: {item.quantidade}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+            <p className="mt-3 text-[11px] text-zinc-600">
+              Origem vem do link divulgado (?origem=instagram, tiktok, google, whatsapp…) ou do
+              campo manual da cotação. Sem origem registrada conta como direto — a leitura fica
+              mais precisa conforme os links novos circulam. Base: últimos 100 pedidos e 100
+              cotações carregados.
+            </p>
+          </>
+        )}
       </div>
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 items-stretch">
