@@ -51,6 +51,8 @@ import pedidosRoutes from './routes/pedidos.js';
 import estoqueRoutes from './routes/estoque.js';
 // 🚚 Frete primeiro: cotações de frete (código FRETE-XXXXXX)
 import freteRoutes from './routes/frete.js';
+// 🌅 Pacote Admin 5: resumo diário de pendências (Telegram)
+import resumoRoutes from './routes/resumo.js';
 import { registrarErroMercadoPago } from './lib/mercadopago.js';
 // 🔒 ETAPA 2 SEGURANÇA: middleware que valida o idToken do Firebase
 // em todas as rotas de gestão (ver backend/src/middleware/auth.ts).
@@ -119,6 +121,7 @@ app.use('/api/finance', financeRoutes);
 app.use('/api/pedidos', pedidosRoutes);
 app.use('/api/estoque', estoqueRoutes);
 app.use('/api/frete', freteRoutes);
+app.use('/api/resumo', resumoRoutes);
 
 // ========================================================
 // 🔐 ENDPOINTS DE AUTENTICAÇÃO INTERNOS
