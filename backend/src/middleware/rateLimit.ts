@@ -11,6 +11,9 @@
 //   login com a senha certa nunca consome o limite.
 // - publicWriteLimiter: 10 escritas públicas por hora por IP
 //   (criar pedido, criar Pix, inscrição na newsletter).
+// - acompanharLimiter: 10 consultas de pedido falhadas por hora
+//   por IP (busca pelo número ARK + telefone). Só as falhadas
+//   contam; quem acerta os dados nunca consome o limite.
 // - validacaoFreteLimiter: 20 validações de código de frete
 //   falhadas por 10 minutos por IP (checkout). Só as tentativas
 //   FALHADAS contam (skipSuccessfulRequests): um código certo
@@ -83,6 +86,23 @@ export const validacaoFreteLimiter = rateLimit({
   legacyHeaders: false,
   // Só conta quando a validação falha (404/400 de código
   // inválido). Um código certo nunca gasta o limite.
+  skipSuccessfulRequests: true,
+  message: {
+    error: 'Muitas tentativas. Aguarde alguns minutos e tente novamente.',
+  },
+});
+
+// Acompanhar pedido pelo número ARK: 10 tentativas falhadas por
+// hora, por IP. O número é previsível (data + sequência), então
+// sem limite este endpoint viraria oráculo para testar números
+// até achar um pedido — a conferência do telefone e a resposta
+// genérica fazem o resto da proteção.
+export const acompanharLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  limit: 10,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  // Só conta quando a consulta falha (404 genérico).
   skipSuccessfulRequests: true,
   message: {
     error: 'Muitas tentativas. Aguarde alguns minutos e tente novamente.',
