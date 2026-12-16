@@ -3,7 +3,10 @@ import admin from 'firebase-admin';
 import { v2 as cloudinary } from 'cloudinary';
 
 // 🟢 UNIFICADO: Puxa exatamente a mesma gaveta e credencial que as rotas de leads usam
-import { db } from '../lib/firebase.js'; 
+import { db } from '../lib/firebase.js';
+// 🏷️ G3 (Pacote Admin 10): validação da promoção com prazo ao
+// salvar a vitrine pelo painel.
+import { erroCamposPromocao, normalizarCamposPromocao } from '../lib/promocao.js';
 
 // 🌐 1. Busca as configurações com o Firestore e entrega o Fallback de Segurança
 export const getConfig = async (req: Request, res: Response): Promise<void> => {
@@ -89,6 +92,21 @@ export const updateConfig = async (req: Request, res: Response): Promise<void | 
         return res.status(400).json({ error: "O texto do banner deve ter no máximo 160 caracteres." });
       }
       novosDados.bannerAviso = { ativo: banner.ativo === true && textoBanner.length > 0, texto: textoBanner };
+    }
+
+    // 🏷️ G3: promoção com prazo — valida cada produto da vitrine
+    // antes de gravar (preço promocional menor que o normal,
+    // datas reais e fim depois do início). Cadastro inválido não
+    // entra no servidor: a vitrine e o checkout nunca veem uma
+    // promoção quebrada.
+    if (Array.isArray(novosDados.produtosVitrine)) {
+      for (const produto of novosDados.produtosVitrine) {
+        const erroPromocao = erroCamposPromocao(produto);
+        if (erroPromocao) {
+          return res.status(400).json({ error: erroPromocao });
+        }
+        normalizarCamposPromocao(produto);
+      }
     }
 
     await db.collection('site').doc('config').set(novosDados, { merge: true });
