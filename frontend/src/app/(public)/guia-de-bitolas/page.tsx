@@ -1,0 +1,319 @@
+// ============================================================
+// 📏 Guia de bitolas — /guia-de-bitolas (2026-12-15)
+// ============================================================
+// Página de conteúdo/SEO aprovada pelo Fabiano: qual bitola de
+// mourão para cada cerca, in natura x tratado, espaçamento e
+// conta para 100 m, erros comuns e FAQ — ligando para os
+// produtos, para a calculadora e para o WhatsApp.
+//
+// Preços e indicações são os confirmados em 15/12/2026. Sem
+// promessa de anos de durabilidade nem garantia. Se o preço
+// mudar na vitrine, atualizar aqui também.
+import type { Metadata } from 'next';
+import Link from 'next/link';
+import { Calculator, MessageCircle, Ruler, ShieldCheck, Trees } from 'lucide-react';
+import { OG_IMAGE, OG_IMAGE_ALT, SITE_URL, serializarJsonLd } from '@/lib/seo';
+
+const TITLE = 'Qual bitola de mourão usar? Guia completo | Ark Eucalipto';
+const DESCRIPTION =
+  'BT 6-8, 8-10 ou 10-12? Veja qual mourão de eucalipto usar para divisa, gado, curral e porteira, quantos por 100 m e a diferença entre in natura e tratado. Entrega para todo o Brasil.';
+
+export const metadata: Metadata = {
+  title: TITLE,
+  description: DESCRIPTION,
+  alternates: { canonical: '/guia-de-bitolas' },
+  openGraph: {
+    title: TITLE,
+    description: DESCRIPTION,
+    url: `${SITE_URL}/guia-de-bitolas`,
+    images: [{ url: OG_IMAGE, width: 1200, height: 630, alt: OG_IMAGE_ALT }],
+  },
+};
+
+const WHATSAPP_COTACAO =
+  'https://wa.me/5577998060448?text=' +
+  encodeURIComponent(
+    'Olá, Ark Eucalipto! Vi o guia de bitolas no site e quero cotar mourões e o frete para a minha cerca.'
+  );
+
+// Tabela por uso — preços confirmados em 15/12/2026.
+const USOS = [
+  {
+    uso: 'Cerca leve / divisa',
+    bitola: 'BT 6-8',
+    produto: 'Mourão in natura 2,20 m',
+    preco: 'R$ 7,00',
+    href: '/produtos/prod_1796525583031',
+    porque:
+      'Para divisa e cerca leve, com arame farpado ou liso, é a opção mais econômica por peça.',
+  },
+  {
+    uso: 'Cerca de gado (uso geral)',
+    bitola: 'BT 8-10',
+    produto: 'Mourão in natura 2,20 m',
+    preco: 'R$ 9,00',
+    href: '/produtos/prod_1796525553699',
+    porque:
+      'É a bitola do dia a dia para cerca de gado: sustenta os fios ao longo do trecho com bom custo por metro de cerca.',
+  },
+  {
+    uso: 'Curral, canto e porteira',
+    bitola: 'BT 10-12',
+    produto: 'Mourão in natura 2,20 m',
+    preco: 'R$ 12,00',
+    href: '/produtos/prod_1796525523985',
+    porque:
+      'Nos cantos, na porteira e nos pontos onde o arame é esticado, a peça mais grossa segura a força da cerca.',
+  },
+  {
+    uso: 'Escora / apoio',
+    bitola: 'BT 8-10 · 3 m',
+    produto: 'Escora in natura 3 m',
+    preco: 'R$ 12,50',
+    href: '/produtos/p1',
+    porque:
+      'Peça de apoio que reforça o esticador/canto e também serve de escoramento em obra.',
+  },
+  {
+    uso: 'Opção tratada',
+    bitola: 'BT 10-12 autoclavado',
+    produto: 'Mourão autoclavado 2,20 m',
+    preco: 'R$ 35,00',
+    href: '/produtos/p2',
+    porque:
+      'Para quem prefere a madeira tratada em autoclave nos pontos principais da cerca.',
+  },
+  {
+    uso: 'Poste mais robusto',
+    bitola: 'Duplo B rural',
+    produto: 'Poste duplo B rural',
+    preco: 'R$ 150,00',
+    href: '/produtos/p3',
+    porque: 'A peça mais robusta da vitrine, para os pontos que pedem um poste reforçado.',
+  },
+];
+
+const FAQ = [
+  {
+    pergunta: 'Qual bitola de mourão para cerca de gado?',
+    resposta:
+      'Para a cerca de gado do dia a dia, a indicação é o mourão BT 8-10 de 2,20 m ao longo do trecho, com peças mais grossas (BT 10-12) nos cantos, na porteira e nos pontos onde o arame é esticado.',
+  },
+  {
+    pergunta: 'Quantos mourões para 100 metros de cerca?',
+    resposta:
+      'Com espaçamento de 2,5 m entre mourões, são cerca de 40 peças para 100 m; a cada 3 m, cerca de 34 peças. Some os cantos reforçados e as escoras. Na calculadora do site você faz a conta exata da sua cerca.',
+  },
+  {
+    pergunta: 'Mourão in natura ou tratado: qual escolher?',
+    resposta:
+      'O in natura é a madeira sem tratamento químico e resolve bem a maioria das cercas, com preço menor por peça. O autoclavado é tratado em autoclave e é a escolha de quem quer a opção tratada, principalmente nos pontos principais. A decisão depende do uso e do orçamento da obra.',
+  },
+  {
+    pergunta: 'Qual o espaçamento entre mourões?',
+    resposta:
+      'O espaçamento usual fica entre 2,5 m e 3 m. Espaçamento menor deixa a cerca mais reforçada, mas usa mais mourões; espaçamento maior usa menos peças.',
+  },
+  {
+    pergunta: 'Vocês entregam para todo o Brasil? Como funciona o frete?',
+    resposta:
+      'Sim, a entrega é para todo o Brasil, a partir de uma carga de caminhão truck. O frete é combinado no WhatsApp antes da compra, porque depende da quantidade, da distância e da rota. A descarga é por conta do comprador.',
+  },
+  {
+    pergunta: 'Posso retirar no pátio?',
+    resposta:
+      'Pode. A retirada é gratuita no pátio em Vitória da Conquista (BA) — Rua B, quadra A, lote 06, Ibirapuera — em qualquer quantidade.',
+  },
+];
+
+export default function GuiaDeBitolasPage() {
+  const jsonLd = {
+    '@context': 'https://schema.org',
+    '@type': 'FAQPage',
+    mainEntity: FAQ.map((item) => ({
+      '@type': 'Question',
+      name: item.pergunta,
+      acceptedAnswer: { '@type': 'Answer', text: item.resposta },
+    })),
+  };
+
+  return (
+    <div className="bg-white min-h-screen text-zinc-800 antialiased">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: serializarJsonLd(jsonLd) }}
+      />
+      <div className="max-w-5xl mx-auto px-4 sm:px-6 py-10 md:py-14">
+        <span className="inline-flex items-center gap-1.5 bg-emerald-900/10 text-emerald-900 text-xs font-black uppercase tracking-widest px-3 py-1 rounded-full">
+          <Ruler className="w-3.5 h-3.5" /> Guia Ark Eucalipto
+        </span>
+        <h1 className="text-3xl md:text-4xl font-serif font-black text-zinc-900 mt-4 tracking-tight">
+          Qual bitola de mourão para cada cerca?
+        </h1>
+        <p className="text-base text-zinc-600 mt-3 leading-relaxed">
+          Resposta rápida: <strong>BT 6-8</strong> para cerca leve e divisa,{' '}
+          <strong>BT 8-10</strong> para cerca de gado no dia a dia e{' '}
+          <strong>BT 10-12</strong> nos cantos, curral e porteira, onde a força
+          do arame se concentra. Bitola é a grossura aproximada da peça: quanto
+          maior, mais grossa e forte ela é.
+        </p>
+
+        {/* Tabela por uso */}
+        <h2 className="text-2xl font-serif font-black text-zinc-900 mt-10 mb-4">
+          Bitola indicada para cada uso
+        </h2>
+        <div className="space-y-3">
+          {USOS.map((item) => (
+            <div
+              key={item.href}
+              className="border border-stone-200 rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center gap-4"
+            >
+              <div className="flex-1">
+                <p className="text-xs font-black uppercase tracking-wider text-emerald-800">
+                  {item.uso}
+                </p>
+                <p className="text-lg font-serif font-black text-zinc-900 mt-1">
+                  {item.bitola} · {item.produto}
+                </p>
+                <p className="text-sm text-zinc-600 mt-1 leading-relaxed">{item.porque}</p>
+              </div>
+              <div className="shrink-0 text-left sm:text-right">
+                <p className="text-2xl font-black text-emerald-800 leading-none">
+                  {item.preco}{' '}
+                  <span className="text-sm font-bold text-zinc-500">a peça</span>
+                </p>
+                <Link
+                  href={item.href}
+                  className="inline-flex items-center justify-center mt-3 bg-emerald-700 hover:bg-emerald-800 text-white px-5 py-3 rounded-xl text-xs font-black uppercase tracking-wider transition-colors"
+                >
+                  Ver produto
+                </Link>
+              </div>
+            </div>
+          ))}
+        </div>
+        <p className="text-xs text-zinc-500 mt-3">
+          Esticadores mais grossos e outros itens sob encomenda são cotados no
+          WhatsApp. Retirada gratuita no pátio em Vitória da Conquista (BA), em
+          qualquer quantidade.
+        </p>
+
+        {/* In natura x tratado */}
+        <h2 className="text-2xl font-serif font-black text-zinc-900 mt-12 mb-4">
+          Mourão in natura ou tratado?
+        </h2>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="border border-stone-200 rounded-2xl p-6">
+            <p className="inline-flex items-center gap-1.5 text-xs font-black uppercase tracking-wider text-teal-700">
+              <Trees className="w-4 h-4" /> In natura
+            </p>
+            <p className="text-sm text-zinc-600 mt-2 leading-relaxed">
+              Madeira sem tratamento químico, com o menor preço por peça. É a
+              escolha da maioria das cercas de divisa e de gado, principalmente
+              quando a quantidade de mourões é grande.
+            </p>
+          </div>
+          <div className="border border-stone-200 rounded-2xl p-6">
+            <p className="inline-flex items-center gap-1.5 text-xs font-black uppercase tracking-wider text-emerald-800">
+              <ShieldCheck className="w-4 h-4" /> Tratado (autoclavado)
+            </p>
+            <p className="text-sm text-zinc-600 mt-2 leading-relaxed">
+              Madeira tratada em autoclave, com preço maior por peça. Vale
+              considerar nos pontos principais da cerca — cantos, porteira e
+              curral — ou quando o projeto pede a opção tratada.
+            </p>
+          </div>
+        </div>
+        <p className="text-sm text-zinc-600 mt-4 leading-relaxed">
+          Não existe resposta única: depende do uso, do terreno e do orçamento.
+          Se ficar na dúvida, chama no WhatsApp que a gente ajuda a escolher sem
+          empurrar a peça mais cara.
+        </p>
+
+        {/* Espaçamento e quantidade */}
+        <h2 className="text-2xl font-serif font-black text-zinc-900 mt-12 mb-4">
+          Espaçamento e quantos mourões por 100 m
+        </h2>
+        <p className="text-sm text-zinc-600 leading-relaxed">
+          O espaçamento usual entre mourões fica entre <strong>2,5 m</strong> e{' '}
+          <strong>3 m</strong>. Para 100 m de cerca, a conta pronta é: a cada
+          2,5 m, cerca de <strong>40 peças</strong>; a cada 3 m, cerca de{' '}
+          <strong>34 peças</strong> — mais os cantos reforçados e as escoras.
+          Espaçamento menor deixa a cerca mais reforçada, mas usa mais mourões.
+        </p>
+        <Link
+          href="/#calculadora"
+          className="inline-flex items-center gap-2 mt-5 bg-zinc-900 hover:bg-emerald-700 text-white px-6 py-4 rounded-xl text-sm font-black uppercase tracking-wider transition-colors"
+        >
+          <Calculator className="w-4 h-4" /> Calcular quantos mourões preciso
+        </Link>
+
+        {/* Erros comuns */}
+        <h2 className="text-2xl font-serif font-black text-zinc-900 mt-12 mb-4">
+          Erros comuns na hora de comprar
+        </h2>
+        <ul className="space-y-2 text-sm text-zinc-600 leading-relaxed list-disc pl-5">
+          <li>
+            <strong>Bitola fina no canto:</strong> é no canto e na porteira que o
+            arame puxa; ali a peça precisa ser mais grossa e escorada.
+          </li>
+          <li>
+            <strong>Espaçamento largo demais:</strong> economiza mourão, mas a
+            cerca fica frouxa e o gado força entre as peças.
+          </li>
+          <li>
+            <strong>Esquecer o reforço da porteira:</strong> porteira sem mourão
+            reforçado e escora entorta com o uso.
+          </li>
+          <li>
+            <strong>Comprar sem combinar o frete antes:</strong> o frete depende
+            da quantidade, da distância e da rota — combine no WhatsApp antes de
+            fechar o pedido.
+          </li>
+        </ul>
+
+        {/* FAQ */}
+        <h2 className="text-2xl font-serif font-black text-zinc-900 mt-12 mb-4">
+          Perguntas frequentes
+        </h2>
+        <div className="space-y-4">
+          {FAQ.map((item) => (
+            <div key={item.pergunta} className="border border-stone-200 rounded-2xl p-5">
+              <h3 className="text-base font-serif font-black text-zinc-900">
+                {item.pergunta}
+              </h3>
+              <p className="text-sm text-zinc-600 mt-2 leading-relaxed">{item.resposta}</p>
+            </div>
+          ))}
+        </div>
+
+        {/* CTA final */}
+        <div className="bg-emerald-950 text-white rounded-2xl p-6 md:p-8 mt-12">
+          <h2 className="text-2xl font-serif font-black">Pronto para cotar sua cerca?</h2>
+          <p className="text-sm text-emerald-200/90 mt-2 leading-relaxed">
+            Chama no WhatsApp (77) 99806-0448 para cotar os mourões e o frete
+            antes de comprar. Entrega para todo o Brasil a partir de uma carga de
+            caminhão truck, ou retirada gratuita no pátio: Rua B, quadra A, lote
+            06 — Ibirapuera, Vitória da Conquista (BA).
+          </p>
+          <div className="flex flex-col sm:flex-row gap-3 mt-5">
+            <a
+              href={WHATSAPP_COTACAO}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-500 text-white px-6 py-4 rounded-xl text-sm font-black uppercase tracking-wider transition-colors"
+            >
+              <MessageCircle className="w-4 h-4" /> Cotar no WhatsApp
+            </a>
+            <Link
+              href="/produtos"
+              className="inline-flex items-center justify-center gap-2 bg-white hover:bg-zinc-200 text-zinc-950 px-6 py-4 rounded-xl text-sm font-black uppercase tracking-wider transition-colors"
+            >
+              Ver produtos e preços
+            </Link>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
