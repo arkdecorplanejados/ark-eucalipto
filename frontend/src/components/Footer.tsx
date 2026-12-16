@@ -51,7 +51,7 @@ export default function Footer({ dados }: FooterProps) {
       const resposta = await fetch(`${apiUrl}/api/leads/newsletter`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: emailNews.trim().toLowerCase() }),
+        body: JSON.stringify({ email: emailNews.trim().toLowerCase(), origem: 'rodape' }),
       });
 
       if (!resposta.ok) {
