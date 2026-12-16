@@ -10,7 +10,11 @@
 // NÃO importar de componentes 'use client'.
 
 import { cache } from 'react';
-import { precoTextoParaCentavos, formatarCentavos } from './precos';
+import { formatarCentavos } from './precos';
+// 🏷️ G3 (Pacote Admin 10): preço efetivo (promoção vigente ou
+// normal) para metadados/JSON-LD mostrarem o mesmo valor da
+// vitrine e do checkout.
+import { infoPrecoProduto } from './promocao';
 // 🟢 SSR (A5): mapeamento de categoria e tipo da vitrine vivem
 // no módulo puro ./produtos-padrao (importável do servidor e do
 // cliente). O tipo é só tipo — não cria ciclo em tempo de execução.
@@ -47,9 +51,16 @@ export interface ProdutoSeo {
   categoria: ProdutoVitrine['categoria'];
   descricao: string;
   imagemUrl: string;
-  precoTexto: string; // ex.: "7,00"
+  precoTexto: string; // preço normal cru, ex.: "7,00"
+  // Preço que vale agora (promocional vigente ou normal).
   precoCentavos: number | null;
   precoFormatado: string | null; // ex.: "R$ 7,00"
+  // 🏷️ G3: campos da promoção, para a vitrine montar o "de/por".
+  precoOriginalCentavos: number | null;
+  emPromocao: boolean;
+  precoPromocional: string;
+  promocaoInicio: string;
+  promocaoFim: string;
   visivel: boolean;
   etiqueta?: EtiquetaPromocao;
 }
@@ -58,7 +69,7 @@ const API_URL =
   process.env.NEXT_PUBLIC_API_URL || 'https://ark-eucalipto-backend.onrender.com';
 
 function normalizarProduto(p: any): ProdutoSeo {
-  const centavos = precoTextoParaCentavos(p?.preco);
+  const info = infoPrecoProduto(p || {});
   return {
     id: String(p?.id || ''),
     titulo: String(p?.nome || p?.titulo || 'Produto Ark Eucalipto'),
@@ -67,8 +78,13 @@ function normalizarProduto(p: any): ProdutoSeo {
     descricao: String(p?.descricao || ''),
     imagemUrl: String(p?.imagemUrl || ''),
     precoTexto: String(p?.preco || ''),
-    precoCentavos: centavos,
-    precoFormatado: centavos === null ? null : formatarCentavos(centavos),
+    precoCentavos: info.efetivoCentavos,
+    precoFormatado: info.efetivoCentavos === null ? null : formatarCentavos(info.efetivoCentavos),
+    precoOriginalCentavos: info.originalCentavos,
+    emPromocao: info.emPromocao,
+    precoPromocional: String(p?.precoPromocional || ''),
+    promocaoInicio: String(p?.promocaoInicio || ''),
+    promocaoFim: String(p?.promocaoFim || ''),
     visivel: p?.visivel !== false,
   };
 }
@@ -86,6 +102,9 @@ export function paraProdutoVitrine(p: ProdutoSeo): ProdutoVitrine {
     imagemUrl: p.imagemUrl,
     preco: p.precoTexto,
     etiqueta: p.etiqueta,
+    precoPromocional: p.precoPromocional,
+    promocaoInicio: p.promocaoInicio,
+    promocaoFim: p.promocaoFim,
   };
 }
 
