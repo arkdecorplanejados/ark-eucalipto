@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import {
   Calculator,
   CheckCircle2,
@@ -16,6 +16,11 @@ import {
 } from 'lucide-react';
 import Link from 'next/link';
 import { formatarCentavos } from '@/lib/precos';
+// 🏷️ G1+G3 (Pacote Admin 10): preços dos itens da loja vêm do
+// catálogo do servidor (mesma fonte da vitrine, promoção
+// vigente incluída); as constantes abaixo são só a reserva
+// quando a API não responde.
+import { infoPrecoProduto } from '@/lib/promocao';
 // 📍 A3 (Pacote Admin 8): origem da venda guardada na sessão.
 import { lerOrigemSessao } from '@/lib/origem';
 import { useCarrinho } from '@/contexts/CarrinhoContext';
@@ -25,13 +30,16 @@ const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
 
 type TipoProjeto = 'cerca' | 'pergolado' | 'telhado' | 'curral';
 
-// 💲 Preços dos itens da loja usados na calculadora (em centavos).
-// Confirmados pelo Fabiano em 15/12/2026. Se o preço mudar no
-// catálogo, atualizar aqui também para a calculadora não divergir.
+// 💲 Preços de RESERVA dos itens da loja (em centavos), usados só
+// se o catálogo do servidor não responder. Confirmados pelo
+// Fabiano em 15/12/2026. Com a API no ar, quem manda é o preço
+// do painel — mudar lá muda aqui sem deploy (G1).
 // Itens sob encomenda/cotação NÃO têm preço aqui de propósito:
 // o valor é passado na cotação pelo WhatsApp.
 const PRECO_MOURAO_BT_8_10_CENTAVOS = 900; // Mourão in natura BT 8–10 x 2,20m — R$ 9,00
 const PRECO_ESCORA_3M_CENTAVOS = 1250; // Escora in natura BT 8–10 x 3m — R$ 12,50
+const ID_MOURAO_BT_8_10 = 'prod_1796525553699';
+const ID_ESCORA_3M = 'p1';
 
 // Situação de cada item do resultado:
 // - 'loja': pronta entrega, com preço e subtotal
@@ -47,6 +55,9 @@ interface ItemResultado {
   qtdNum: number;
   situacao: SituacaoItem;
   precoCentavos?: number;
+  // 🏷️ G3: preço normal quando o item está em promoção vigente
+  // (para mostrar o "de/por"); ausente fora de promoção.
+  precoOriginalCentavos?: number;
   explicacao?: string;
   // 🛒 Produto real da loja (só itens 'loja'): é ele que entra
   // no carrinho. Sob encomenda/cotação nunca têm este campo.
@@ -93,6 +104,45 @@ export default function CalculadoraMadeira({ whatsappLimpo = '5577998060448' }: 
   // 🛒 Confirmação de itens da simulação adicionados ao carrinho
   const [adicionadoAoCarrinho, setAdicionadoAoCarrinho] = useState(false);
   const { adicionar } = useCarrinho();
+
+  // 🏷️ G1: catálogo do servidor (produtosVitrine) por id. Começa
+  // vazio = preços de reserva; quando a API responde, os itens
+  // da loja passam a usar o preço efetivo do painel (promoção
+  // vigente incluída) e a foto real do produto.
+  const [catalogo, setCatalogo] = useState<Record<string, any>>({});
+  useEffect(() => {
+    let ativo = true;
+    (async () => {
+      try {
+        const res = await fetch(`${API_URL}/api/site/config`);
+        if (!res.ok) return;
+        const config = await res.json();
+        const lista = Array.isArray(config?.produtosVitrine) ? config.produtosVitrine : [];
+        if (!ativo || lista.length === 0) return;
+        const mapa: Record<string, any> = {};
+        lista.forEach((p: any) => { if (p?.id) mapa[String(p.id)] = p; });
+        setCatalogo(mapa);
+      } catch {
+        // Sem API, ficam os preços de reserva — nunca preço inventado.
+      }
+    })();
+    return () => { ativo = false; };
+  }, []);
+
+  // Preço efetivo de um item da loja: catálogo quando houver
+  // preço válido lá, reserva quando não houver.
+  const precoItemLoja = (id: string, reservaCentavos: number) => {
+    const produto = catalogo[id];
+    const info = produto ? infoPrecoProduto(produto) : null;
+    if (info && info.efetivoCentavos !== null) {
+      return {
+        centavos: info.efetivoCentavos,
+        originalCentavos: info.emPromocao ? info.originalCentavos ?? undefined : undefined,
+        imagemUrl: String(produto.imagemUrl || ''),
+      };
+    }
+    return { centavos: reservaCentavos, originalCentavos: undefined, imagemUrl: '' };
+  };
   const [dataEmissao, setDataEmissao] = useState<string>('');
 
   // Garante que o número de WhatsApp sempre tenha o DDI 55 do Brasil
@@ -105,6 +155,8 @@ export default function CalculadoraMadeira({ whatsappLimpo = '5577998060448' }: 
   // 🧮 Motor de cálculo técnico por finalidade
   const resultado = useMemo(() => {
     if (tipo === 'cerca') {
+      const precoMourao = precoItemLoja(ID_MOURAO_BT_8_10, PRECO_MOURAO_BT_8_10_CENTAVOS);
+      const precoEscora = precoItemLoja(ID_ESCORA_3M, PRECO_ESCORA_3M_CENTAVOS);
       const esticadores = Math.max(2, Math.ceil(metrosLineares / 25) + 1);
       const totalPostes = Math.ceil(metrosLineares / espacamento) + 1;
       const mouroesIntermediarios = Math.max(0, totalPostes - esticadores);
@@ -123,12 +175,13 @@ export default function CalculadoraMadeira({ whatsappLimpo = '5577998060448' }: 
             qtd: `${mouroesIntermediarios} un`,
             qtdNum: mouroesIntermediarios,
             situacao: 'loja' as SituacaoItem,
-            precoCentavos: PRECO_MOURAO_BT_8_10_CENTAVOS,
+            precoCentavos: precoMourao.centavos,
+            precoOriginalCentavos: precoMourao.originalCentavos,
             produtoCarrinho: {
-              id: 'prod_1796525553699',
+              id: ID_MOURAO_BT_8_10,
               titulo: 'Mourão In Natura BT 8-10 2,20m',
-              imagemUrl: '',
-              preco: 'R$ 9,00',
+              imagemUrl: precoMourao.imagemUrl,
+              preco: formatarCentavos(precoMourao.centavos),
             },
             explicacao: 'Fica ao longo do trecho da cerca e sustenta os fios de arame.',
           },
@@ -149,12 +202,13 @@ export default function CalculadoraMadeira({ whatsappLimpo = '5577998060448' }: 
             qtd: `${escoras} un`,
             qtdNum: escoras,
             situacao: 'loja' as SituacaoItem,
-            precoCentavos: PRECO_ESCORA_3M_CENTAVOS,
+            precoCentavos: precoEscora.centavos,
+            precoOriginalCentavos: precoEscora.originalCentavos,
             produtoCarrinho: {
-              id: 'p1',
+              id: ID_ESCORA_3M,
               titulo: 'Escora de Eucalipto In Natura 3m',
-              imagemUrl: '/images/produtos/escora-in-natura.jpg',
-              preco: 'R$ 12,50',
+              imagemUrl: precoEscora.imagemUrl || '/images/produtos/escora-in-natura.jpg',
+              preco: formatarCentavos(precoEscora.centavos),
             },
             explicacao:
               'É a peça de apoio que reforça o esticador/canto para a cerca não ceder com a força do arame.',
@@ -219,7 +273,7 @@ export default function CalculadoraMadeira({ whatsappLimpo = '5577998060448' }: 
         { codigo: 'EUC-R04', nome: 'Ripamento Estimado', bitola: 'Metros Lineares', qtd: `${ripasMetros}m`, qtdNum: ripasMetros, situacao: 'cotacao' as SituacaoItem },
       ] as ItemResultado[],
     };
-  }, [tipo, metrosLineares, espacamento, fiosArame, largura, comprimento]);
+  }, [tipo, metrosLineares, espacamento, fiosArame, largura, comprimento, catalogo]);
 
   // 💲 Subtotal PARCIAL: soma só os itens da loja (pronta entrega).
   // Itens sob encomenda, arame e frete ficam fora e são cotados no WhatsApp.
@@ -258,7 +312,10 @@ export default function CalculadoraMadeira({ whatsappLimpo = '5577998060448' }: 
           ? `• ${item.qtdNum}x ${item.nome} (${item.bitola})`
           : `• ${item.qtdNum}x ${item.nome} ${item.bitola}`;
       if (item.situacao === 'loja' && item.precoCentavos) {
-        return `${base} — ${formatarCentavos(item.precoCentavos)} por peça (item da loja)`;
+        const promo = item.precoOriginalCentavos
+          ? ` (promoção: de ${formatarCentavos(item.precoOriginalCentavos)})`
+          : '';
+        return `${base} — ${formatarCentavos(item.precoCentavos)} por peça (item da loja)${promo}`;
       }
       if (item.situacao === 'sob-encomenda') return `${base} — sob encomenda`;
       return `${base} — cotação`;
@@ -662,8 +719,14 @@ export default function CalculadoraMadeira({ whatsappLimpo = '5577998060448' }: 
                       </span>
                       {item.situacao === 'loja' && item.precoCentavos ? (
                         <span className="text-xs text-emerald-100 block mt-1">
+                          {item.precoOriginalCentavos ? (
+                            <span className="line-through text-emerald-300/70 mr-1">
+                              {formatarCentavos(item.precoOriginalCentavos)}
+                            </span>
+                          ) : null}
                           {formatarCentavos(item.precoCentavos)} por peça ·{' '}
                           <strong>{formatarCentavos(item.precoCentavos * item.qtdNum)}</strong>
+                          {item.precoOriginalCentavos ? ' · promoção' : ''}
                         </span>
                       ) : null}
                       <span className="inline-block mt-1.5 text-[10px] font-black uppercase tracking-wider bg-emerald-950/80 text-emerald-300 border border-emerald-800 px-2 py-0.5 rounded-full">
