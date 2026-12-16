@@ -23,11 +23,16 @@
 // filtro/busca atual (separador ";" e valores pt-BR, para o
 // Excel); e botão "Romaneio" nos detalhes, que abre a lista de
 // separação do pátio em /dashboard/romaneio/[id].
+// 📍🕐 PACOTE ADMIN 8 (A3 + B4): origem da venda nos detalhes
+// e no CSV; linha do tempo do pedido (eventos gravados a
+// partir de agora; pedido antigo mostra o que houver de
+// criadoEm/pagoEm/e-mail/estoque, sem inventar histórico).
 
 import { useState, useEffect, useCallback } from 'react';
 import { ShoppingCart, RefreshCw, ChevronDown, ChevronUp, Store, Truck, Phone, Mail, Printer, MessageCircle, Star, Search, FileDown, ClipboardList } from 'lucide-react';
 import { apiFetch } from '@/services/api';
 import FichaClienteBotao from '../../components/FichaCliente';
+import { rotuloOrigemVenda } from '@/lib/origem';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
 
@@ -157,7 +162,7 @@ function reaisCsv(centavos: number): string {
 function exportarPedidosCsv(pedidos: any[]) {
   const cabecalho = [
     'Número', 'Data', 'Cliente', 'Telefone', 'Status',
-    'Entrega/Retirada', 'Subtotal (R$)', 'Frete (R$)', 'Total (R$)',
+    'Entrega/Retirada', 'Subtotal (R$)', 'Frete (R$)', 'Total (R$)', 'Origem',
   ];
   const linhas = pedidos.map((pedido) => [
     pedido.numero || '',
@@ -173,6 +178,7 @@ function exportarPedidosCsv(pedidos: any[]) {
         ? 'A combinar'
         : reaisCsv(pedido.freteCentavos || 0),
     reaisCsv(pedido.totalCentavos || 0),
+    rotuloOrigemVenda(pedido.origemVenda),
   ]);
   const csv = '\uFEFF' + [cabecalho, ...linhas].map((linha) => linha.map(campoCsv).join(';')).join('\r\n');
   const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
@@ -184,6 +190,60 @@ function exportarPedidosCsv(pedidos: any[]) {
   link.click();
   document.body.removeChild(link);
   URL.revokeObjectURL(url);
+}
+
+// 🕐 Linha do tempo (B4): eventos gravados pelo servidor a
+// partir do Pacote Admin 8. Pedido antigo, sem eventos, mostra
+// só os marcos que já existiam nos campos (criação, pagamento,
+// e-mail, estoque) — nada é inventado.
+type ItemLinhaTempo = { chave: string; descricao: string; detalhe?: string | null; em: string | null };
+
+function linhaDoTempo(pedido: any): ItemLinhaTempo[] {
+  const eventos: any[] = Array.isArray(pedido.eventos) ? pedido.eventos : [];
+  const itens: ItemLinhaTempo[] = eventos
+    .filter((e) => e && e.descricao)
+    .map((e, i) => ({
+      chave: `evento-${i}-${e.tipo || ''}-${e.em || ''}`,
+      // Status gravado pelo servidor vem com o nome técnico;
+      // troca pelo rótulo que o dono já conhece.
+      descricao: String(e.descricao).replace(
+        /AGUARDANDO_PAGAMENTO|PAGAMENTO_CONFIRMADO|EM_PREPARO|PRONTO_RETIRADA|EM_ENTREGA|ENTREGUE|CANCELADO/g,
+        (nome) => STATUS_LABEL[nome]?.texto || nome
+      ),
+      detalhe: e.detalhe
+        ? String(e.detalhe).replace(
+            /AGUARDANDO_PAGAMENTO|PAGAMENTO_CONFIRMADO|EM_PREPARO|PRONTO_RETIRADA|EM_ENTREGA|ENTREGUE|CANCELADO/g,
+            (nome) => STATUS_LABEL[nome]?.texto || nome
+          )
+        : null,
+      em: e.em || null,
+    }));
+  const temTipo = (tipo: string) => eventos.some((e) => e?.tipo === tipo);
+  if (!temTipo('CRIADO') && pedido.criadoEm) {
+    itens.push({ chave: 'criado', descricao: 'Pedido criado no site', em: pedido.criadoEm });
+  }
+  if (!temTipo('PAGAMENTO_CONFIRMADO') && pedido.pagoEm) {
+    itens.push({ chave: 'pago', descricao: 'Pagamento confirmado', em: pedido.pagoEm });
+  }
+  if (!temTipo('EMAIL_ENVIADO') && pedido.emailConfirmacaoEnviadoEm) {
+    itens.push({
+      chave: 'email',
+      descricao: 'E-mail de confirmação enviado',
+      em: typeof pedido.emailConfirmacaoEnviadoEm === 'string' ? pedido.emailConfirmacaoEnviadoEm : null,
+    });
+  }
+  if (!temTipo('ESTOQUE_ABATIDO') && pedido.estoqueAbatidoEm) {
+    itens.push({
+      chave: 'estoque',
+      descricao: 'Estoque abatido',
+      em: typeof pedido.estoqueAbatidoEm === 'string' ? pedido.estoqueAbatidoEm : null,
+    });
+  }
+  return itens.sort((a, b) => {
+    const ta = a.em ? new Date(a.em).getTime() : 0;
+    const tb = b.em ? new Date(b.em).getTime() : 0;
+    return ta - tb;
+  });
 }
 
 export default function Pedidos() {
@@ -419,6 +479,8 @@ export default function Pedidos() {
                       </p>
                       <p className="text-zinc-500">CPF: {pedido.comprador?.cpf}</p>
                       {pedido.observacoes && <p className="text-zinc-500">Obs.: {pedido.observacoes}</p>}
+                      {/* 📍 A3: canal de onde o cliente veio */}
+                      <p className="text-zinc-500">Origem: <span className="font-bold text-zinc-700">{rotuloOrigemVenda(pedido.origemVenda)}</span></p>
                     </div>
                     <div className="space-y-1.5">
                       <h5 className="text-[10px] font-black uppercase tracking-wider text-zinc-400">
@@ -456,6 +518,25 @@ export default function Pedidos() {
                         </a>
                       )}
                     </div>
+                  </div>
+
+                  {/* 🕐 Linha do tempo do pedido (B4) */}
+                  <div className="space-y-2 pt-1 border-t border-zinc-200">
+                    <h5 className="text-[10px] font-black uppercase tracking-wider text-zinc-400">Linha do tempo</h5>
+                    {linhaDoTempo(pedido).length === 0 ? (
+                      <p className="text-xs text-zinc-500">Sem eventos registrados neste pedido.</p>
+                    ) : (
+                      <ol className="relative ml-1.5 space-y-2.5 border-l border-zinc-200 pl-4">
+                        {linhaDoTempo(pedido).map((item) => (
+                          <li key={item.chave} className="relative text-xs">
+                            <span className="absolute -left-[21px] top-1 h-2 w-2 rounded-full bg-emerald-600" aria-hidden="true" />
+                            <span className="font-bold text-zinc-800">{item.descricao}</span>
+                            {item.detalhe && <span className="text-zinc-500"> · {item.detalhe}</span>}
+                            <span className="block text-zinc-400">{item.em ? formatarData(item.em) : 'data não registrada'}</span>
+                          </li>
+                        ))}
+                      </ol>
+                    )}
                   </div>
 
                   {/* Mudar status */}
