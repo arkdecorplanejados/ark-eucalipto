@@ -23,6 +23,7 @@ import { Request, Response, NextFunction } from 'express';
 import admin from 'firebase-admin';
 import { db } from '../lib/firebase.js';
 import { precoTextoParaCentavos, somenteDigitos } from '../controllers/pedidosController.js';
+import { normalizarOrigemVenda } from '../lib/origem.js';
 import {
   VALIDADE_DIAS,
   TETO_VALOR_CENTAVOS,
@@ -130,8 +131,12 @@ function pesoToneladasValido(
 // tenta de novo (máx. 5 tentativas).
 export const criarCotacao = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
   try {
-    const { valorFrete, clienteNome, clienteTelefone, destino, itensResumo, observacao, pesoToneladas } =
+    const { valorFrete, clienteNome, clienteTelefone, destino, itensResumo, observacao, pesoToneladas, origemVenda } =
       req.body || {};
+    // 📍 A3: origem da venda opcional (campo manual do painel).
+    // Desconhecida vira 'outro', ausente vira null — nunca barra
+    // a cotação. O pedido com este código herda a origem.
+    const origemCotacao = normalizarOrigemVenda(origemVenda);
 
     // --- Valor do frete ---
     const valorCentavos = valorFreteParaCentavos(valorFrete);
@@ -202,6 +207,7 @@ export const criarCotacao = async (req: Request, res: Response, next: NextFuncti
       destino: destinoFinal,
       itensResumo: itensResumoFinal,
       observacao: observacaoFinal,
+      origemVenda: origemCotacao,
       pesoToneladas: pesoFinal,
       pedidoId: null as string | null,
       pedidoNumero: null as string | null,
