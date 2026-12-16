@@ -25,6 +25,7 @@ interface DespesaResumo {
   id: string;
   description: string;
   value: number;
+  categoryId: string;
   dueDate: string;
 }
 
