@@ -19,6 +19,8 @@ import Link from 'next/link';
 import { ArrowLeft, Copy, Check, Clock, QrCode, Truck, Store, RefreshCw } from 'lucide-react';
 import { useCarrinho } from '@/contexts/CarrinhoContext';
 import { formatarCentavos } from '@/lib/precos';
+// 📍 A3 (Pacote Admin 8): origem da venda guardada na sessão.
+import { lerOrigemSessao } from '@/lib/origem';
 import {
   somenteDigitos,
   cpfValido,
@@ -290,6 +292,10 @@ export default function CheckoutPage() {
                 }
               : null,
           observacoes: observacoes.trim(),
+          // 📍 A3: de onde o cliente veio (link ?origem=). Sem
+          // origem na sessão vai null e o servidor registra
+          // "direto/não registrada" — nunca barra a compra.
+          origemVenda: lerOrigemSessao(),
         }),
       });
       const pedido = await resPedido.json().catch(() => ({}));
