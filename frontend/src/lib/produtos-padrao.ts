@@ -17,8 +17,15 @@ export interface ProdutoVitrine {
   categoria: 'INNATURA' | 'TRATADO' | 'RURAL' | 'LENHA';
   descricao: string;
   imagemUrl: string;
+  // Preço normal como texto do servidor ("35,00" / "Sob Consulta").
   preco: string;
   etiqueta?: EtiquetaPromocao;
+  // 🏷️ G3 (Pacote Admin 10): promoção com prazo. O preço que
+  // vale é calculado por @/lib/promocao (infoPrecoProduto) —
+  // promocional só dentro do período e menor que o normal.
+  precoPromocional?: string;
+  promocaoInicio?: string; // "AAAA-MM-DD" ou ''
+  promocaoFim?: string; // "AAAA-MM-DD" ou ''
 }
 
 // Mesmos padrões das páginas, para o caso de não haver nada no
