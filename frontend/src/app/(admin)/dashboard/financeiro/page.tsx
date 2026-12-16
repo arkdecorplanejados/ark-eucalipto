@@ -3,6 +3,8 @@
 import { useState, useEffect } from 'react';
 import { Calendar, Layers, PlusCircle, DollarSign, Wallet } from 'lucide-react';
 import { apiFetch } from '@/services/api';
+// 🧾 F1 + F3 (Pacote Admin 9): DRE simples do mês + conciliação Pix.
+import ConciliacaoDre from './ConciliacaoDre';
 
 interface Categoria {
   id: string;
@@ -206,6 +208,13 @@ export default function FinanceiroPage() {
           </div>
         </div>
       </div>
+
+      {/* 🧾 F1 + F3: DRE do mês e conciliação Pix (somente leitura) */}
+      <ConciliacaoDre
+        mesFiltro={mesFiltro}
+        despesas={despesas}
+        nomeCategoria={(d) => categorias.find(c => c.id === d.categoryId)?.name || 'Geral / Pátio'}
+      />
 
       {/* TABELA REAL DE CUSTOS POR MÊS */}
       <div className="bg-white border border-zinc-200 rounded-2xl shadow-sm overflow-hidden">
