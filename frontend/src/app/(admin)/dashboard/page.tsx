@@ -1260,7 +1260,7 @@ export default function DashboardPage() {
         .btn-seg-ativo { background: rgba(47,214,122,0.13); color: #D1FAE5; }
       `}</style>
 
-      <div className="relative mx-auto min-w-0 max-w-7xl space-y-8 px-5 py-6 sm:px-7 sm:py-8">
+      <div className="relative mx-auto min-w-0 max-w-7xl space-y-6 sm:space-y-8 px-4 py-5 sm:px-7 sm:py-8">
         {/* brilho esmeralda no topo — profundidade do fundo */}
         <div aria-hidden className="pointer-events-none absolute inset-x-0 top-0 h-72 bg-[radial-gradient(ellipse_at_top,rgba(26,122,58,0.28),transparent_65%)]" />
 
@@ -1311,6 +1311,26 @@ export default function DashboardPage() {
             </button>
           </div>
         </div>
+
+        {/* ⚡ I2: atalhos de ação rápida — no celular, as tarefas do
+            pátio ficam a um toque, sem abrir o menu. */}
+        <nav aria-label="Ações rápidas" className="animacao-entrada relative grid grid-cols-2 gap-3 lg:grid-cols-4">
+          {[
+            { rotulo: 'Nova cotação de frete', href: '/dashboard/site?aba=frete', icone: '🚚' },
+            { rotulo: 'Pedidos', href: '/dashboard/site?aba=pedidos', icone: '🛒' },
+            { rotulo: 'Registrar entrada de estoque', href: '/dashboard/produtos', icone: '🪵' },
+            { rotulo: 'Leads novos', href: '/dashboard/leads', icone: '🙋' },
+          ].map((acao) => (
+            <a
+              key={acao.href + acao.rotulo}
+              href={acao.href}
+              className="flex min-h-[56px] items-center gap-3 rounded-2xl border border-white/10 bg-white/[0.04] px-4 py-3 text-sm font-bold text-emerald-50 transition-colors hover:bg-emerald-400/10 active:bg-emerald-400/15"
+            >
+              <span aria-hidden="true" className="text-lg leading-none">{acao.icone}</span>
+              <span className="min-w-0 leading-snug">{acao.rotulo}</span>
+            </a>
+          ))}
+        </nav>
 
         {/* Aviso quando alguma fonte não carregou — nunca mostrar zero falso */}
         {falhas.length > 0 && !carregando && (
