@@ -81,6 +81,39 @@ export default function Geral({ dados, setDados }: { dados: any; setDados: any }
         </div>
       </div>
 
+
+      {/* 📣 Banner de aviso do topo do site (Pacote Admin 6 — G2) */}
+      <div className="border-t pt-6 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h3 className="font-bold text-zinc-800 text-sm uppercase tracking-wider">Banner de aviso no topo do site</h3>
+          <label className="inline-flex items-center gap-2 text-xs font-bold text-zinc-700 cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={dados.bannerAviso?.ativo === true}
+              onChange={e => setDados({ ...dados, bannerAviso: { texto: dados.bannerAviso?.texto || '', ativo: e.target.checked } })}
+              className="w-4 h-4 accent-emerald-700"
+            />
+            {dados.bannerAviso?.ativo ? 'Ligado' : 'Desligado'}
+          </label>
+        </div>
+        <input
+          className="w-full p-3 bg-zinc-50 border rounded-xl text-sm"
+          placeholder="Ex.: Pátio em reforma, atendimento normal pelo WhatsApp"
+          maxLength={160}
+          value={dados.bannerAviso?.texto || ''}
+          onChange={e => setDados({ ...dados, bannerAviso: { ativo: dados.bannerAviso?.ativo === true, texto: e.target.value } })}
+        />
+        <p className="text-[11px] text-zinc-400 font-medium">
+          Texto curto (até 160 caracteres), aparece numa faixa verde no topo do site. O cliente pode fechar o aviso na visita.
+          Vale depois de clicar em “Publicar Mudanças”. Para tirar do ar, desligue e publique de novo.
+        </p>
+        {dados.bannerAviso?.ativo && String(dados.bannerAviso?.texto || '').trim() && (
+          <div className="bg-emerald-950 text-emerald-50 rounded-xl px-4 py-2.5 text-center text-xs sm:text-sm font-bold">
+            {dados.bannerAviso.texto}
+          </div>
+        )}
+      </div>
+
       {/* Seção das Imagens Parallax Independentes */}
       <div className="border-t pt-6 space-y-4">
         <h3 className="font-bold text-zinc-800 text-sm uppercase tracking-wider">Banners Parallax Fixos</h3>
