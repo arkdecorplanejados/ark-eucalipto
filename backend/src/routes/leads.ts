@@ -8,6 +8,8 @@ import { autenticarAdmin } from '../middleware/auth.js';
 import { publicWriteLimiter } from '../middleware/rateLimit.js';
 // 📍 A3 (Pacote Admin 8): origem da venda validada (link ?origem=).
 import { normalizarOrigemVenda } from '../lib/origem.js';
+// 🛡️ J2: exclusão de lead entra na auditoria do painel.
+import { registrarAuditoria } from '../lib/auditoria.js';
 
 const router = Router();
 
@@ -92,6 +94,42 @@ router.post('/newsletter', publicWriteLimiter, async (req: Request, res: Respons
     });
 
     res.status(201).json({ message: 'Inscrição realizada com sucesso!' });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// 🗑️ 1D. Excluir um lead (gestão — exige login de admin)
+// DELETE /api/leads/:id
+// Apaga SOMENTE o documento do lead na coleção `leads`.
+// Newsletter, pedidos e cotações ligados ao mesmo telefone
+// NÃO são tocados. Id inexistente (ou "newsletter", que é
+// outra coleção) responde 404 genérico, sem vazar existência.
+router.delete('/:id', autenticarAdmin, async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const id = String(req.params.id || '').trim();
+    if (!id || id === 'newsletter') {
+      res.status(404).json({ error: 'Lead não encontrado.' });
+      return;
+    }
+    const docRef = db.collection('leads').doc(id);
+    const docSnap = await docRef.get();
+    if (!docSnap.exists) {
+      res.status(404).json({ error: 'Lead não encontrado.' });
+      return;
+    }
+    const dados = docSnap.data() as any;
+    const nome = String(dados?.companyName || dados?.contactName || id);
+    await docRef.delete();
+    // 🛡️ Auditoria: quem excluiu qual lead. Registrar nunca
+    // quebra a operação (registrarAuditoria só loga a falha).
+    await registrarAuditoria(
+      'EXCLUSAO_LEAD',
+      `Lead "${nome}" excluído`,
+      dados?.phone ? `Telefone: ${dados.phone}` : null,
+      (req as any).usuario
+    );
+    res.status(200).json({ message: 'Lead excluído.', id });
   } catch (error) {
     next(error);
   }
