@@ -4,6 +4,8 @@ import { useState, useEffect } from 'react';
 import { Mail, Copy, Check, Calendar, UserCheck, MessageSquare, MessageCircle, Trash2, CheckCircle, Clock, AlertCircle, Search, Target, Users, Eye, ArrowRight, History, FileDown, Truck } from 'lucide-react';
 import { apiFetch } from '@/services/api';
 import FichaClienteBotao from '../components/FichaCliente';
+// 📍 A3 (Pacote Admin 8): canal de origem do lead.
+import { rotuloOrigemVenda } from '@/lib/origem';
 
 interface Interacao {
   data: string;
@@ -21,6 +23,7 @@ interface LeadProspeccao {
   status: 'NEW' | 'CONTACTED' | 'WON' | 'LOST';
   aiScore: number;
   aiJustification?: string;
+  origemVenda?: string | null;
   createdAt: string;
 }
 
@@ -98,6 +101,8 @@ function linkCotacaoDoLead(lead: LeadProspeccao): string {
       ? `Lead do site (${localidade})`
       : 'Lead do site';
   params.set('obs', obs.slice(0, 200));
+  // 📍 A3: leva a origem do lead para o campo manual da cotação.
+  if (lead.origemVenda) params.set('origemVenda', lead.origemVenda);
   return `/dashboard/site?${params.toString()}`;
 }
 
@@ -409,7 +414,7 @@ export default function LeadsPage() {
                           🎯 Score: {lead.aiScore}%
                         </span>
                       </div>
-                      <p className="text-[11px] text-zinc-400 font-medium truncate" title={lead.location}>Localidade: <span className="text-zinc-600 font-bold">{lead.location}</span></p>
+                      <p className="text-[11px] text-zinc-400 font-medium truncate" title={lead.location}>Localidade: <span className="text-zinc-600 font-bold">{lead.location}</span>{lead.origemVenda ? <> · Origem: <span className="text-emerald-700 font-bold">{rotuloOrigemVenda(lead.origemVenda)}</span></> : null}</p>
                     </div>
 
                     <div className="flex items-center gap-2 justify-end shrink-0">
@@ -501,6 +506,7 @@ export default function LeadsPage() {
                     <p className="text-zinc-400 font-medium">👤 Contato: <span className="text-zinc-800 font-bold">{leadSelecionado.contactName || 'Não Mapeado'}</span></p>
                     <p className="text-zinc-400 font-medium">📞 Telefone: <span className="text-zinc-900 font-mono font-bold select-all">{leadSelecionado.phone || 'Sem número'}</span></p>
                     <p className="text-zinc-400 font-medium">✉️ E-mail: <span className="text-zinc-900 font-mono font-medium select-all">{leadSelecionado.email || 'Sem e-mail'}</span></p>
+                    <p className="text-zinc-400 font-medium">📣 Origem: <span className="text-zinc-800 font-bold">{rotuloOrigemVenda(leadSelecionado.origemVenda)}</span></p>
                   </div>
                 </div>
               ) : (
