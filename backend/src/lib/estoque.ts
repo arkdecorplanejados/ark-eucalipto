@@ -18,7 +18,8 @@ export type OrigemMovimentacao = 'MANUAL' | 'VENDA_SITE' | 'ESTORNO';
 export const MOTIVOS_ENTRADA = ['Chegada de carga', 'Estoque inicial', 'Devolução de cliente', 'Ajuste de contagem', 'Outro'];
 export const MOTIVOS_SAIDA = ['Venda no balcão / WhatsApp', 'Perda / quebra', 'Uso próprio / obra', 'Ajuste de contagem', 'Outro'];
 // ⚠️ CORREÇÃO (D3): o plano só tinha as duas listas acima; o controller valida AJUSTE contra esta.
-export const MOTIVOS_AJUSTE = ['Ajuste de contagem'];
+// 📋 C4 (Pacote Admin 7): inventário guiado grava AJUSTE com motivo 'Inventário'.
+export const MOTIVOS_AJUSTE = ['Ajuste de contagem', 'Inventário'];
 
 // Conjunto "pago" — IGUAL ao STATUS_PAGO do dashboard
 // (frontend/src/app/(admin)/dashboard/page.tsx, linha 54).
