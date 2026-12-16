@@ -42,6 +42,12 @@ import { normalizarOrigemVenda } from '../lib/origem.js';
 import { montarEventoPedido, registrarEventoPedido } from '../lib/eventosPedido.js';
 // 🧾 F1 (Pacote Admin 9): conciliação Pix (valor, taxa, líquido).
 import { extrairConciliacaoMercadoPago, montarConciliacaoManual } from '../lib/conciliacao.js';
+// 🏷️ G3 (Pacote Admin 10): preço efetivo com promoção por prazo —
+// a mesma regra que a vitrine mostra como "de/por" é a que o Pix
+// cobra aqui. Fora do prazo, vale o preço normal sozinho.
+import { infoPrecoProduto, precoTextoParaCentavos } from '../lib/promocao.js';
+// Reexportado para quem já importava daqui (conversão mora na lib).
+export { precoTextoParaCentavos };
 
 // Express 5 tipa req.params como string | string[]; normaliza para string.
 const paramTexto = (valor: string | string[] | undefined): string =>
@@ -71,27 +77,21 @@ const STATUS_VALIDOS: StatusPedido[] = [
 interface ItemPedidoValidado {
   produtoId: string;
   titulo: string;
+  // Preço que vale na compra (promocional vigente ou normal).
   precoCentavos: number;
+  // 🏷️ G3: preço normal e se a promoção estava valendo, para o
+  // pedido guardar o "de/por" da época mesmo depois do prazo.
+  precoOriginalCentavos: number;
+  promocaoAplicada: boolean;
   quantidade: number;
   subtotalCentavos: number;
 }
 
 // ---------- Utilidades ----------
 
-// Converte o preço salvo no servidor ("35,00", "R$ 35,00" ou
-// "Sob Consulta") para centavos. Devolve null quando o produto
-// não tem preço — e produto sem preço não pode ser vendido.
-export function precoTextoParaCentavos(texto: unknown): number | null {
-  if (typeof texto !== 'string') return null;
-  let v = texto.trim();
-  if (!v || v.toLowerCase() === 'sob consulta') return null;
-  v = v.replace(/^R\$\s?/, '').trim();
-  // Formato brasileiro: 1.234,56 -> 1234.56
-  v = v.replace(/\./g, '').replace(',', '.');
-  const n = Number(v);
-  if (!Number.isFinite(n) || n <= 0) return null;
-  return Math.round(n * 100);
-}
+// A conversão preço-texto -> centavos e a regra de promoção
+// moram em lib/promocao.ts (precoTextoParaCentavos reexportada
+// no topo deste arquivo).
 
 export function somenteDigitos(valor: unknown): string {
   return String(valor || '').replace(/\D/g, '');
@@ -259,7 +259,10 @@ export const criarPedido = async (req: Request, res: Response, next: NextFunctio
         res.status(400).json({ error: `Produto não encontrado ou indisponível: ${produtoId}.` });
         return;
       }
-      const precoCentavos = precoTextoParaCentavos(produto.preco);
+      // 🏷️ G3: cobra o preço efetivo — promocional se estiver
+      // vigente hoje (America/Bahia), senão o normal.
+      const infoPreco = infoPrecoProduto(produto);
+      const precoCentavos = infoPreco.efetivoCentavos;
       if (precoCentavos === null) {
         res.status(400).json({
           error: `O produto "${produto.nome || produto.titulo}" está sem preço definido. Fale com a Ark no WhatsApp para cotar.`,
@@ -270,6 +273,8 @@ export const criarPedido = async (req: Request, res: Response, next: NextFunctio
         produtoId,
         titulo: produto.nome || produto.titulo || 'Produto Ark Eucalipto',
         precoCentavos,
+        precoOriginalCentavos: infoPreco.originalCentavos ?? precoCentavos,
+        promocaoAplicada: infoPreco.emPromocao,
         quantidade,
         subtotalCentavos: precoCentavos * quantidade,
       });
