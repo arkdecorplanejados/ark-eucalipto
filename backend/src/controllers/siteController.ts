@@ -55,7 +55,8 @@ export const getConfig = async (req: Request, res: Response): Promise<void> => {
           { pergunta: "Vocês atendem pedidos fracionados ou apenas cargas fechadas?", resposta: "Com nosso pátio logístico centralizado em Vitória da Conquista - BA, conseguimos atender desde o pequeno produtor rural e mestre de obras com volumes fracionados retirados no local, até contratos industriais de fornecimento contínuo de carga fechada (truco ou carreta) entregues na planta." },
           { pergunta: "Qual é a durabilidade estimada da madeira in natura em contato com o solo?", resposta: "A durabilidade depende diretamente da umidade do local e do tipo de aplicação. Para uso aéreo ou escoramento de obras (onde a madeira permanece seca), ela mantém a integridade estrutural por muitos anos. Para contato direto enterrado no solo, sua vida útil é reduzida, sendo recomendada para fins temporários ou cercamentos econômicos." }
         ],
-        produtosVitrine: []
+        produtosVitrine: [],
+        bannerAviso: { ativo: false, texto: '' }
       };
     }
 
@@ -73,6 +74,21 @@ export const updateConfig = async (req: Request, res: Response): Promise<void | 
     
     if (!novosDados.diferenciais || !novosDados.setores || !novosDados.faq) {
       return res.status(400).json({ error: "Dados incompletos para atualização do layout." });
+    }
+
+    // 📣 Banner de aviso (Pacote Admin 6 — G2): quando vier no
+    // payload, valida e normaliza antes de gravar — texto curto,
+    // sem HTML (o site mostra como texto puro).
+    if (novosDados.bannerAviso !== undefined) {
+      const banner = novosDados.bannerAviso;
+      if (!banner || typeof banner !== 'object' || typeof banner.texto !== 'string') {
+        return res.status(400).json({ error: "Banner de aviso inválido." });
+      }
+      const textoBanner = banner.texto.replace(/\s+/g, ' ').trim();
+      if (textoBanner.length > 160) {
+        return res.status(400).json({ error: "O texto do banner deve ter no máximo 160 caracteres." });
+      }
+      novosDados.bannerAviso = { ativo: banner.ativo === true && textoBanner.length > 0, texto: textoBanner };
     }
 
     await db.collection('site').doc('config').set(novosDados, { merge: true });
@@ -129,7 +145,7 @@ export const uploadImagem = async (req: Request, res: Response): Promise<void | 
 // 🟢 4. NEWSLETTER CONTROLLER: Captura leads, valida duplicidade e salva no Firestore
 export const inscreverNewsletter = async (req: Request, res: Response): Promise<void | Response> => {
   try {
-    const { email } = req.body;
+    const { email, origem } = req.body;
 
     if (!email) {
       return res.status(400).json({ error: "O campo e-mail é obrigatório." });
@@ -156,8 +172,10 @@ export const inscreverNewsletter = async (req: Request, res: Response): Promise<
     }
 
     // 💾 Gravação oficial utilizando o FieldValue do admin para o carimbo de data do servidor
+    const origemTratada = ['rodape', 'popup'].includes(origem) ? origem : 'site';
     await newsletterRef.add({
       email: emailTratado,
+      origem: origemTratada,
       dataInscricao: admin.firestore.FieldValue.serverTimestamp()
     });
 
