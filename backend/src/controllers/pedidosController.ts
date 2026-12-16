@@ -34,6 +34,7 @@ import {
 } from '../lib/mercadopago.js';
 import { abaterEstoqueDoPedido, estornarEstoqueDoPedido, STATUS_PAGO } from '../lib/estoque.js';
 import { enviarConfirmacaoPagamento } from '../lib/email.js';
+import { alertarPedidoPago } from '../lib/telegram.js';
 import { normalizarCodigo, codigoExpirado, destinoConfere, liberarCodigoFreteDoPedido } from '../lib/frete.js';
 
 // Express 5 tipa req.params como string | string[]; normaliza para string.
@@ -603,6 +604,9 @@ export const atualizarStatusPedido = async (req: Request, res: Response, next: N
       // admin (ex.: confirmação manual) — envia a confirmação de
       // pagamento (idempotente; não reenvia se já foi enviado).
       try { await enviarConfirmacaoPagamento(paramTexto(req.params.id), pedidoAtual); } catch (e) { console.error('⚠️ Falha ao enviar e-mail de confirmação do pedido:', e); }
+      // 🔔 H2: aviso de pedido pago no Telegram (nunca quebra a
+      // mudança de status — telegram.ts não lança exceção).
+      await alertarPedidoPago(pedidoAtual, 'painel');
     } else if (status === 'CANCELADO' && STATUS_PAGO.includes(statusAnterior)) {
       try { await estornarEstoqueDoPedido(paramTexto(req.params.id), pedidoAtual); } catch (e) { console.error('⚠️ Falha ao estornar estoque do pedido:', e); }
     }
@@ -799,6 +803,11 @@ export const webhookMercadoPago = async (req: Request, res: Response, next: Next
         // pode falhar por causa do e-mail.
         try { await enviarConfirmacaoPagamento(pedidoId, pedido); }
         catch (e) { console.error(`⚠️ Pedido ${pedido.numero}: pagamento confirmado, mas o e-mail de confirmação falhou:`, e); }
+        // 🔔 H2: aviso imediato de Pix confirmado no Telegram.
+        // Só aqui dentro da transição AGUARDANDO -> CONFIRMADO,
+        // então webhook repetido não avisa duas vezes. Falha do
+        // Telegram não derruba a confirmação (timeout de 5s).
+        await alertarPedidoPago(pedido, 'webhook');
         console.log(`✅ Pedido ${pedido.numero} confirmado via webhook (pagamento ${pagamentoId}).`);
       }
     } else {
