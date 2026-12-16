@@ -6,6 +6,7 @@ import {
   AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
 } from 'recharts';
 import { apiFetch } from '@/services/api';
+import PainelVendasPendencias from './components/PainelVendasPendencias'; // 🧭 PACOTE ADMIN 1: vendas + pendências + ranking
 
 // ============================================================
 // 🎨 DESIGN v3 (06/12/2026) — tela inicial DO PAINEL, desenho
@@ -1408,6 +1409,9 @@ export default function DashboardPage() {
             atraso="240ms"
           />
         </div>
+
+        {/* 2b. VENDAS, PENDÊNCIAS E RANKING (Pacote Admin 1) */}
+        <PainelVendasPendencias />
 
         {/* 3. GRÁFICOS — financeiro 3D + rosca 3D */}
         <div
