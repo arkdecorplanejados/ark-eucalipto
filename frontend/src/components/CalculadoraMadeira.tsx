@@ -13,10 +13,49 @@ import {
   FileText,
   ShieldCheck,
 } from 'lucide-react';
+import { formatarCentavos } from '@/lib/precos';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
 
 type TipoProjeto = 'cerca' | 'pergolado' | 'telhado' | 'curral';
+
+// 💲 Preços dos itens da loja usados na calculadora (em centavos).
+// Confirmados pelo Fabiano em 15/12/2026. Se o preço mudar no
+// catálogo, atualizar aqui também para a calculadora não divergir.
+// Itens sob encomenda/cotação NÃO têm preço aqui de propósito:
+// o valor é passado na cotação pelo WhatsApp.
+const PRECO_MOURAO_BT_8_10_CENTAVOS = 900; // Mourão in natura BT 8–10 x 2,20m — R$ 9,00
+const PRECO_ESCORA_3M_CENTAVOS = 1250; // Escora in natura BT 8–10 x 3m — R$ 12,50
+
+// Situação de cada item do resultado:
+// - 'loja': pronta entrega, com preço e subtotal
+// - 'sob-encomenda': vende, mas não é pronta entrega (sem preço)
+// - 'cotacao': valor só na cotação pelo WhatsApp (sem preço)
+type SituacaoItem = 'loja' | 'sob-encomenda' | 'cotacao';
+
+interface ItemResultado {
+  codigo: string;
+  nome: string;
+  bitola: string;
+  qtd: string;
+  qtdNum: number;
+  situacao: SituacaoItem;
+  precoCentavos?: number;
+  explicacao?: string;
+}
+
+const SELO_POR_SITUACAO: Record<SituacaoItem, string> = {
+  loja: 'Item da loja',
+  'sob-encomenda': 'Sob encomenda — cotação no WhatsApp',
+  cotacao: 'Cotação no WhatsApp',
+};
+
+const EXPLICACAO_BITOLA =
+  'Bitola é a grossura aproximada da peça. Quanto maior a bitola, mais grossa e forte ela é.';
+const EXPLICACAO_ESPACAMENTO =
+  'Espaçamento menor deixa a cerca mais reforçada, mas usa mais mourões. Espaçamento maior usa menos peças.';
+const AVISO_RETIRADA_FRETE =
+  'Retirada gratuita no pátio em Vitória da Conquista (BA), em qualquer quantidade. Para entrega, combine o frete no WhatsApp antes de comprar. A entrega é a partir de uma carga de caminhão truck, e a descarga é por conta do comprador.';
 
 interface CalculadoraProps {
   whatsappLimpo?: string;
@@ -65,11 +104,46 @@ export default function CalculadoraMadeira({ whatsappLimpo = '5577998060448' }: 
         titulo: `Cerca Rural (${metrosLineares}m lineares)`,
         especificacao: `Espaçamento a cada ${espacamento}m • ${fiosArame} fios de arame`,
         itens: [
-          { codigo: 'EUC-M01', nome: 'Mourões Intermediários', bitola: '8 a 10cm x 2,20m', qtd: `${mouroesIntermediarios} un` },
-          { codigo: 'EUC-E02', nome: 'Mourões Esticadores / Canto', bitola: '14 a 16cm x 2,50m', qtd: `${esticadores} un` },
-          { codigo: 'EUC-T03', nome: 'Escoras / Travesseiros', bitola: '8 a 10cm x 2,20m', qtd: `${escoras} un` },
-          { codigo: 'ARM-500', nome: `Arame (${arameMetros}m lineares totais)`, bitola: 'Rolo 500m', qtd: `${rolosArame500m} rl` },
-        ],
+          {
+            codigo: 'EUC-M01',
+            nome: 'Mourões Intermediários',
+            bitola: '8 a 10cm x 2,20m',
+            qtd: `${mouroesIntermediarios} un`,
+            qtdNum: mouroesIntermediarios,
+            situacao: 'loja' as SituacaoItem,
+            precoCentavos: PRECO_MOURAO_BT_8_10_CENTAVOS,
+            explicacao: 'Fica ao longo do trecho da cerca e sustenta os fios de arame.',
+          },
+          {
+            codigo: 'EUC-E02',
+            nome: 'Mourões Esticadores / Canto',
+            bitola: '14 a 16cm x 2,50m',
+            qtd: `${esticadores} un`,
+            qtdNum: esticadores,
+            situacao: 'sob-encomenda' as SituacaoItem,
+            explicacao:
+              'É o mourão mais grosso dos cantos e dos pontos onde o arame é esticado. Ele segura a força da cerca.',
+          },
+          {
+            codigo: 'EUC-T03',
+            nome: 'Escoras / Travesseiros',
+            bitola: '8 a 10cm x 3,00m',
+            qtd: `${escoras} un`,
+            qtdNum: escoras,
+            situacao: 'loja' as SituacaoItem,
+            precoCentavos: PRECO_ESCORA_3M_CENTAVOS,
+            explicacao:
+              'É a peça de apoio que reforça o esticador/canto para a cerca não ceder com a força do arame.',
+          },
+          {
+            codigo: 'ARM-500',
+            nome: 'Rolo de arame de 500 m',
+            bitola: `${arameMetros}m de arame no total`,
+            qtd: `${rolosArame500m} rolo${rolosArame500m > 1 ? 's' : ''}`,
+            qtdNum: rolosArame500m,
+            situacao: 'cotacao' as SituacaoItem,
+          },
+        ] as ItemResultado[],
       };
     }
 
@@ -82,10 +156,10 @@ export default function CalculadoraMadeira({ whatsappLimpo = '5577998060448' }: 
         titulo: `Curral de Manejo (${metrosLineares}m de perímetro)`,
         especificacao: 'Estrutura reforçada para contenção bovina • Palanques a cada 2,0m',
         itens: [
-          { codigo: 'EUC-P01', nome: 'Palanques Principais de Curral', bitola: '16 a 20cm x 3,00m', qtd: `${mouroesCurral} un` },
-          { codigo: 'EUC-P02', nome: 'Mourões de Porteira / Embarcador', bitola: '20 a 24cm x 3,50m', qtd: `${mouraoPorteira} un` },
-          { codigo: 'EUC-R03', nome: 'Traves / Réguas de Fechamento', bitola: '8 a 10cm x 4,00m', qtd: `${lanceTraves} un` },
-        ],
+          { codigo: 'EUC-P01', nome: 'Palanques Principais de Curral', bitola: '16 a 20cm x 3,00m', qtd: `${mouroesCurral} un`, qtdNum: mouroesCurral, situacao: 'cotacao' as SituacaoItem },
+          { codigo: 'EUC-P02', nome: 'Mourões de Porteira / Embarcador', bitola: '20 a 24cm x 3,50m', qtd: `${mouraoPorteira} un`, qtdNum: mouraoPorteira, situacao: 'cotacao' as SituacaoItem },
+          { codigo: 'EUC-R03', nome: 'Traves / Réguas de Fechamento', bitola: '8 a 10cm x 4,00m', qtd: `${lanceTraves} un`, qtdNum: lanceTraves, situacao: 'cotacao' as SituacaoItem },
+        ] as ItemResultado[],
       };
     }
 
@@ -99,10 +173,10 @@ export default function CalculadoraMadeira({ whatsappLimpo = '5577998060448' }: 
         titulo: `Pergolado Estrutural (${largura}m x ${comprimento}m = ${area}m²)`,
         especificacao: `Área coberta de ${area}m² • Espaçamento entre caibros de 50cm`,
         itens: [
-          { codigo: 'EUC-C01', nome: 'Colunas de Sustentação', bitola: '14 a 16cm x 3,00m', qtd: `${colunas} un` },
-          { codigo: 'EUC-V02', nome: 'Vigas Mestras Principais', bitola: `14 a 16cm x ${comprimento}m`, qtd: `${vigasPrincipais} un` },
-          { codigo: 'EUC-B03', nome: 'Caibros / Pérgolas Superiores', bitola: `8 a 10cm x ${largura}m`, qtd: `${caibros} un` },
-        ],
+          { codigo: 'EUC-C01', nome: 'Colunas de Sustentação', bitola: '14 a 16cm x 3,00m', qtd: `${colunas} un`, qtdNum: colunas, situacao: 'cotacao' as SituacaoItem },
+          { codigo: 'EUC-V02', nome: 'Vigas Mestras Principais', bitola: `14 a 16cm x ${comprimento}m`, qtd: `${vigasPrincipais} un`, qtdNum: vigasPrincipais, situacao: 'cotacao' as SituacaoItem },
+          { codigo: 'EUC-B03', nome: 'Caibros / Pérgolas Superiores', bitola: `8 a 10cm x ${largura}m`, qtd: `${caibros} un`, qtdNum: caibros, situacao: 'cotacao' as SituacaoItem },
+        ] as ItemResultado[],
       };
     }
 
@@ -115,13 +189,88 @@ export default function CalculadoraMadeira({ whatsappLimpo = '5577998060448' }: 
       titulo: `Telhado / Galpão (${largura}m x ${comprimento}m = ${areaTelhado}m²)`,
       especificacao: `Área estrutural de ${areaTelhado}m² • Vão livre de ${largura}m`,
       itens: [
-        { codigo: 'EUC-L01', nome: 'Vigas / Linhas Principais', bitola: `14 a 16cm x ${largura}m`, qtd: `${tesouras} un` },
-        { codigo: 'EUC-S02', nome: 'Pontaletes / Escoras de Tesoura', bitola: '10 a 12cm x 3,00m', qtd: `${tesouras * 2} un` },
-        { codigo: 'EUC-C03', nome: 'Caibros de Eucalipto', bitola: `6 a 8cm x ${Math.ceil(largura / 2) + 1}m`, qtd: `${caibrosTelhado} un` },
-        { codigo: 'EUC-R04', nome: 'Ripamento Estimado', bitola: 'Metros Lineares', qtd: `${ripasMetros}m` },
-      ],
+        { codigo: 'EUC-L01', nome: 'Vigas / Linhas Principais', bitola: `14 a 16cm x ${largura}m`, qtd: `${tesouras} un`, qtdNum: tesouras, situacao: 'cotacao' as SituacaoItem },
+        { codigo: 'EUC-S02', nome: 'Pontaletes / Escoras de Tesoura', bitola: '10 a 12cm x 3,00m', qtd: `${tesouras * 2} un`, qtdNum: tesouras * 2, situacao: 'cotacao' as SituacaoItem },
+        { codigo: 'EUC-C03', nome: 'Caibros de Eucalipto', bitola: `6 a 8cm x ${Math.ceil(largura / 2) + 1}m`, qtd: `${caibrosTelhado} un`, qtdNum: caibrosTelhado, situacao: 'cotacao' as SituacaoItem },
+        { codigo: 'EUC-R04', nome: 'Ripamento Estimado', bitola: 'Metros Lineares', qtd: `${ripasMetros}m`, qtdNum: ripasMetros, situacao: 'cotacao' as SituacaoItem },
+      ] as ItemResultado[],
     };
   }, [tipo, metrosLineares, espacamento, fiosArame, largura, comprimento]);
+
+  // 💲 Subtotal PARCIAL: soma só os itens da loja (pronta entrega).
+  // Itens sob encomenda, arame e frete ficam fora e são cotados no WhatsApp.
+  const subtotalLojaCentavos = useMemo(
+    () =>
+      resultado.itens.reduce(
+        (soma, item) =>
+          item.situacao === 'loja' && item.precoCentavos
+            ? soma + item.precoCentavos * item.qtdNum
+            : soma,
+        0
+      ),
+    [resultado]
+  );
+  const temItemLoja = resultado.itens.some((item) => item.situacao === 'loja');
+
+  // 💬 WhatsApp com a simulação completa escrita (etapa C)
+  const urlWhatsAppSimulacao = useMemo(() => {
+    const espacamentoTexto = String(espacamento).replace('.', ',');
+    const linhasItens = resultado.itens.map((item) => {
+      const base =
+        item.codigo === 'ARM-500'
+          ? `• ${item.qtdNum}x ${item.nome} (${item.bitola})`
+          : `• ${item.qtdNum}x ${item.nome} ${item.bitola}`;
+      if (item.situacao === 'loja' && item.precoCentavos) {
+        return `${base} — ${formatarCentavos(item.precoCentavos)} por peça (item da loja)`;
+      }
+      if (item.situacao === 'sob-encomenda') return `${base} — sob encomenda`;
+      return `${base} — cotação`;
+    });
+
+    const cabecalho =
+      tipo === 'cerca'
+        ? [
+            'Olá, Ark Eucalipto! Fiz uma simulação de cerca rural no site e quero cotar.',
+            '',
+            `Extensão: ${metrosLineares} m`,
+            `Espaçamento entre mourões: a cada ${espacamentoTexto} m`,
+            `Fios de arame: ${fiosArame}`,
+          ]
+        : [
+            'Olá, Ark Eucalipto! Fiz uma simulação no site e quero cotar.',
+            '',
+            `Projeto: ${resultado.titulo}`,
+            resultado.especificacao,
+          ];
+
+    const linhas = [...cabecalho, '', 'Lista estimada:', ...linhasItens, ''];
+
+    if (temItemLoja) {
+      linhas.push(
+        `Subtotal dos itens da loja: ${formatarCentavos(subtotalLojaCentavos)}`,
+        'Esse subtotal não inclui itens sob encomenda, arame nem frete.',
+        ''
+      );
+    }
+
+    if (cidade.trim()) {
+      linhas.push(`Cidade de entrega: ${cidade.trim()}`, '');
+    }
+
+    linhas.push('Podem me passar o valor dos itens sob encomenda e do frete?');
+
+    return `https://wa.me/${whatsappFormatado}?text=${encodeURIComponent(linhas.join('\n'))}`;
+  }, [
+    tipo,
+    metrosLineares,
+    espacamento,
+    fiosArame,
+    resultado,
+    temItemLoja,
+    subtotalLojaCentavos,
+    cidade,
+    whatsappFormatado,
+  ]);
 
   // 📡 Salva o Lead com Protocolo no Painel Administrativo e exibe a Tela de Proposta
   const handleGerarProposta = async (e: React.FormEvent) => {
@@ -444,7 +593,7 @@ export default function CalculadoraMadeira({ whatsappLimpo = '5577998060448' }: 
               <div className="flex items-center justify-between border-b border-emerald-800/60 pb-3">
                 <div>
                   <span className="text-[10px] font-black uppercase tracking-widest text-emerald-400">
-                    Memorial Quantitativo Estimado
+                    Lista estimada de materiais
                   </span>
                   <h3 className="text-lg font-serif font-bold text-white">{resultado.titulo}</h3>
                   <p className="text-xs text-emerald-300/80">{resultado.especificacao}</p>
@@ -456,11 +605,27 @@ export default function CalculadoraMadeira({ whatsappLimpo = '5577998060448' }: 
                 {resultado.itens.map((item, index) => (
                   <div
                     key={index}
-                    className="flex items-center justify-between bg-emerald-900/50 px-4 py-3 rounded-xl border border-emerald-800/50 text-sm"
+                    className="flex items-start justify-between bg-emerald-900/50 px-4 py-3 rounded-xl border border-emerald-800/50 text-sm"
                   >
                     <div>
-                      <span className="text-white font-bold block">{item.nome}</span>
-                      <span className="text-xs text-emerald-300/90">Bitola: {item.bitola}</span>
+                      <span className="text-white font-bold block">
+                        {item.qtdNum} × {item.nome}
+                      </span>
+                      <span className="text-xs text-emerald-300/90 block">
+                        {item.codigo === 'ARM-500' ? item.bitola : `Bitola: ${item.bitola}`}
+                      </span>
+                      {item.situacao === 'loja' && item.precoCentavos ? (
+                        <span className="text-xs text-emerald-100 block mt-1">
+                          {formatarCentavos(item.precoCentavos)} por peça ·{' '}
+                          <strong>{formatarCentavos(item.precoCentavos * item.qtdNum)}</strong>
+                        </span>
+                      ) : null}
+                      <span className="inline-block mt-1.5 text-[10px] font-black uppercase tracking-wider bg-emerald-950/80 text-emerald-300 border border-emerald-800 px-2 py-0.5 rounded-full">
+                        {SELO_POR_SITUACAO[item.situacao]}
+                      </span>
+                      {item.explicacao ? (
+                        <span className="text-xs text-emerald-200/70 block mt-1.5">{item.explicacao}</span>
+                      ) : null}
                     </div>
                     <span className="font-black text-emerald-300 text-base whitespace-nowrap ml-3 bg-emerald-950/80 px-3 py-1 rounded-lg border border-emerald-800">
                       {item.qtd}
@@ -468,6 +633,38 @@ export default function CalculadoraMadeira({ whatsappLimpo = '5577998060448' }: 
                   </div>
                 ))}
               </div>
+
+              {temItemLoja && (
+                <div className="border-t border-emerald-800/60 pt-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-sm font-bold text-white">Subtotal dos itens da loja</span>
+                    <span className="text-lg font-black text-emerald-300">
+                      {formatarCentavos(subtotalLojaCentavos)}
+                    </span>
+                  </div>
+                  <p className="text-xs text-emerald-200/80 mt-1">
+                    Não inclui itens sob encomenda, arame nem frete.
+                  </p>
+                </div>
+              )}
+
+              <div className="space-y-1.5 text-xs text-emerald-200/80">
+                <p>
+                  <strong className="text-emerald-100">Bitola:</strong> {EXPLICACAO_BITOLA}
+                </p>
+                {tipo === 'cerca' && <p>{EXPLICACAO_ESPACAMENTO}</p>}
+                <p>{AVISO_RETIRADA_FRETE}</p>
+              </div>
+
+              <a
+                href={urlWhatsAppSimulacao}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs uppercase tracking-wider py-4 rounded-xl shadow-md transition-all flex items-center justify-center gap-2 text-center"
+              >
+                <MessageCircle className="w-4 h-4" />
+                Cotar simulação completa no WhatsApp
+              </a>
             </div>
           </div>
 
@@ -479,10 +676,10 @@ export default function CalculadoraMadeira({ whatsappLimpo = '5577998060448' }: 
                   <FileText className="w-3.5 h-3.5" /> Emissão de Proposta & PDF
                 </div>
                 <h3 className="text-xl font-serif font-black text-zinc-900">
-                  Gerar Folha Técnica + Cotação
+                  Quer guardar esta simulação?
                 </h3>
                 <p className="text-xs text-zinc-500 mt-1 mb-6">
-                  Informe os seus dados para emitir o documento em PDF timbrado da Ark Eucalipto e registrar seu protocolo de cotação.
+                  Gere o PDF com a lista de materiais e registre sua cotação.
                 </p>
 
                 <form onSubmit={handleGerarProposta} className="space-y-4">
@@ -533,7 +730,7 @@ export default function CalculadoraMadeira({ whatsappLimpo = '5577998060448' }: 
                     className="w-full bg-emerald-800 hover:bg-emerald-900 text-white font-black text-xs uppercase tracking-wider py-4 rounded-xl shadow-md transition-all flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer"
                   >
                     <FileDown className="w-4 h-4" />
-                    {enviando ? 'Emitindo Protocolo...' : 'Gerar Proposta Técnica & PDF'}
+                    {enviando ? 'Emitindo Protocolo...' : 'Gerar PDF da simulação'}
                   </button>
                 </form>
               </div>
