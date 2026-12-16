@@ -216,6 +216,12 @@ export const criarMovimentacao = async (req: Request, res: Response, next: NextF
     const tipoValido = tipo as TipoMovimentacao;
 
     // --- Quantidade inteira dentro da faixa do tipo? ---
+    // Campo vazio não vira zero: Number('') === 0 aceitaria um
+    // "estoque inicial 0" sem o dono ter digitado nada.
+    if (quantidade === undefined || quantidade === null || quantidade === '' || typeof quantidade === 'boolean') {
+      res.status(400).json({ error: 'Informe a quantidade da movimentação.' });
+      return;
+    }
     const qtd = Number(quantidade);
     if (!Number.isInteger(qtd)) {
       res.status(400).json({ error: 'A quantidade deve ser um número inteiro.' });
@@ -228,8 +234,12 @@ export const criarMovimentacao = async (req: Request, res: Response, next: NextF
         });
         return;
       }
+    } else if (qtd === 0 && tipoValido === 'ENTRADA' && motivo === 'Estoque inicial') {
+      // 📦 Cadastro inicial zerado: produto sem estoque entra
+      // com saldo 0 cadastrado, sem gambiarra de +1/−1. Zero
+      // continua proibido em qualquer outra movimentação.
     } else if (qtd < 1 || qtd > 9999) {
-      res.status(400).json({ error: 'A quantidade deve ser um número inteiro entre 1 e 9999.' });
+      res.status(400).json({ error: 'A quantidade deve ser um número inteiro entre 1 e 9999 (zero só no estoque inicial).' });
       return;
     }
 
