@@ -140,7 +140,7 @@ export default function CMSPage() {
           <button
             key={aba.id}
             onClick={() => setAbaAtiva(aba.id)}
-            className={`px-4 py-2.5 rounded-t-xl text-xs font-black uppercase tracking-wider transition-all border-t border-x -mb-[1px] whitespace-nowrap shrink-0 ${
+            className={`min-h-11 px-4 py-2.5 rounded-t-xl text-xs font-black uppercase tracking-wider transition-all border-t border-x -mb-[1px] whitespace-nowrap shrink-0 ${
               abaAtiva === aba.id
                 ? 'bg-white border-zinc-200 border-b-white text-emerald-700 shadow-sm'
                 : 'bg-zinc-50/50 border-transparent text-zinc-400 hover:text-zinc-600'
@@ -152,7 +152,7 @@ export default function CMSPage() {
       </div>
 
       {/* Container Dinâmico Isolado */}
-      <div className="bg-white border border-zinc-200 rounded-2xl p-6 md:p-8 shadow-sm min-w-0 w-full">
+      <div className="bg-white border border-zinc-200 rounded-2xl p-4 sm:p-6 md:p-8 shadow-sm min-w-0 w-full overflow-x-clip">
         {abaAtiva === 'geral' && <Geral dados={dados} setDados={setDados} />}
         {abaAtiva === 'navbar' && <NavbarAdmin dados={dados} setDados={setDados} />} {/* 🟢 Renderiza o gestor do menu */}
         {abaAtiva === 'notas' && <NotasFiscais />}
