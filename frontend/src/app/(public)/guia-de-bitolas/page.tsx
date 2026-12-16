@@ -6,13 +6,47 @@
 // conta para 100 m, erros comuns e FAQ — ligando para os
 // produtos, para a calculadora e para o WhatsApp.
 //
-// Preços e indicações são os confirmados em 15/12/2026. Sem
-// promessa de anos de durabilidade nem garantia. Se o preço
-// mudar na vitrine, atualizar aqui também.
+// Indicações confirmadas em 15/12/2026. Sem promessa de anos
+// de durabilidade nem garantia.
+//
+// 🏷️ G1 (Pacote Admin 10): os preços vêm do catálogo do
+// servidor (mesma fonte da vitrine, promoção vigente incluída)
+// — mudar o preço no painel muda aqui sem deploy. Os valores
+// em USOS são só a reserva quando a API não responde.
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { Calculator, MessageCircle, Ruler, ShieldCheck, Trees } from 'lucide-react';
 import { OG_IMAGE, OG_IMAGE_ALT, SITE_URL, serializarJsonLd } from '@/lib/seo';
+import { formatarCentavos } from '@/lib/precos';
+import { infoPrecoProduto, formatarDataCurta } from '@/lib/promocao';
+
+// Preço do guia acompanha o painel: página dinâmica com fetch
+// de cache curto (5 min), como /produtos já faz com 1h.
+export const dynamic = 'force-dynamic';
+
+const API_URL =
+  process.env.NEXT_PUBLIC_API_URL || 'https://ark-eucalipto-backend.onrender.com';
+
+// Catálogo cru do servidor por id; {} quando a API não responde
+// (aí valem os preços de reserva de USOS).
+async function buscarCatalogo(): Promise<Record<string, any>> {
+  try {
+    const res = await fetch(`${API_URL}/api/site/config`, {
+      next: { revalidate: 300 },
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!res.ok) return {};
+    const config = await res.json();
+    const lista = Array.isArray(config?.produtosVitrine) ? config.produtosVitrine : [];
+    const mapa: Record<string, any> = {};
+    lista.forEach((produto: any) => {
+      if (produto?.id && produto.visivel !== false) mapa[String(produto.id)] = produto;
+    });
+    return mapa;
+  } catch {
+    return {};
+  }
+}
 
 const TITLE = 'Qual bitola de mourão usar? Guia completo | Ark Eucalipto';
 const DESCRIPTION =
@@ -45,7 +79,8 @@ const WHATSAPP_COTACAO =
     'Olá, Ark Eucalipto! Vi o guia de bitolas no site e quero cotar mourões e o frete para a minha cerca.'
   );
 
-// Tabela por uso — preços confirmados em 15/12/2026.
+// Tabela por uso — `preco` é a reserva (confirmada em
+// 15/12/2026); o valor exibido vem do catálogo pelo produtoId.
 const USOS = [
   {
     uso: 'Cerca leve / divisa',
@@ -53,6 +88,7 @@ const USOS = [
     produto: 'Mourão in natura 2,20 m',
     preco: 'R$ 7,00',
     href: '/produtos/prod_1796525583031',
+    produtoId: 'prod_1796525583031',
     porque:
       'Para divisa e cerca leve, com arame farpado ou liso, é a opção mais econômica por peça.',
   },
@@ -62,6 +98,7 @@ const USOS = [
     produto: 'Mourão in natura 2,20 m',
     preco: 'R$ 9,00',
     href: '/produtos/prod_1796525553699',
+    produtoId: 'prod_1796525553699',
     porque:
       'É a bitola do dia a dia para cerca de gado: sustenta os fios ao longo do trecho com bom custo por metro de cerca.',
   },
@@ -71,6 +108,7 @@ const USOS = [
     produto: 'Mourão in natura 2,20 m',
     preco: 'R$ 12,00',
     href: '/produtos/prod_1796525523985',
+    produtoId: 'prod_1796525523985',
     porque:
       'Nos cantos, na porteira e nos pontos onde o arame é esticado, a peça mais grossa segura a força da cerca.',
   },
@@ -80,6 +118,7 @@ const USOS = [
     produto: 'Escora in natura 3 m',
     preco: 'R$ 12,50',
     href: '/produtos/p1',
+    produtoId: 'p1',
     porque:
       'Peça de apoio que reforça o esticador/canto e também serve de escoramento em obra.',
   },
@@ -89,6 +128,7 @@ const USOS = [
     produto: 'Mourão autoclavado 2,20 m',
     preco: 'R$ 35,00',
     href: '/produtos/p2',
+    produtoId: 'p2',
     porque:
       'Para quem prefere a madeira tratada em autoclave nos pontos principais da cerca.',
   },
@@ -98,6 +138,7 @@ const USOS = [
     produto: 'Poste duplo B rural',
     preco: 'R$ 150,00',
     href: '/produtos/p3',
+    produtoId: 'p3',
     porque: 'A peça mais robusta da vitrine, para os pontos que pedem um poste reforçado.',
   },
 ];
@@ -135,7 +176,8 @@ const FAQ = [
   },
 ];
 
-export default function GuiaDeBitolasPage() {
+export default async function GuiaDeBitolasPage() {
+  const catalogo = await buscarCatalogo();
   const jsonLd = {
     '@context': 'https://schema.org',
     '@type': 'FAQPage',
@@ -172,7 +214,20 @@ export default function GuiaDeBitolasPage() {
           Bitola indicada para cada uso
         </h2>
         <div className="space-y-3">
-          {USOS.map((item) => (
+          {USOS.map((item) => {
+            const info = catalogo[item.produtoId]
+              ? infoPrecoProduto(catalogo[item.produtoId])
+              : null;
+            const precoExibido =
+              info && info.efetivoCentavos !== null
+                ? formatarCentavos(info.efetivoCentavos)
+                : item.preco;
+            const precoDe =
+              info && info.emPromocao && info.originalCentavos !== null
+                ? formatarCentavos(info.originalCentavos)
+                : null;
+            const promocaoAte = info ? formatarDataCurta(info.promocaoFim) : null;
+            return (
             <div
               key={item.href}
               className="border border-stone-200 rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center gap-4"
@@ -187,10 +242,20 @@ export default function GuiaDeBitolasPage() {
                 <p className="text-sm text-zinc-600 mt-1 leading-relaxed">{item.porque}</p>
               </div>
               <div className="shrink-0 text-left sm:text-right">
+                {precoDe ? (
+                  <p className="text-sm font-bold text-zinc-400 line-through leading-none mb-1">
+                    de {precoDe}
+                  </p>
+                ) : null}
                 <p className="text-2xl font-black text-emerald-800 leading-none">
-                  {item.preco}{' '}
+                  {precoDe ? 'por ' : ''}{precoExibido}{' '}
                   <span className="text-sm font-bold text-zinc-500">a peça</span>
                 </p>
+                {precoDe ? (
+                  <p className="text-xs font-black uppercase tracking-wider text-amber-700 mt-1">
+                    Promoção{promocaoAte ? ` até ${promocaoAte}` : ''}
+                  </p>
+                ) : null}
                 <Link
                   href={item.href}
                   className="inline-flex items-center justify-center mt-3 bg-emerald-700 hover:bg-emerald-800 text-white px-5 py-3 rounded-xl text-xs font-black uppercase tracking-wider transition-colors"
@@ -199,7 +264,8 @@ export default function GuiaDeBitolasPage() {
                 </Link>
               </div>
             </div>
-          ))}
+            );
+          })}
         </div>
         <p className="text-xs text-zinc-500 mt-3">
           Esticadores mais grossos e outros itens sob encomenda são cotados no
