@@ -18,7 +18,7 @@ export default function Header({ config, whatsappLimpo, menuAberto, setMenuAbert
   // painel pode já ter algum deles — filtrar para não duplicar.
   const menuPainel = (config?.menu || []).filter((link: any) => {
     const titulo = String(link.titulo || link.label || '').toLowerCase();
-    return !titulo.includes('calculadora') && !titulo.includes('acompanhar');
+    return !titulo.includes('calculadora') && !titulo.includes('guia') && !titulo.includes('acompanhar');
   });
   // Otimização dinâmica da URL do Cloudinary para injetar f_auto,q_auto automaticamente
   const otimizarLogoUrl = (url: string) => {
@@ -73,10 +73,19 @@ export default function Header({ config, whatsappLimpo, menuAberto, setMenuAbert
             <span className="absolute bottom-0 left-0 w-full h-[2px] bg-emerald-700 scale-x-0 group-hover:scale-x-100 transition-transform origin-left duration-300" />
           </a>
           <a
+            href="/guia-de-bitolas"
+            className="group relative text-sm font-bold text-zinc-600 hover:text-emerald-900 py-2 block transition-colors whitespace-nowrap"
+          >
+            <span className="xl:hidden">Guia</span>
+            <span className="hidden xl:inline">Guia de bitolas</span>
+            <span className="absolute bottom-0 left-0 w-full h-[2px] bg-emerald-700 scale-x-0 group-hover:scale-x-100 transition-transform origin-left duration-300" />
+          </a>
+          <a
             href="/acompanhar"
             className="group relative text-sm font-bold text-zinc-600 hover:text-emerald-900 py-2 block transition-colors whitespace-nowrap"
           >
-            Acompanhar pedido
+            <span className="xl:hidden">Acompanhar</span>
+            <span className="hidden xl:inline">Acompanhar pedido</span>
             <span className="absolute bottom-0 left-0 w-full h-[2px] bg-emerald-700 scale-x-0 group-hover:scale-x-100 transition-transform origin-left duration-300" />
           </a>
         </nav>
@@ -157,6 +166,13 @@ export default function Header({ config, whatsappLimpo, menuAberto, setMenuAbert
               className="text-base font-bold text-zinc-700 hover:text-emerald-900"
             >
               Calculadora
+            </a>
+            <a
+              href="/guia-de-bitolas"
+              onClick={() => setMenuAberto(false)}
+              className="text-base font-bold text-zinc-700 hover:text-emerald-900"
+            >
+              Guia de bitolas
             </a>
             <a
               href="/acompanhar"
