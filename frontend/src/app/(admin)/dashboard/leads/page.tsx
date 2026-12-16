@@ -534,7 +534,7 @@ export default function LeadsPage() {
                 <button
                   onClick={copiarListaNewsletter}
                   disabled={newsletterValidos.length === 0}
-                  className="inline-flex h-9 items-center gap-2 bg-zinc-950 hover:bg-zinc-800 disabled:bg-zinc-100 disabled:text-zinc-400 text-white font-bold text-[10px] uppercase tracking-wider px-4 rounded-xl transition-all shadow-sm whitespace-nowrap"
+                  className="inline-flex min-h-11 items-center gap-2 bg-zinc-950 hover:bg-zinc-800 disabled:bg-zinc-100 disabled:text-zinc-400 text-white font-bold text-[10px] uppercase tracking-wider px-4 rounded-xl transition-all shadow-sm whitespace-nowrap"
                 >
                   {copiado ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
                   {copiado ? 'Copiado!' : `Copiar válidos (${newsletterValidos.length})`}
@@ -542,7 +542,7 @@ export default function LeadsPage() {
                 <button
                   onClick={exportarNewsletterCsv}
                   disabled={newsletterFiltrada.length === 0}
-                  className="inline-flex h-9 items-center gap-2 bg-white border border-zinc-200 hover:bg-zinc-100 disabled:opacity-50 text-zinc-700 font-bold text-[10px] uppercase tracking-wider px-4 rounded-xl transition-all shadow-sm whitespace-nowrap"
+                  className="inline-flex min-h-11 items-center gap-2 bg-white border border-zinc-200 hover:bg-zinc-100 disabled:opacity-50 text-zinc-700 font-bold text-[10px] uppercase tracking-wider px-4 rounded-xl transition-all shadow-sm whitespace-nowrap"
                 >
                   <FileDown className="w-3.5 h-3.5" /> Exportar CSV ({newsletterFiltrada.length})
                 </button>
