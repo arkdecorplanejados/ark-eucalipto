@@ -54,7 +54,7 @@ export default function Header({ config, whatsappLimpo, menuAberto, setMenuAbert
         </div>
         
         {/* NAVEGAÇÃO DESKTOP */}
-        <nav className="hidden lg:flex items-center gap-5 xl:gap-8">
+        <nav className="hidden lg:flex items-center gap-4 xl:gap-7">
           {menuPainel.map((link: any, index: number) => (
             <a 
               key={index} 
@@ -70,6 +70,13 @@ export default function Header({ config, whatsappLimpo, menuAberto, setMenuAbert
             className="group relative text-sm font-bold text-zinc-600 hover:text-emerald-900 py-2 block transition-colors whitespace-nowrap"
           >
             Calculadora
+            <span className="absolute bottom-0 left-0 w-full h-[2px] bg-emerald-700 scale-x-0 group-hover:scale-x-100 transition-transform origin-left duration-300" />
+          </a>
+          <a
+            href="/acompanhar"
+            className="group relative text-sm font-bold text-zinc-600 hover:text-emerald-900 py-2 block transition-colors whitespace-nowrap"
+          >
+            Acompanhar pedido
             <span className="absolute bottom-0 left-0 w-full h-[2px] bg-emerald-700 scale-x-0 group-hover:scale-x-100 transition-transform origin-left duration-300" />
           </a>
         </nav>
@@ -150,6 +157,13 @@ export default function Header({ config, whatsappLimpo, menuAberto, setMenuAbert
               className="text-base font-bold text-zinc-700 hover:text-emerald-900"
             >
               Calculadora
+            </a>
+            <a
+              href="/acompanhar"
+              onClick={() => setMenuAberto(false)}
+              className="text-base font-bold text-zinc-700 hover:text-emerald-900"
+            >
+              Acompanhar pedido
             </a>
           </nav>
           <div className="pt-4 border-t border-stone-100 flex flex-col gap-4">
