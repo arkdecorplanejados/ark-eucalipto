@@ -7,6 +7,8 @@ import { db } from '../lib/firebase.js';
 // 🏷️ G3 (Pacote Admin 10): validação da promoção com prazo ao
 // salvar a vitrine pelo painel.
 import { erroCamposPromocao, normalizarCamposPromocao } from '../lib/promocao.js';
+// 🛡️ J2: mudança de preço de produto entra na auditoria.
+import { registrarAuditoria, mudancasDePreco } from '../lib/auditoria.js';
 
 // 🌐 1. Busca as configurações com o Firestore e entrega o Fallback de Segurança
 export const getConfig = async (req: Request, res: Response): Promise<void> => {
@@ -109,7 +111,29 @@ export const updateConfig = async (req: Request, res: Response): Promise<void | 
       }
     }
 
+    // 🛡️ J2: lê a vitrine atual ANTES de gravar para comparar
+    // preços. Se a leitura falhar, a publicação segue normal e
+    // só a auditoria fica sem o registro (nunca quebra o salvar).
+    let mudancas: ReturnType<typeof mudancasDePreco> = [];
+    if (Array.isArray(novosDados.produtosVitrine)) {
+      try {
+        const atual = await db.collection('site').doc('config').get();
+        mudancas = mudancasDePreco(atual.data()?.produtosVitrine || [], novosDados.produtosVitrine);
+      } catch (e) {
+        console.error('⚠️ Falha ao ler vitrine atual para auditoria:', e);
+      }
+    }
+
     await db.collection('site').doc('config').set(novosDados, { merge: true });
+
+    for (const m of mudancas) {
+      await registrarAuditoria(
+        'PRECO_PRODUTO',
+        `${m.campo} de "${m.titulo}" alterado`,
+        `De R$ ${m.antes} para R$ ${m.depois}`,
+        (req as any).usuario
+      );
+    }
 
     res.status(200).json({ message: "Layout da Ark Eucalipto updated com sucesso no Firebase!" });
   } catch (error) {
