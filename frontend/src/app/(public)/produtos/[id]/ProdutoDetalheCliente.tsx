@@ -298,6 +298,14 @@ export default function ProdutoDetalheCliente({ id, produtoInicial, outrosInicia
               <Calculator className="w-4 h-4" /> Calcular quantos mourões preciso
             </Link>
 
+            <p className="text-sm text-zinc-600">
+              Não sabe se esta é a bitola certa para a sua cerca?{' '}
+              <Link href="/guia-de-bitolas" className="font-bold text-emerald-800 underline underline-offset-2">
+                Veja o guia de bitolas
+              </Link>
+              .
+            </p>
+
             <p className="text-xs text-zinc-400 leading-relaxed">
               Retirada imediata em Vitória da Conquista (BA), com entrega para todo o Brasil. Chama no WhatsApp (77) 99806-0448 e faz sua cotação.
             </p>
