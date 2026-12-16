@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { Mail, Copy, Check, Calendar, UserCheck, MessageSquare, MessageCircle, Trash2, CheckCircle, Clock, AlertCircle, Search, Target, Users, Eye, ArrowRight, History, FileDown } from 'lucide-react';
+import { Mail, Copy, Check, Calendar, UserCheck, MessageSquare, MessageCircle, Trash2, CheckCircle, Clock, AlertCircle, Search, Target, Users, Eye, ArrowRight, History, FileDown, Truck } from 'lucide-react';
 import { apiFetch } from '@/services/api';
 
 interface Interacao {
@@ -46,6 +46,35 @@ function linkWhatsAppLead(lead: LeadProspeccao): string | null {
   const ola = primeiroNome ? `Olá, ${primeiroNome}!` : 'Olá!';
   const mensagem = `${ola} Aqui é da Ark Eucalipto. Recebemos sua simulação pelo site, obrigado! Para fechar a cotação certinha, me confirma: qual a cidade de entrega ou retirada e a quantidade que você precisa?`;
   return `https://wa.me/${numero}?text=${encodeURIComponent(mensagem)}`;
+}
+
+// 🚚 PACOTE ADMIN 4 (D1): leva o lead para a aba Cotações de
+// frete com o formulário pré-preenchido (nome, telefone, cidade
+// quando a localidade é "Cidade - UF" e o resumo da simulação).
+// NÃO cria cotação nenhuma: o dono revisa, completa o destino e
+// o valor, e só então gera o código. Nada é inventado — o que o
+// lead não tem fica em branco para ele preencher.
+function linkCotacaoDoLead(lead: LeadProspeccao): string {
+  const params = new URLSearchParams({ aba: 'frete' });
+  const nome = (lead.contactName || lead.companyName || '').trim();
+  if (nome) params.set('nome', nome);
+  if (lead.phone) params.set('telefone', lead.phone);
+  const localidade = String(lead.location || '').trim();
+  const cidadeUf = localidade.match(/^(.+?)\s*[-/]\s*([A-Za-z]{2})$/);
+  if (cidadeUf && !/calculadora|site|origem/i.test(localidade)) {
+    params.set('cidade', cidadeUf[1].trim());
+    params.set('uf', cidadeUf[2].toUpperCase());
+  }
+  const simulacao = String(lead.aiJustification || '').replace(/\s+/g, ' ').trim();
+  if (simulacao) params.set('itens', simulacao.slice(0, 300));
+  const protocolo = simulacao.match(/#([A-Z0-9-]+)/);
+  const obs = protocolo
+    ? `Lead do site, protocolo #${protocolo[1]}`
+    : localidade
+      ? `Lead do site (${localidade})`
+      : 'Lead do site';
+  params.set('obs', obs.slice(0, 200));
+  return `/dashboard/site?${params.toString()}`;
 }
 
 export default function LeadsPage() {
@@ -336,6 +365,14 @@ export default function LeadsPage() {
                         <Eye className="w-3.5 h-3.5" /> Analisar
                       </button>
                       {/* 💬 Follow-up rápido: WhatsApp com mensagem pronta. */}
+                      <a
+                        href={linkCotacaoDoLead(lead)}
+                        title="Abrir cotação de frete pré-preenchida com os dados deste lead"
+                        aria-label={`Gerar cotação de frete para ${lead.companyName}`}
+                        className="px-3 py-2 rounded-xl text-amber-800 bg-amber-50 border border-amber-200 hover:bg-amber-100 transition-all flex items-center gap-1.5 text-[11px] font-bold shadow-sm whitespace-nowrap"
+                      >
+                        <Truck className="w-3.5 h-3.5" /> Cotação
+                      </a>
                       {linkWhatsAppLead(lead) && (
                         <a
                           href={linkWhatsAppLead(lead) as string}
@@ -374,6 +411,12 @@ export default function LeadsPage() {
 
                     {/* 💬 Follow-up: WhatsApp com mensagem pronta
                         (agradecer a simulação, pedir cidade/quantidade). */}
+                    <a
+                      href={linkCotacaoDoLead(leadSelecionado)}
+                      className="mt-2 w-full bg-amber-600 hover:bg-amber-700 text-white px-4 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider transition-all flex items-center justify-center gap-2 shadow-sm"
+                    >
+                      <Truck className="w-4 h-4" /> Gerar cotação de frete
+                    </a>
                     {linkWhatsAppLead(leadSelecionado) && (
                       <a
                         href={linkWhatsAppLead(leadSelecionado) as string}
