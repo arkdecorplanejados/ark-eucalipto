@@ -309,7 +309,7 @@ export default function Pedidos() {
           type="button"
           onClick={carregar}
           disabled={carregando}
-          className="bg-white border border-zinc-200 hover:bg-zinc-100 text-zinc-700 text-xs font-bold px-4 py-2.5 rounded-xl flex items-center gap-2 transition-all disabled:opacity-50"
+          className="bg-white border border-zinc-200 hover:bg-zinc-100 text-zinc-700 text-xs font-bold min-h-11 px-4 py-2.5 rounded-xl flex items-center gap-2 transition-all disabled:opacity-50"
         >
           <RefreshCw className={`w-3.5 h-3.5 ${carregando ? 'animate-spin' : ''}`} />
           {carregando ? 'Carregando...' : 'Atualizar lista'}
@@ -332,7 +332,7 @@ export default function Pedidos() {
           type="button"
           onClick={() => exportarPedidosCsv(pedidosFiltrados)}
           disabled={pedidosFiltrados.length === 0}
-          className="bg-white border border-zinc-200 hover:bg-zinc-100 text-zinc-700 text-xs font-bold px-4 py-2.5 rounded-xl flex items-center justify-center gap-2 transition-all disabled:opacity-50"
+          className="bg-white border border-zinc-200 hover:bg-zinc-100 text-zinc-700 text-xs font-bold min-h-11 px-4 py-2.5 rounded-xl flex items-center justify-center gap-2 transition-all disabled:opacity-50"
         >
           <FileDown className="w-3.5 h-3.5" /> Exportar CSV ({pedidosFiltrados.length})
         </button>
@@ -347,7 +347,7 @@ export default function Pedidos() {
             key={f.id}
             type="button"
             onClick={() => setFiltro(f.id)}
-            className={`px-4 py-2 rounded-xl text-xs font-black uppercase tracking-wider whitespace-nowrap transition-all border ${
+            className={`min-h-11 px-4 py-2 rounded-xl text-xs font-black uppercase tracking-wider whitespace-nowrap transition-all border ${
               filtro === f.id
                 ? 'bg-zinc-900 border-zinc-900 text-white shadow-sm'
                 : 'bg-zinc-50 border-zinc-200 text-zinc-500 hover:text-zinc-800'
@@ -566,7 +566,7 @@ export default function Pedidos() {
                         href={`/dashboard/romaneio/${pedido.id}`}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1.5 bg-white border border-zinc-200 hover:bg-zinc-100 text-zinc-700 text-xs font-bold px-4 py-2.5 rounded-xl transition-all"
+                        className="inline-flex items-center gap-1.5 bg-white border border-zinc-200 hover:bg-zinc-100 text-zinc-700 text-xs font-bold min-h-11 px-4 py-2.5 rounded-xl transition-all"
                       >
                         <ClipboardList className="w-3.5 h-3.5" /> Romaneio
                       </a>
@@ -574,7 +574,7 @@ export default function Pedidos() {
                         href={`/dashboard/recibo/${pedido.id}`}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1.5 bg-white border border-zinc-200 hover:bg-zinc-100 text-zinc-700 text-xs font-bold px-4 py-2.5 rounded-xl transition-all"
+                        className="inline-flex items-center gap-1.5 bg-white border border-zinc-200 hover:bg-zinc-100 text-zinc-700 text-xs font-bold min-h-11 px-4 py-2.5 rounded-xl transition-all"
                       >
                         <Printer className="w-3.5 h-3.5" /> Imprimir recibo
                       </a>
@@ -592,7 +592,7 @@ export default function Pedidos() {
                           href={linkStatus}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="inline-flex items-center justify-center gap-1.5 bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold px-4 py-2.5 rounded-xl transition-all shadow-sm"
+                          className="inline-flex items-center justify-center gap-1.5 bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold min-h-11 px-4 py-2.5 rounded-xl transition-all shadow-sm"
                         >
                           <MessageCircle className="w-3.5 h-3.5" /> Avisar no WhatsApp: {status.texto.toLowerCase()}
                         </a>
@@ -602,7 +602,7 @@ export default function Pedidos() {
                           href={linkAvaliacao}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="inline-flex items-center justify-center gap-1.5 bg-white border border-amber-300 hover:bg-amber-50 text-amber-800 text-xs font-bold px-4 py-2.5 rounded-xl transition-all shadow-sm"
+                          className="inline-flex items-center justify-center gap-1.5 bg-white border border-amber-300 hover:bg-amber-50 text-amber-800 text-xs font-bold min-h-11 px-4 py-2.5 rounded-xl transition-all shadow-sm"
                         >
                           <Star className="w-3.5 h-3.5" /> Pedir avaliação no Google
                         </a>
