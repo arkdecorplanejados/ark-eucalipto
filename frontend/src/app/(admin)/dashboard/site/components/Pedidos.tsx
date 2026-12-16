@@ -14,9 +14,13 @@
 // 🖨️ RECIBO (2026-12-09): botão "Imprimir recibo" nos detalhes do
 // pedido abre /dashboard/recibo/[id] em nova aba, com o recibo
 // de entrega pronto para imprimir e assinar.
+// 💬 WHATSAPP POR STATUS (2026-12-16): botão nos detalhes abre o
+// WhatsApp do comprador com a mensagem pronta do status atual
+// (quem envia é o dono). Pedido ENTREGUE ganha também o botão
+// "Pedir avaliação no Google", com o link do perfil do pátio.
 
 import { useState, useEffect, useCallback } from 'react';
-import { ShoppingCart, RefreshCw, ChevronDown, ChevronUp, Store, Truck, Phone, Mail, Printer } from 'lucide-react';
+import { ShoppingCart, RefreshCw, ChevronDown, ChevronUp, Store, Truck, Phone, Mail, Printer, MessageCircle, Star } from 'lucide-react';
 import { apiFetch } from '@/services/api';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
@@ -53,6 +57,58 @@ function formatarData(iso: string | null): string {
   } catch {
     return '—';
   }
+}
+
+// 💬 Mensagens prontas de WhatsApp por status do pedido.
+// Textos curtos e profissionais, sem prazo inventado. O botão só
+// abre a conversa com o texto preenchido — quem envia é o dono.
+const ENDERECO_PATIO = 'Rua B, quadra A, lote 06, Ibirapuera, Vitória da Conquista - BA';
+const HORARIO_PATIO = 'segunda a sexta, das 8h às 18h, e sábado, das 8h às 12h';
+const LINK_AVALIACAO_GOOGLE = 'https://search.google.com/local/writereview?placeid=1807519300240881';
+
+// Telefone do comprador vem só com dígitos; pode ou não já ter o 55.
+function normalizarTelefoneWhatsApp(telefone: string | null | undefined): string | null {
+  const digitos = String(telefone || '').replace(/\D/g, '');
+  if (digitos.length >= 12 && digitos.startsWith('55')) return digitos;
+  if (digitos.length === 10 || digitos.length === 11) return `55${digitos}`;
+  return null;
+}
+
+function linkWhatsApp(telefone: string | null | undefined, mensagem: string): string | null {
+  const numero = normalizarTelefoneWhatsApp(telefone);
+  if (!numero) return null;
+  return `https://wa.me/${numero}?text=${encodeURIComponent(mensagem)}`;
+}
+
+function saudacao(nome: string | null | undefined): string {
+  const primeiroNome = String(nome || '').trim().split(/\s+/)[0];
+  return primeiroNome ? `Olá, ${primeiroNome}!` : 'Olá!';
+}
+
+// Retorna null para status sem mensagem pronta (aguardando
+// pagamento e cancelado ficam só com o "Chamar cliente").
+function mensagemPorStatus(pedido: any): string | null {
+  const ola = saudacao(pedido.comprador?.nome);
+  const numero = pedido.numero;
+  switch (pedido.status) {
+    case 'PAGAMENTO_CONFIRMADO':
+      return `${ola} Aqui é da Ark Eucalipto. O pagamento do seu pedido ${numero} foi confirmado. Obrigado pela compra! Avisamos por aqui assim que estiver pronto.`;
+    case 'EM_PREPARO':
+      return `${ola} Aqui é da Ark Eucalipto. Seu pedido ${numero} está em preparo. Avisamos por aqui assim que estiver pronto.`;
+    case 'PRONTO_RETIRADA':
+      return `${ola} Aqui é da Ark Eucalipto. Seu pedido ${numero} está pronto para retirada no nosso pátio: ${ENDERECO_PATIO}. Atendemos de ${HORARIO_PATIO}. Te esperamos!`;
+    case 'EM_ENTREGA':
+      return `${ola} Aqui é da Ark Eucalipto. Seu pedido ${numero} saiu para entrega. Qualquer dúvida, chama a gente por aqui.`;
+    case 'ENTREGUE':
+      return `${ola} Aqui é da Ark Eucalipto. Seu pedido ${numero} foi entregue. Obrigado pela confiança! Precisando de mais madeira, é só chamar.`;
+    default:
+      return null;
+  }
+}
+
+function mensagemAvaliacaoGoogle(pedido: any): string {
+  const ola = saudacao(pedido.comprador?.nome);
+  return `${ola} Aqui é da Ark Eucalipto. Obrigado por comprar com a gente (pedido ${pedido.numero})! Se puder, deixe sua avaliação honesta no Google — ajuda muito o nosso trabalho: ${LINK_AVALIACAO_GOOGLE}`;
 }
 
 export default function Pedidos() {
@@ -160,6 +216,15 @@ export default function Pedidos() {
         {pedidosFiltrados.map((pedido) => {
           const status = STATUS_LABEL[pedido.status] || { texto: pedido.status, classe: 'bg-zinc-50 text-zinc-700 border-zinc-200' };
           const aberto = expandido === pedido.id;
+          const mensagemStatus = mensagemPorStatus(pedido);
+          const linkStatus = mensagemStatus ? linkWhatsApp(pedido.comprador?.telefone, mensagemStatus) : null;
+          const linkAvaliacao = pedido.status === 'ENTREGUE'
+            ? linkWhatsApp(pedido.comprador?.telefone, mensagemAvaliacaoGoogle(pedido))
+            : null;
+          const linkChamarCliente = linkWhatsApp(
+            pedido.comprador?.telefone,
+            `Olá! Aqui é da Ark Eucalipto, sobre o pedido ${pedido.numero}.`
+          );
           return (
             <div key={pedido.id} className="bg-white border border-zinc-200 rounded-2xl shadow-sm overflow-hidden">
               <button
@@ -278,14 +343,16 @@ export default function Pedidos() {
                         {pedido.pagamento?.pagamentoId ? ` · MP #${pedido.pagamento.pagamentoId}` : ''}
                         {pedido.pagoEm ? ` · pago em ${formatarData(pedido.pagoEm)}` : ''}
                       </p>
-                      <a
-                        href={`https://wa.me/55${String(pedido.comprador?.telefone || '').replace(/\D/g, '')}?text=${encodeURIComponent(`Olá! Aqui é da Ark Eucalipto, sobre o pedido ${pedido.numero}.`)}`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1.5 text-emerald-700 font-bold underline underline-offset-2"
-                      >
-                        <Phone className="w-3.5 h-3.5" /> Chamar cliente no WhatsApp
-                      </a>
+                      {linkChamarCliente && (
+                        <a
+                          href={linkChamarCliente}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1.5 text-emerald-700 font-bold underline underline-offset-2"
+                        >
+                          <Phone className="w-3.5 h-3.5" /> Chamar cliente no WhatsApp
+                        </a>
+                      )}
                     </div>
                   </div>
 
@@ -316,6 +383,35 @@ export default function Pedidos() {
                       <Printer className="w-3.5 h-3.5" /> Imprimir recibo
                     </a>
                   </div>
+
+                  {/* 💬 Avisar o cliente no WhatsApp com a mensagem
+                      pronta do status atual; pedido entregue ganha
+                      também o pedido de avaliação no Google. Os
+                      botões só abrem a conversa — quem envia é o dono. */}
+                  {(linkStatus || linkAvaliacao) && (
+                    <div className="flex flex-col sm:flex-row gap-2">
+                      {linkStatus && (
+                        <a
+                          href={linkStatus}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center justify-center gap-1.5 bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold px-4 py-2.5 rounded-xl transition-all shadow-sm"
+                        >
+                          <MessageCircle className="w-3.5 h-3.5" /> Avisar no WhatsApp: {status.texto.toLowerCase()}
+                        </a>
+                      )}
+                      {linkAvaliacao && (
+                        <a
+                          href={linkAvaliacao}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center justify-center gap-1.5 bg-white border border-amber-300 hover:bg-amber-50 text-amber-800 text-xs font-bold px-4 py-2.5 rounded-xl transition-all shadow-sm"
+                        >
+                          <Star className="w-3.5 h-3.5" /> Pedir avaliação no Google
+                        </a>
+                      )}
+                    </div>
+                  )}
                 </div>
               )}
             </div>
