@@ -27,6 +27,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { ShoppingCart, RefreshCw, ChevronDown, ChevronUp, Store, Truck, Phone, Mail, Printer, MessageCircle, Star, Search, FileDown, ClipboardList } from 'lucide-react';
 import { apiFetch } from '@/services/api';
+import FichaClienteBotao from '../../components/FichaCliente';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
 
@@ -478,6 +479,8 @@ export default function Pedidos() {
                     <span className="flex flex-wrap gap-2 sm:ml-auto">
                       {/* 📋 Romaneio de separação do pátio: itens e
                           quantidades para conferir na separação. */}
+                      {/* 👤 Ficha do cliente: simulações, cotações e pedidos do telefone */}
+                      <FichaClienteBotao telefone={pedido.comprador?.telefone} nome={pedido.comprador?.nome} />
                       <a
                         href={`/dashboard/romaneio/${pedido.id}`}
                         target="_blank"
