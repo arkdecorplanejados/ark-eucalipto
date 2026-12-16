@@ -6,6 +6,8 @@ import { autenticarAdmin } from '../middleware/auth.js';
 // 🔒 ETAPA 3 SEGURANÇA (M1): limite de escritas públicas por IP
 // (ver backend/src/middleware/rateLimit.ts).
 import { publicWriteLimiter } from '../middleware/rateLimit.js';
+// 📍 A3 (Pacote Admin 8): origem da venda validada (link ?origem=).
+import { normalizarOrigemVenda } from '../lib/origem.js';
 
 const router = Router();
 
@@ -131,6 +133,9 @@ router.post('/', async (req: Request, res: Response, next: NextFunction) => {
     const location = req.body.location || req.body.origem || 'Não informada';
     const aiScore = req.body.aiScore || 0;
     const aiJustification = req.body.aiJustification || req.body.mensagem || null;
+    // 📍 A3: de onde o cliente veio (sessão do site). Campo
+    // separado de `location` (localidade/cidade do lead).
+    const origemVenda = normalizarOrigemVenda(req.body.origemVenda);
 
     const newLead = {
       companyName: nomeTratado,
@@ -142,6 +147,7 @@ router.post('/', async (req: Request, res: Response, next: NextFunction) => {
       status: 'NEW', 
       aiScore: aiScore,
       aiJustification: aiJustification || null,
+      origemVenda: origemVenda,
       createdAt: admin.firestore.FieldValue.serverTimestamp(), // ⚙️ ServerTimestamp nativo e seguro
       updatedAt: admin.firestore.FieldValue.serverTimestamp()
     };
