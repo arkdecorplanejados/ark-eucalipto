@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react';
 import { Mail, Copy, Check, Calendar, UserCheck, MessageSquare, MessageCircle, Trash2, CheckCircle, Clock, AlertCircle, Search, Target, Users, Eye, ArrowRight, History, FileDown, Truck } from 'lucide-react';
 import { apiFetch } from '@/services/api';
+import FichaClienteBotao from '../components/FichaCliente';
 
 interface Interacao {
   data: string;
@@ -26,9 +27,32 @@ interface LeadProspeccao {
 interface LeadNewsletter {
   id: string;
   email: string;
+  origem?: string;
   dataInscricao?: {
     _seconds: number;
-  };
+  } | string;
+}
+
+// 📬 Newsletter utilizável (Pacote Admin 6 — E3): e-mail válido
+// pelo mesmo formato que o servidor exige hoje. Registros
+// antigos fora do formato (ex.: "nao-e-email") aparecem marcados
+// como inválidos — nada é apagado por esta tela.
+const EMAIL_VALIDO = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+function dataNewsletter(item: LeadNewsletter): Date | null {
+  const bruto: any = item.dataInscricao;
+  if (!bruto) return null;
+  const d = typeof bruto === 'object' && bruto._seconds
+    ? new Date(bruto._seconds * 1000)
+    : new Date(bruto);
+  return Number.isFinite(d.getTime()) ? d : null;
+}
+
+function rotuloOrigemNewsletter(origem?: string): string {
+  if (origem === 'rodape') return 'Rodapé do site';
+  if (origem === 'popup') return 'Pop-up do site';
+  if (origem === 'site') return 'Site';
+  return 'Não registrada';
 }
 
 // 💬 Follow-up de lead no WhatsApp (2026-12-16): botão abre a
@@ -93,6 +117,7 @@ export default function LeadsPage() {
   
   // 📋 Estado de Cópia e Seleção
   const [leadSelecionado, setLeadSelecionado] = useState<LeadProspeccao | null>(null);
+  const [buscaNewsletter, setBuscaNewsletter] = useState('');
   const [copiado, setCopiado] = useState(false);
 
   // 📥 Busca unificada de dados reais do ecossistema Ark
@@ -115,13 +140,50 @@ export default function LeadsPage() {
       });
   }, []);
 
-  // 📋 Copiar lista de transmissão da newsletter separada por vírgulas
+  // 📬 Filtro da newsletter: busca por e-mail/origem sobre a
+  // lista carregada. Inválidos continuam visíveis (marcados),
+  // mas fora da cópia de transmissão.
+  const newsletterFiltrada = emailsNewsletter.filter(item => {
+    const termo = buscaNewsletter.trim().toLowerCase();
+    if (!termo) return true;
+    return String(item.email || '').toLowerCase().includes(termo)
+      || rotuloOrigemNewsletter(item.origem).toLowerCase().includes(termo);
+  });
+  const newsletterValidos = newsletterFiltrada.filter(item => EMAIL_VALIDO.test(String(item.email || '')));
+  const newsletterInvalidos = newsletterFiltrada.length - newsletterValidos.length;
+
+  // 📋 Copiar lista de transmissão (só e-mails válidos do filtro)
   const copiarListaNewsletter = () => {
-    if (emailsNewsletter.length === 0) return;
-    const listaTexto = emailsNewsletter.map(e => e.email).join(', ');
-    navigator.clipboard.writeText(listaTexto);
+    if (newsletterValidos.length === 0) return;
+    navigator.clipboard.writeText(newsletterValidos.map(e => e.email).join(', '));
     setCopiado(true);
     setTimeout(() => setCopiado(false), 2000);
+  };
+
+  // 📄 Exportar a newsletter filtrada em CSV (Excel brasileiro:
+  // separador ";" e BOM para os acentos abrirem certos).
+  const exportarNewsletterCsv = () => {
+    if (newsletterFiltrada.length === 0) return;
+    const campo = (v: string) => (/[";\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
+    const linhas = [
+      ['E-mail', 'Data de inscrição', 'Origem', 'Situação'].join(';'),
+      ...newsletterFiltrada.map(item => {
+        const data = dataNewsletter(item);
+        return [
+          campo(String(item.email || '')),
+          data ? data.toLocaleDateString('pt-BR') : '',
+          campo(rotuloOrigemNewsletter(item.origem)),
+          EMAIL_VALIDO.test(String(item.email || '')) ? 'Válido' : 'Inválido',
+        ].join(';');
+      }),
+    ];
+    const blob = new Blob(['\uFEFF' + linhas.join('\r\n')], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'newsletter-ark-eucalipto.csv';
+    a.click();
+    URL.revokeObjectURL(url);
   };
 
   // 📄 Função para gerar e descarregar o PDF do orçamento idêntico ao do cliente
@@ -427,6 +489,12 @@ export default function LeadsPage() {
                         <MessageCircle className="w-4 h-4" /> Chamar no WhatsApp
                       </a>
                     )}
+                    {/* 👤 Ficha do cliente: tudo que existe deste telefone */}
+                    <FichaClienteBotao
+                      telefone={leadSelecionado.phone}
+                      nome={leadSelecionado.contactName || leadSelecionado.companyName}
+                      className="mt-2 w-full bg-white border border-zinc-200 hover:bg-zinc-100 text-zinc-700 px-4 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider transition-all flex items-center justify-center gap-2 shadow-sm"
+                    />
                   </div>
 
                   <div className="space-y-2 text-xs">
@@ -449,46 +517,90 @@ export default function LeadsPage() {
       {/* 📊 CONTEÚDO DA ABA 2: LEADS DE CAPTURA DA NEWSLETTER INSTITUCIONAL */}
       {abaAtiva === 'newsletter' && (
         <div className="space-y-4">
-          <div className="flex justify-between items-center border border-zinc-100 bg-zinc-50/50 rounded-xl p-4">
-            <p className="text-xs text-zinc-500 font-medium">Gere listas de transmissão unificadas para envio em lote de informativos rurais e tabelas brutas de pátio.</p>
-            <button
-              onClick={copiarListaNewsletter}
-              disabled={emailsNewsletter.length === 0}
-              className="inline-flex h-9 items-center gap-2 bg-zinc-950 hover:bg-zinc-800 disabled:bg-zinc-100 disabled:text-zinc-400 text-white font-bold text-[10px] uppercase tracking-wider px-4 rounded-xl transition-all shadow-sm whitespace-nowrap"
-            >
-              {copiado ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-              {copiado ? 'Copiado!' : `Copiar Lista (${emailsNewsletter.length})`}
-            </button>
+          <div className="border border-zinc-100 bg-zinc-50/50 rounded-xl p-4 space-y-3">
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+              <p className="text-xs text-zinc-500 font-medium">
+                Inscritos do site para informativos e tabelas de preço.
+                {' '}{newsletterValidos.length} válido(s)
+                {newsletterInvalidos > 0 ? ` · ${newsletterInvalidos} inválido(s) marcado(s) na lista (nada é apagado aqui)` : ''}.
+              </p>
+              <div className="flex flex-wrap gap-2 shrink-0">
+                <button
+                  onClick={copiarListaNewsletter}
+                  disabled={newsletterValidos.length === 0}
+                  className="inline-flex h-9 items-center gap-2 bg-zinc-950 hover:bg-zinc-800 disabled:bg-zinc-100 disabled:text-zinc-400 text-white font-bold text-[10px] uppercase tracking-wider px-4 rounded-xl transition-all shadow-sm whitespace-nowrap"
+                >
+                  {copiado ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                  {copiado ? 'Copiado!' : `Copiar válidos (${newsletterValidos.length})`}
+                </button>
+                <button
+                  onClick={exportarNewsletterCsv}
+                  disabled={newsletterFiltrada.length === 0}
+                  className="inline-flex h-9 items-center gap-2 bg-white border border-zinc-200 hover:bg-zinc-100 disabled:opacity-50 text-zinc-700 font-bold text-[10px] uppercase tracking-wider px-4 rounded-xl transition-all shadow-sm whitespace-nowrap"
+                >
+                  <FileDown className="w-3.5 h-3.5" /> Exportar CSV ({newsletterFiltrada.length})
+                </button>
+              </div>
+            </div>
+            <div className="relative w-full md:w-80">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400 w-4 h-4" />
+              <input
+                type="text"
+                placeholder="Buscar por e-mail ou origem..."
+                value={buscaNewsletter}
+                onChange={e => setBuscaNewsletter(e.target.value)}
+                className="w-full p-2.5 pl-10 bg-white border rounded-xl text-xs focus:outline-none"
+              />
+            </div>
           </div>
 
-          <div className="overflow-hidden border border-zinc-200 rounded-2xl bg-white shadow-sm">
-            <table className="w-full text-left border-collapse">
+          <div className="overflow-x-auto border border-zinc-200 rounded-2xl bg-white shadow-sm">
+            <table className="w-full text-left border-collapse min-w-[560px]">
               <thead>
                 <tr className="bg-zinc-50 border-b border-zinc-200 text-[10px] font-black text-zinc-400 uppercase tracking-widest">
                   <th className="p-4">E-mail de Contato Capturado</th>
                   <th className="p-4">Data de Ingresso</th>
+                  <th className="p-4">Origem</th>
+                  <th className="p-4">Situação</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-zinc-100 text-xs font-semibold text-zinc-700">
-                {emailsNewsletter.length > 0 ? (
-                  emailsNewsletter.map((item, idx) => (
-                    <tr key={item.id || idx} className="hover:bg-zinc-50/40 transition-colors">
-                      <td className="p-4 flex items-center gap-2.5 font-mono text-zinc-900 select-all">
-                        <Mail className="w-4 h-4 text-zinc-300" />
-                        {item.email}
-                      </td>
-                      <td className="p-4 text-zinc-400 inline-flex items-center gap-1.5 font-normal">
-                        <Calendar className="w-3.5 h-3.5 text-zinc-300" />
-                        {item.dataInscricao?._seconds 
-                          ? new Date(item.dataInscricao._seconds * 1000).toLocaleDateString('pt-BR')
-                          : new Date().toLocaleDateString('pt-BR')
-                        }
-                      </td>
-                    </tr>
-                  ))
+                {newsletterFiltrada.length > 0 ? (
+                  newsletterFiltrada.map((item, idx) => {
+                    const valido = EMAIL_VALIDO.test(String(item.email || ''));
+                    const data = dataNewsletter(item);
+                    return (
+                      <tr key={item.id || idx} className={`hover:bg-zinc-50/40 transition-colors ${valido ? '' : 'bg-rose-50/50'}`}>
+                        <td className="p-4">
+                          <span className="flex items-center gap-2.5 font-mono text-zinc-900 select-all break-all">
+                            <Mail className="w-4 h-4 text-zinc-300 shrink-0" />
+                            {item.email}
+                          </span>
+                        </td>
+                        <td className="p-4 text-zinc-400 font-normal whitespace-nowrap">
+                          <span className="inline-flex items-center gap-1.5">
+                            <Calendar className="w-3.5 h-3.5 text-zinc-300" />
+                            {data ? data.toLocaleDateString('pt-BR') : '—'}
+                          </span>
+                        </td>
+                        <td className="p-4 text-zinc-500 font-normal whitespace-nowrap">{rotuloOrigemNewsletter(item.origem)}</td>
+                        <td className="p-4 whitespace-nowrap">
+                          {valido ? (
+                            <span className="text-[9px] font-black bg-emerald-50 text-emerald-700 border border-emerald-200 px-1.5 py-0.5 rounded uppercase">Válido</span>
+                          ) : (
+                            <span className="text-[9px] font-black bg-rose-50 text-rose-700 border border-rose-200 px-1.5 py-0.5 rounded uppercase">Inválido</span>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })
                 ) : (
                   <tr>
-                    <td colSpan={2} className="p-12 text-center text-zinc-400 font-normal">Nenhum lead preencheu o campo da newsletter no site até o momento.</td>
+                    <td colSpan={4} className="p-12 text-center text-zinc-400 font-normal">
+                      {buscaNewsletter.trim()
+                        ? `Nenhum inscrito encontrado para "${buscaNewsletter.trim()}".`
+                        : 'Nenhum lead preencheu o campo da newsletter no site até o momento.'}
+                    </td>
                   </tr>
                 )}
               </tbody>
