@@ -36,7 +36,7 @@ export default function NewsletterPopup() {
       const resposta = await fetch(`${apiUrl}/api/leads/newsletter`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: email.trim().toLowerCase() }),
+        body: JSON.stringify({ email: email.trim().toLowerCase(), origem: 'popup' }),
       });
 
       if (!resposta.ok) {
