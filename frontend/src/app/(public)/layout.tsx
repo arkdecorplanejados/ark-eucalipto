@@ -18,27 +18,24 @@ import {
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
   alternates: { canonical: '/' },
-  title: 'Ark Eucalipto | Eucalipto In Natura, Mourões e Lenha Premium',
+  title: 'Ark Eucalipto | Mourões In Natura e Tratado em Vitória da Conquista',
   description:
-    'Especialistas em eucalipto in natura de alta durabilidade para cercas, mourões rurais e fornecimento de lenha selecionada em Vitória da Conquista - BA.',
+    'Mourões de eucalipto in natura a partir de R$ 7,00 e tratado autoclavado em Vitória da Conquista (BA). Retirada no pátio ou entrega para todo o Brasil.',
   keywords: [
-    'Ark',
-    'Eucalipto',
-    'Lenha',
     'Ark Eucalipto',
-    'Eucalipto tratado',
     'Mourões de eucalipto',
-    'Lenha para pizzaria',
-    'Lenha para lareira',
-    'Madeira tratada',
+    'Eucalipto in natura',
+    'Eucalipto tratado',
+    'Mourão autoclavado',
+    'Escora de eucalipto',
     'Madeireira Vitória da Conquista',
   ],
   // 🟢 SEO (A7): imagem de compartilhamento 1200x630 — sem ela o
   // cartão do site no WhatsApp/Instagram/Facebook saía sem imagem.
   openGraph: {
-    title: 'Ark Eucalipto | Eucalipto In Natura, Mourões e Lenha Premium',
+    title: 'Ark Eucalipto | Mourões In Natura e Tratado em Vitória da Conquista',
     description:
-      'Especialistas em eucalipto in natura de alta durabilidade para cercas, mourões rurais e fornecimento de lenha selecionada em Vitória da Conquista - BA.',
+      'Mourões de eucalipto in natura a partir de R$ 7,00 e tratado autoclavado em Vitória da Conquista (BA). Retirada no pátio ou entrega para todo o Brasil.',
     url: SITE_URL,
     siteName: 'Ark Eucalipto',
     locale: 'pt_BR',
@@ -54,9 +51,9 @@ export const metadata: Metadata = {
   },
   twitter: {
     card: 'summary_large_image',
-    title: 'Ark Eucalipto | Eucalipto In Natura, Mourões e Lenha Premium',
+    title: 'Ark Eucalipto | Mourões In Natura e Tratado em Vitória da Conquista',
     description:
-      'Especialistas em eucalipto in natura de alta durabilidade para cercas, mourões rurais e fornecimento de lenha selecionada em Vitória da Conquista - BA.',
+      'Mourões de eucalipto in natura a partir de R$ 7,00 e tratado autoclavado em Vitória da Conquista (BA). Retirada no pátio ou entrega para todo o Brasil.',
     images: [OG_IMAGE],
   },
 };
