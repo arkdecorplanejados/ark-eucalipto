@@ -4,6 +4,8 @@ import { useState, useEffect } from 'react';
 import dynamic from 'next/dynamic';
 import Header from '@/components/Header';
 import BannerAviso from '@/components/BannerAviso';
+// 📍 A3 (Pacote Admin 8): captura ?origem=/utm_source na chegada.
+import { capturarOrigemDaUrl } from '@/lib/origem';
 import Footer from '@/components/Footer';
 // 🟢 ETAPA 4: Carrinho disponível em todas as páginas públicas
 import { CarrinhoProvider } from '@/contexts/CarrinhoContext';
@@ -28,6 +30,8 @@ export default function PublicLayout({ children }: { children: React.ReactNode }
   const [config, setConfig] = useState<any>(CONFIG_LAYOUT_FALLBACK);
 
   useEffect(() => {
+    // 📍 A3: guarda a origem da visita na sessão (primeira vence).
+    capturarOrigemDaUrl();
     const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
 
     fetch(`${apiUrl}/api/site/config`)
