@@ -63,6 +63,15 @@ function formatarDataCurta(iso: string | null): string {
 
 const somenteDigitos = (v: string) => (v || '').replace(/\D/g, '');
 
+// 🗺️ D3 (Pacote Admin 7): compara cidade sem acento/caixa
+// ("Vitória da Conquista" == "vitoria da conquista").
+const normalizarCidade = (v: string) =>
+  (v || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim()
+    .toLowerCase();
+
 function formatarCep(cep: string): string {
   const d = somenteDigitos(cep);
   return d.length === 8 ? `${d.slice(0, 5)}-${d.slice(5)}` : cep || '—';
@@ -310,6 +319,23 @@ export default function CotacoesFrete() {
 
   const cotacoesFiltradas = cotacoes.filter((c) => filtro === 'TODAS' || c.statusCalculado === filtro);
 
+  // 🗺️ D3: últimas cotações para a cidade/UF digitada no
+  // formulário, como referência de valor. Só mostra — nunca
+  // preenche o valor automaticamente.
+  const cidadeDigitada = normalizarCidade(form.cidade);
+  const ufDigitada = form.uf.trim().toUpperCase();
+  const referenciasRegiao =
+    cidadeDigitada.length >= 3
+      ? cotacoes
+          .filter(
+            (c) =>
+              normalizarCidade(c.destino?.cidade || '') === cidadeDigitada &&
+              (!ufDigitada || (c.destino?.uf || '').toUpperCase() === ufDigitada)
+          )
+          .slice(0, 5)
+      : [];
+  const valoresReferencia = referenciasRegiao.map((c) => c.valorCentavos || 0).filter((v) => v > 0);
+
   return (
     <div className="space-y-6 animate-fadeIn text-zinc-800">
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
@@ -508,6 +534,25 @@ export default function CotacoesFrete() {
               className={inputClasse}
             />
           </div>
+          {referenciasRegiao.length > 0 && (
+            <div className="sm:col-span-2 bg-sky-50 border border-sky-200 rounded-xl p-3.5 space-y-1.5">
+              <p className="text-[10px] font-black uppercase tracking-wider text-sky-800">
+                🗺️ Referência — últimas cotações para {form.cidade.trim()}{ufDigitada ? `/${ufDigitada}` : ''}
+                {valoresReferencia.length > 1 &&
+                  ` · de ${formatarReais(Math.min(...valoresReferencia))} a ${formatarReais(Math.max(...valoresReferencia))}`}
+              </p>
+              {referenciasRegiao.map((c) => (
+                <p key={c.id} className="text-xs text-sky-900">
+                  <span className="font-black">{formatarReais(c.valorCentavos || 0)}</span>
+                  {' · '}{formatarDataCurta(c.criadoEm)}
+                  {c.pesoToneladas ? ` · ${String(c.pesoToneladas).replace('.', ',')} t` : ''}
+                  {' · '}{(STATUS_PILULA[c.statusCalculado]?.texto || c.statusCalculado || '').toLowerCase()}
+                  {c.itensResumo ? ` · ${c.itensResumo}` : ''}
+                </p>
+              ))}
+              <p className="text-[11px] text-sky-700">Só referência do histórico — confira o valor atual antes de gerar o código.</p>
+            </div>
+          )}
           <div className="sm:col-span-2">
             <label htmlFor="frete-itens" className={rotuloClasse}>Resumo dos produtos</label>
             <textarea
