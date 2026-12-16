@@ -9,7 +9,7 @@
 
 import { db } from './firebase.js';
 
-export type TipoAuditoria = 'PRECO_PRODUTO' | 'STATUS_PEDIDO';
+export type TipoAuditoria = 'PRECO_PRODUTO' | 'STATUS_PEDIDO' | 'EXCLUSAO_LEAD';
 
 export interface EventoAuditoria {
   tipo: TipoAuditoria;
