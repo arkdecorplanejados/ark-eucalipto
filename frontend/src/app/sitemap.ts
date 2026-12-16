@@ -24,6 +24,7 @@ const ULTIMA_ALTERACAO: Record<string, string> = {
   '/rodovias': '2026-12-06',
   '/contato': '2026-06-30',
   '/faq': '2026-12-06',
+  '/guia-de-bitolas': '2026-12-15',
   '/politica-de-privacidade': '2026-07-06',
   '/politica-de-devolucao': '2026-12-06',
 };
@@ -83,6 +84,12 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       lastModified: ULTIMA_ALTERACAO['/faq'],
       changeFrequency: 'monthly',
       priority: 0.7,
+    },
+    {
+      url: `${baseUrl}/guia-de-bitolas`,
+      lastModified: ULTIMA_ALTERACAO['/guia-de-bitolas'],
+      changeFrequency: 'monthly',
+      priority: 0.8,
     },
     {
       url: `${baseUrl}/contato`,
