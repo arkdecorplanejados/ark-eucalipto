@@ -2,6 +2,8 @@
 
 import { useState, useEffect } from 'react';
 import { Send, CheckCircle2, ShieldCheck, TreePine, Sparkles } from 'lucide-react';
+// 📍 A3 (Pacote Admin 8): origem da venda guardada na sessão.
+import { lerOrigemSessao } from '@/lib/origem';
 
 export default function ContatoPage() {
   const [nome, setNome] = useState('');
@@ -98,6 +100,8 @@ export default function ContatoPage() {
       categoria,
       origem: rastreio.origem,
       utm_source: rastreio.utmSource,
+      // 📍 A3: canal normalizado (?origem=/utm_source da chegada).
+      origemVenda: lerOrigemSessao(),
       status: 'novo',
       mensagem,
       dataCriacao: new Date().toISOString().split('T')[0],
