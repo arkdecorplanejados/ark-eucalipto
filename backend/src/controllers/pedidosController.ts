@@ -36,6 +36,10 @@ import { abaterEstoqueDoPedido, estornarEstoqueDoPedido, STATUS_PAGO } from '../
 import { enviarConfirmacaoPagamento } from '../lib/email.js';
 import { alertarPedidoPago } from '../lib/telegram.js';
 import { normalizarCodigo, codigoExpirado, destinoConfere, liberarCodigoFreteDoPedido } from '../lib/frete.js';
+// 📍 A3 + 🕐 B4 (Pacote Admin 8): origem da venda validada e
+// linha do tempo do pedido (eventos a partir de agora).
+import { normalizarOrigemVenda } from '../lib/origem.js';
+import { montarEventoPedido, registrarEventoPedido } from '../lib/eventosPedido.js';
 
 // Express 5 tipa req.params como string | string[]; normaliza para string.
 const paramTexto = (valor: string | string[] | undefined): string =>
@@ -113,17 +117,25 @@ function mascararCpf(cpf: string): string {
 
 // O que o site e o painel podem ver do pedido: CPF mascarado e
 // carimbos de data convertidos para string ISO.
-function publicarPedido(id: string, dados: any) {
-  const { comprador, ...resto } = dados || {};
+// 🕐 B4: a linha do tempo (`eventos`) é do painel — a rota
+// pública do cliente não a recebe. Só a listagem e a mudança
+// de status (ambas admin) pedem incluirEventos.
+function publicarPedido(id: string, dados: any, opcoes: { incluirEventos?: boolean } = {}) {
+  const { comprador, eventos, ...resto } = dados || {};
+  const paraISO = (v: any) => (v?.toDate ? v.toDate().toISOString() : v || null);
   return {
     id,
     ...resto,
+    ...(opcoes.incluirEventos ? { eventos: Array.isArray(eventos) ? eventos : [] } : {}),
     comprador: comprador
       ? { ...comprador, cpf: mascararCpf(comprador.cpf || '') }
       : comprador,
-    criadoEm: dados?.criadoEm?.toDate ? dados.criadoEm.toDate().toISOString() : dados?.criadoEm || null,
-    atualizadoEm: dados?.atualizadoEm?.toDate ? dados.atualizadoEm.toDate().toISOString() : dados?.atualizadoEm || null,
-    pagoEm: dados?.pagoEm?.toDate ? dados.pagoEm.toDate().toISOString() : dados?.pagoEm || null,
+    criadoEm: paraISO(dados?.criadoEm),
+    atualizadoEm: paraISO(dados?.atualizadoEm),
+    pagoEm: paraISO(dados?.pagoEm),
+    emailConfirmacaoEnviadoEm: paraISO(dados?.emailConfirmacaoEnviadoEm),
+    estoqueAbatidoEm: paraISO(dados?.estoqueAbatidoEm),
+    estoqueEstornadoEm: paraISO(dados?.estoqueEstornadoEm),
   };
 }
 
@@ -163,7 +175,11 @@ class ErroCodigoFrete extends Error {}
 // abaixo). Retirada ignora o código.
 export const criarPedido = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
   try {
-    const { itens, comprador, entrega, endereco, observacoes, codigoFrete } = req.body || {};
+    const { itens, comprador, entrega, endereco, observacoes, codigoFrete, origemVenda } = req.body || {};
+    // 📍 A3: origem da venda (link ?origem= guardado na sessão do
+    // site). Valor desconhecido vira 'outro', ausente vira null —
+    // nunca barra a compra.
+    const origemPedido = normalizarOrigemVenda(origemVenda);
 
     // --- Validação do comprador ---
     if (!comprador || typeof comprador.nome !== 'string' || comprador.nome.trim().length < 2) {
@@ -267,7 +283,10 @@ export const criarPedido = async (req: Request, res: Response, next: NextFunctio
     //   freteACombinar = false, sem código. Retirada é sempre grátis.
     // O número é gerado uma vez aqui (estável se a transação repetir).
     const numeroPedido = gerarNumeroPedido();
-    const montarPedido = (frete: { freteCentavos: number; freteCodigo: string | null; freteCotacaoId: string | null; freteACombinar: boolean }) => ({
+    const montarPedido = (
+      frete: { freteCentavos: number; freteCodigo: string | null; freteCotacaoId: string | null; freteACombinar: boolean },
+      origemFinal: string | null = origemPedido
+    ) => ({
       numero: numeroPedido,
       status: 'AGUARDANDO_PAGAMENTO' as StatusPedido,
       itens: itensValidados,
@@ -286,6 +305,10 @@ export const criarPedido = async (req: Request, res: Response, next: NextFunctio
       },
       endereco: enderecoFinal,
       observacoes: String(observacoes || '').trim().slice(0, 500),
+      // 📍 A3: de onde o cliente veio (null = direto/não registrada).
+      origemVenda: origemFinal,
+      // 🕐 B4: primeiro evento da linha do tempo.
+      eventos: [montarEventoPedido('CRIADO', 'Pedido criado no site')],
       pagamento: null,
       criadoEm: admin.firestore.FieldValue.serverTimestamp(),
       atualizadoEm: admin.firestore.FieldValue.serverTimestamp(),
@@ -327,12 +350,17 @@ export const criarPedido = async (req: Request, res: Response, next: NextFunctio
           throw new ErroCodigoFrete('Código de frete inválido ou expirado.');
         }
         // 2) Escritas: pedido + código marcado como usado.
-        tx.set(pedidoRef, montarPedido({
-          freteCentavos: valorCentavos,
-          freteCodigo: codigo,
-          freteCotacaoId: codigo,
-          freteACombinar: false,
-        }));
+        tx.set(pedidoRef, montarPedido(
+          {
+            freteCentavos: valorCentavos,
+            freteCodigo: codigo,
+            freteCotacaoId: codigo,
+            freteACombinar: false,
+          },
+          // 📍 A3: sem origem na sessão, herda a da cotação de frete
+          // (campo manual do painel) — a venda veio daquela conversa.
+          origemPedido || normalizarOrigemVenda(cotacao.origemVenda)
+        ));
         tx.update(cotacaoRef, {
           status: 'USADA',
           pedidoId: pedidoRef.id,
@@ -567,7 +595,7 @@ export const acompanharPedido = async (req: Request, res: Response, next: NextFu
 export const listarPedidos = async (_req: Request, res: Response, next: NextFunction): Promise<void> => {
   try {
     const snapshot = await db.collection('pedidos').orderBy('criadoEm', 'desc').limit(100).get();
-    const pedidos = snapshot.docs.map((doc) => publicarPedido(doc.id, doc.data()));
+    const pedidos = snapshot.docs.map((doc) => publicarPedido(doc.id, doc.data(), { incluirEventos: true }));
     res.status(200).json(pedidos);
   } catch (error) {
     next(error);
@@ -594,21 +622,41 @@ export const atualizarStatusPedido = async (req: Request, res: Response, next: N
       status,
       atualizadoEm: admin.firestore.FieldValue.serverTimestamp(),
     });
+    // 🕐 B4: mudança de status entra na linha do tempo (só quando
+    // muda de verdade; registrar nunca quebra a operação).
+    if (status !== statusAnterior) {
+      await registrarEventoPedido(
+        paramTexto(req.params.id),
+        'STATUS',
+        `Status alterado para ${status}`,
+        statusAnterior ? `Antes: ${statusAnterior} (painel)` : 'Painel'
+      );
+    }
     const atualizado = await docRef.get();
     const pedidoAtual = atualizado.data() as any;
     // 🟢 ESTOQUE: entrou no conjunto "pago" -> abate (idempotente);
     // saiu de "pago" para CANCELADO -> estorna (idempotente).
     if (STATUS_PAGO.includes(status) && !STATUS_PAGO.includes(statusAnterior)) {
-      try { await abaterEstoqueDoPedido(paramTexto(req.params.id), pedidoAtual); } catch (e) { console.error('⚠️ Falha ao abater estoque do pedido:', e); }
+      await registrarEventoPedido(paramTexto(req.params.id), 'PAGAMENTO_CONFIRMADO', 'Pagamento confirmado manualmente no painel');
+      try {
+        const abateu = await abaterEstoqueDoPedido(paramTexto(req.params.id), pedidoAtual);
+        if (abateu) await registrarEventoPedido(paramTexto(req.params.id), 'ESTOQUE_ABATIDO', 'Estoque abatido');
+      } catch (e) { console.error('⚠️ Falha ao abater estoque do pedido:', e); }
       // ✉️ E-MAIL: o pedido entrou no conjunto "pago" pela mão do
       // admin (ex.: confirmação manual) — envia a confirmação de
       // pagamento (idempotente; não reenvia se já foi enviado).
-      try { await enviarConfirmacaoPagamento(paramTexto(req.params.id), pedidoAtual); } catch (e) { console.error('⚠️ Falha ao enviar e-mail de confirmação do pedido:', e); }
+      try {
+        const envio = await enviarConfirmacaoPagamento(paramTexto(req.params.id), pedidoAtual);
+        if (envio.enviado) await registrarEventoPedido(paramTexto(req.params.id), 'EMAIL_ENVIADO', 'E-mail de confirmação enviado');
+      } catch (e) { console.error('⚠️ Falha ao enviar e-mail de confirmação do pedido:', e); }
       // 🔔 H2: aviso de pedido pago no Telegram (nunca quebra a
       // mudança de status — telegram.ts não lança exceção).
       await alertarPedidoPago(pedidoAtual, 'painel');
     } else if (status === 'CANCELADO' && STATUS_PAGO.includes(statusAnterior)) {
-      try { await estornarEstoqueDoPedido(paramTexto(req.params.id), pedidoAtual); } catch (e) { console.error('⚠️ Falha ao estornar estoque do pedido:', e); }
+      try {
+        const estornou = await estornarEstoqueDoPedido(paramTexto(req.params.id), pedidoAtual);
+        if (estornou) await registrarEventoPedido(paramTexto(req.params.id), 'ESTOQUE_ESTORNADO', 'Estoque devolvido (cancelamento)');
+      } catch (e) { console.error('⚠️ Falha ao estornar estoque do pedido:', e); }
     }
     // 🚚 FRETE: pedido cancelado ANTES do pagamento -> libera o código
     // da cotação (se não expirado), para o cliente comprar de novo
@@ -617,7 +665,9 @@ export const atualizarStatusPedido = async (req: Request, res: Response, next: N
     if (status === 'CANCELADO' && statusAnterior === 'AGUARDANDO_PAGAMENTO') {
       try { await liberarCodigoFreteDoPedido(paramTexto(req.params.id), pedidoAtual); } catch (e) { console.error('⚠️ Falha ao liberar código de frete do pedido:', e); }
     }
-    res.status(200).json(publicarPedido(docRef.id, atualizado.data()));
+    // Relê para a resposta já trazer os eventos recém-gravados.
+    const final = await docRef.get();
+    res.status(200).json(publicarPedido(docRef.id, final.data(), { incluirEventos: true }));
   } catch (error) {
     next(error);
   }
@@ -647,6 +697,8 @@ export const reenviarConfirmacao = async (req: Request, res: Response, next: Nex
       res.status(502).json({ error: `Não foi possível enviar o e-mail: ${resultado.motivo || 'falha no envio'}.` });
       return;
     }
+    // 🕐 B4: reenvio também entra na linha do tempo.
+    await registrarEventoPedido(id, 'EMAIL_ENVIADO', 'E-mail de confirmação reenviado');
     res.status(200).json({ message: 'Confirmação reenviada.', emailId: resultado.emailId || null });
   } catch (error) {
     next(error);
@@ -795,13 +847,21 @@ export const webhookMercadoPago = async (req: Request, res: Response, next: Next
         // trava estoqueAbatido). O try/catch é proposital: a confirmação
         // do pagamento NÃO pode falhar por causa do estoque — se o abate
         // falhar aqui, o reparo é POST /api/estoque/abater-pedido/:id.
-        try { await abaterEstoqueDoPedido(pedidoId, pedido); }
+        // 🕐 B4: pagamento confirmado entra na linha do tempo.
+        await registrarEventoPedido(pedidoId, 'PAGAMENTO_CONFIRMADO', 'Pagamento confirmado via Pix (Mercado Pago)');
+        try {
+          const abateu = await abaterEstoqueDoPedido(pedidoId, pedido);
+          if (abateu) await registrarEventoPedido(pedidoId, 'ESTOQUE_ABATIDO', 'Estoque abatido');
+        }
         catch (e) { console.error(`⚠️ Pedido ${pedido.numero}: pagamento confirmado, mas o abate de estoque falhou:`, e); }
         // ✉️ E-MAIL: confirmação de pagamento para o cliente
         // (idempotente pela trava emailConfirmacaoEnviadoEm). O
         // try/catch é proposital: a confirmação do pagamento NÃO
         // pode falhar por causa do e-mail.
-        try { await enviarConfirmacaoPagamento(pedidoId, pedido); }
+        try {
+          const envio = await enviarConfirmacaoPagamento(pedidoId, pedido);
+          if (envio.enviado) await registrarEventoPedido(pedidoId, 'EMAIL_ENVIADO', 'E-mail de confirmação enviado');
+        }
         catch (e) { console.error(`⚠️ Pedido ${pedido.numero}: pagamento confirmado, mas o e-mail de confirmação falhou:`, e); }
         // 🔔 H2: aviso imediato de Pix confirmado no Telegram.
         // Só aqui dentro da transição AGUARDANDO -> CONFIRMADO,
