@@ -133,6 +133,18 @@ export default function DashboardLayout({
       ),
     },
     {
+      // 🛡️ J1: Configurações ganha item no menu (a página existia
+      // órfã, sem caminho para chegar nela).
+      nome: 'Configurações',
+      href: '/dashboard/configuracoes',
+      icone: (
+        <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
+          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+        </svg>
+      ),
+    },
+    {
       nome: 'Gerenciar Site',
       href: '/dashboard/site',
       icone: (
@@ -242,11 +254,11 @@ export default function DashboardLayout({
         }`}
       >
         {/* NAVBAR SUPERIOR */}
-        <header className="h-16 bg-white border-b border-stone-200 flex items-center justify-between px-6 sticky top-0 z-10 shadow-sm shadow-stone-100/40">
+        <header className="h-16 bg-white border-b border-stone-200 flex items-center justify-between px-4 sm:px-6 sticky top-0 z-10 shadow-sm shadow-stone-100/40">
           <div className="flex items-center gap-4">
             <button
               onClick={() => setSidebarAberta(!sidebarAberta)}
-              className="p-2 rounded-xl text-emerald-950 hover:bg-emerald-50 active:scale-95 border border-stone-200 hover:border-emerald-100 transition-all duration-200"
+              className="min-h-11 min-w-11 flex items-center justify-center rounded-xl text-emerald-950 hover:bg-emerald-50 active:scale-95 border border-stone-200 hover:border-emerald-100 transition-all duration-200"
               aria-label="Alternar Menu"
             >
               <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -266,7 +278,7 @@ export default function DashboardLayout({
             <button 
               type="button"
               onClick={handleSairDoSistema}
-              className="text-xs font-bold text-emerald-800 hover:text-white border border-emerald-200 hover:bg-emerald-600 px-4 py-2 rounded-xl transition-all duration-200"
+              className="min-h-11 text-xs font-bold text-emerald-800 hover:text-white border border-emerald-200 hover:bg-emerald-600 px-3 sm:px-4 rounded-xl transition-all duration-200"
             >
               Sair do Sistema
             </button>
@@ -274,7 +286,7 @@ export default function DashboardLayout({
         </header>
 
         {/* CONTEÚDO INTERNO */}
-        <main className="p-4 sm:p-6 md:p-8 flex-1 min-w-0 w-full animate-fadeIn">
+        <main className="p-3 sm:p-6 md:p-8 flex-1 min-w-0 w-full max-w-full overflow-x-clip animate-fadeIn">
           {children}
         </main>
       </div>
