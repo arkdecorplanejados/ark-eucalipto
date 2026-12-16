@@ -6,6 +6,10 @@ import { apiFetch } from '@/services/api';
 import Estoque from './Estoque';
 import type { ResumoEstoque, AbrirFormulario } from './Estoque';
 import { mapearCategoria, mapearEtiqueta } from '@/lib/produtos-padrao';
+// 🏷️ G3 (Pacote Admin 10): promoção com prazo — mesma regra do
+// site e do servidor (status/validação espelhados).
+import { statusPromocao, formatarDataCompleta } from '@/lib/promocao';
+import { precoTextoParaCentavos, formatarCentavos } from '@/lib/precos';
 
 interface ProdutoVitrine {
   id: string;
@@ -15,6 +19,10 @@ interface ProdutoVitrine {
   imagemUrl: string;
   preco: string;
   etiqueta?: '' | 'promocao' | 'baixou-preco';
+  // 🏷️ G3: promoção com prazo ('' = sem promoção/sem limite).
+  precoPromocional?: string;
+  promocaoInicio?: string;
+  promocaoFim?: string;
   visivel?: boolean;
 }
 
@@ -70,6 +78,9 @@ export default function ProdutosComponent() {
         // Vazio = "Sob Consulta" no servidor e na página pública.
         preco: (p.preco || '').trim() ? (p.preco || '').trim() : 'Sob Consulta',
         etiqueta: p.etiqueta || '',
+        precoPromocional: (p.precoPromocional || '').trim(),
+        promocaoInicio: (p.promocaoInicio || '').trim(),
+        promocaoFim: (p.promocaoFim || '').trim(),
         visivel: p.visivel !== false,
       }));
       const payload = { ...configAtual, produtosVitrine: produtosNuvem };
@@ -118,6 +129,9 @@ export default function ProdutosComponent() {
         imagemUrl: String(p.imagemUrl || ''),
         preco: String(p.preco || ''),
         etiqueta: mapearEtiqueta(p.etiqueta) ?? '',
+        precoPromocional: String(p.precoPromocional || ''),
+        promocaoInicio: String(p.promocaoInicio || ''),
+        promocaoFim: String(p.promocaoFim || ''),
         visivel: p.visivel !== false,
       })));
     } catch (error) {
@@ -154,7 +168,7 @@ export default function ProdutosComponent() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const [novo, setNovo] = useState({ titulo: '', categoria: 'INNATURA' as 'INNATURA' | 'TRATADO' | 'RURAL' | 'LENHA', descricao: '', imagemUrl: '', preco: '', etiqueta: '' as '' | 'promocao' | 'baixou-preco' });
+  const [novo, setNovo] = useState({ titulo: '', categoria: 'INNATURA' as 'INNATURA' | 'TRATADO' | 'RURAL' | 'LENHA', descricao: '', imagemUrl: '', preco: '', etiqueta: '' as '' | 'promocao' | 'baixou-preco', precoPromocional: '', promocaoInicio: '', promocaoFim: '' });
 
   // 🗜️ COMPRESSOR AUTOMÁTICO DE IMAGENS (Evita estouro de limite "entity too large" no Node)
   const comprimirImagem = (base64Str: string, callback: (resultado: string) => void) => {
@@ -233,12 +247,35 @@ export default function ProdutosComponent() {
       return alert('Por favor, preencha ao menos o título e a descrição técnica do produto.');
     }
 
+    // 🏷️ G3: valida a promoção antes de publicar (o servidor
+    // valida de novo ao gravar). Sem preço promocional, as datas
+    // são limpas — promoção pela metade não entra.
+    const precoPromocional = novo.precoPromocional.trim();
+    const promocaoInicio = precoPromocional ? novo.promocaoInicio.trim() : '';
+    const promocaoFim = precoPromocional ? novo.promocaoFim.trim() : '';
+    if (precoPromocional) {
+      const normalCentavos = precoTextoParaCentavos(novo.preco);
+      const promocionalCentavos = precoTextoParaCentavos(precoPromocional);
+      if (promocionalCentavos === null) {
+        return alert('Preço promocional inválido. Use o formato 29,90 — ou apague o campo para ficar sem promoção.');
+      }
+      if (normalCentavos === null) {
+        return alert('Promoção exige preço normal definido. Preencha o preço do produto (não pode ser "Sob Consulta").');
+      }
+      if (promocionalCentavos >= normalCentavos) {
+        return alert('O preço promocional precisa ser menor que o preço normal.');
+      }
+      if (promocaoInicio && promocaoFim && promocaoFim < promocaoInicio) {
+        return alert('A promoção termina antes de começar. Confira as datas de início e fim.');
+      }
+    }
+
     let listaAtualizada: ProdutoVitrine[] = [];
 
     if (idEmEdicao) {
       listaAtualizada = produtos.map(p => 
         p.id === idEmEdicao 
-          ? { ...p, titulo: novo.titulo, categoria: novo.categoria, descricao: novo.descricao, imagemUrl: novo.imagemUrl, preco: novo.preco.trim(), etiqueta: novo.etiqueta || '' }
+          ? { ...p, titulo: novo.titulo, categoria: novo.categoria, descricao: novo.descricao, imagemUrl: novo.imagemUrl, preco: novo.preco.trim(), etiqueta: novo.etiqueta || '', precoPromocional, promocaoInicio, promocaoFim }
           : p
       );
       setIdEmEdicao(null);
@@ -249,7 +286,7 @@ export default function ProdutosComponent() {
         categoria: novo.categoria,
         descricao: novo.descricao,
         imagemUrl: novo.imagemUrl.trim(),
-        preco: novo.preco.trim(), etiqueta: novo.etiqueta || '', visivel: true
+        preco: novo.preco.trim(), etiqueta: novo.etiqueta || '', precoPromocional, promocaoInicio, promocaoFim, visivel: true
       };
       listaAtualizada = [novoItem, ...produtos];
     }
@@ -261,7 +298,7 @@ export default function ProdutosComponent() {
     if (!confirm(`${acao}?\n\nA vitrine publicada ficará com ${listaAtualizada.length} produto(s).`)) return;
 
     setProdutos(listaAtualizada);
-    setNovo({ titulo: '', categoria: 'INNATURA', descricao: '', imagemUrl: '', preco: '', etiqueta: '' });
+    setNovo({ titulo: '', categoria: 'INNATURA', descricao: '', imagemUrl: '', preco: '', etiqueta: '', precoPromocional: '', promocaoInicio: '', promocaoFim: '' });
     // ☁️ Publica a lista no servidor para todos os visitantes verem
     await sincronizarComNuvem(listaAtualizada);
     // O resumo de estoque reflete nomes/visibilidade — recarrega.
@@ -275,14 +312,15 @@ export default function ProdutosComponent() {
       categoria: prod.categoria,
       descricao: prod.descricao,
       imagemUrl: prod.imagemUrl,
-      preco: prod.preco || '', etiqueta: prod.etiqueta || ''
+      preco: prod.preco || '', etiqueta: prod.etiqueta || '',
+      precoPromocional: prod.precoPromocional || '', promocaoInicio: prod.promocaoInicio || '', promocaoFim: prod.promocaoFim || ''
     });
     window.scrollTo({ top: 380, behavior: 'smooth' });
   };
 
   const handleCancelarEdicao = () => {
     setIdEmEdicao(null);
-    setNovo({ titulo: '', categoria: 'INNATURA', descricao: '', imagemUrl: '', preco: '', etiqueta: '' });
+    setNovo({ titulo: '', categoria: 'INNATURA', descricao: '', imagemUrl: '', preco: '', etiqueta: '', precoPromocional: '', promocaoInicio: '', promocaoFim: '' });
   };
 
   const handleDeletar = async (id: string) => {
@@ -400,6 +438,38 @@ export default function ProdutosComponent() {
           <option value="promocao">🏷️ Promoção</option>
           <option value="baixou-preco">📉 Baixou preço</option>
           </select>
+          </div>
+          {/* 🏷️ G3: promoção com prazo. Preço promocional vazio =
+              sem promoção. Datas vazias = sem limite daquele lado.
+              Fora do período, o site e o checkout voltam sozinhos
+              ao preço normal. */}
+          <div className="md:col-span-2 space-y-1">
+            <label className="text-[9px] font-black uppercase text-zinc-400">Preço promocional (opcional)</label>
+            <input
+              type="text"
+              placeholder="Ex: 29,90"
+              value={novo.precoPromocional}
+              onChange={e => setNovo({...novo, precoPromocional: e.target.value})}
+              className="w-full p-2.5 bg-white border rounded-xl text-xs font-bold"
+            />
+          </div>
+          <div className="md:col-span-2 space-y-1">
+            <label className="text-[9px] font-black uppercase text-zinc-400">Promoção começa</label>
+            <input
+              type="date"
+              value={novo.promocaoInicio}
+              onChange={e => setNovo({...novo, promocaoInicio: e.target.value})}
+              className="w-full p-2.5 bg-white border rounded-xl text-xs font-bold text-zinc-700"
+            />
+          </div>
+          <div className="md:col-span-2 space-y-1">
+            <label className="text-[9px] font-black uppercase text-zinc-400">Promoção termina</label>
+            <input
+              type="date"
+              value={novo.promocaoFim}
+              onChange={e => setNovo({...novo, promocaoFim: e.target.value})}
+              className="w-full p-2.5 bg-white border rounded-xl text-xs font-bold text-zinc-700"
+            />
           </div>
           <div className="md:col-span-3 space-y-1">
           <label className="text-[9px] font-black uppercase text-zinc-400">Foto do Lote / Produto</label>
@@ -550,6 +620,30 @@ export default function ProdutosComponent() {
                   ) : (
                     <p className="text-xs font-bold text-zinc-500 pt-1">Sob consulta</p>
                   ); })()}
+                  {/* 🏷️ G3: situação da promoção cadastrada */}
+                  {(() => {
+                    const status = statusPromocao(prod);
+                    if (!status) return null;
+                    const promoCentavos = precoTextoParaCentavos(prod.precoPromocional);
+                    const precoPromo = promoCentavos !== null ? formatarCentavos(promoCentavos) : prod.precoPromocional;
+                    const periodo = [
+                      formatarDataCompleta(prod.promocaoInicio) ? `de ${formatarDataCompleta(prod.promocaoInicio)}` : '',
+                      formatarDataCompleta(prod.promocaoFim) ? `até ${formatarDataCompleta(prod.promocaoFim)}` : '',
+                    ].filter(Boolean).join(' ');
+                    const rotulo = status === 'vigente' ? '🏷️ Promoção vigente'
+                      : status === 'agendada' ? '🗓️ Promoção agendada'
+                      : status === 'encerrada' ? 'Promoção encerrada'
+                      : '⚠️ Promoção inválida — confira preço/datas';
+                    const cor = status === 'vigente' ? 'bg-amber-100 text-amber-800 border-amber-200'
+                      : status === 'agendada' ? 'bg-sky-100 text-sky-800 border-sky-200'
+                      : status === 'encerrada' ? 'bg-zinc-100 text-zinc-500 border-zinc-200'
+                      : 'bg-rose-100 text-rose-800 border-rose-200';
+                    return (
+                      <p className={`inline-block text-[10px] font-black uppercase tracking-wider px-2 py-1 rounded border ${cor}`}>
+                        {rotulo}: {precoPromo}{periodo ? ` · ${periodo}` : ''}
+                      </p>
+                    );
+                  })()}
                 </div>
 
                 {/* 📦 Estoque do pátio (resumo de GET /api/estoque/resumo) */}
