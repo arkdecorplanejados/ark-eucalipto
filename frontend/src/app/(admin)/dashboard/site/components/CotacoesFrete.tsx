@@ -125,7 +125,7 @@ const FORM_VAZIO = {
 };
 
 const inputClasse =
-  'w-full p-2.5 bg-white border border-zinc-200 rounded-xl text-sm text-zinc-800 placeholder:text-zinc-400 focus:outline-none focus:border-emerald-600';
+  'w-full min-h-11 p-2.5 bg-white border border-zinc-200 rounded-xl text-base sm:text-sm text-zinc-800 placeholder:text-zinc-400 focus:outline-none focus:border-emerald-600';
 
 const rotuloClasse = 'block text-[10px] font-black uppercase tracking-wider text-zinc-400 mb-1';
 
