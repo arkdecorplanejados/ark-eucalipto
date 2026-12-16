@@ -33,6 +33,12 @@ export default function ProdutosComponent() {
   const [nuvemOk, setNuvemOk] = useState<boolean | null>(null);
   const [idEmEdicao, setIdEmEdicao] = useState<string | null>(null);
 
+  // 🔒 PACOTE ADMIN 3: só permite gravar depois de carregar a lista
+  // do servidor com sucesso. Sem isso, um erro de carregamento
+  // deixava a tela com lista vazia e salvar um produto sobrescrevia
+  // os 6 produtos do servidor com uma lista de 1.
+  const carregouDoServidorRef = useRef(false);
+
   const arquivoInputRef = useRef<HTMLInputElement>(null);
   // Guarda o objeto original de cada produto como veio do servidor,
   // para o save preservar campos que o painel não gerencia.
@@ -44,8 +50,12 @@ export default function ProdutosComponent() {
   const sincronizarComNuvem = async (lista: ProdutoVitrine[]) => {
     setSincronizando(true);
     try {
+      // 🔒 PACOTE ADMIN 3: nunca gravar "no escuro". Se não der para
+      // ler a config atual do servidor, aborta em vez de publicar
+      // uma lista montada sem referência do que já existe lá.
       const resGet = await fetch(`${API_URL}/api/site/config`);
-      const configAtual = resGet.ok ? await resGet.json() : {};
+      if (!resGet.ok) throw new Error('Não foi possível ler o servidor antes de salvar');
+      const configAtual = await resGet.json();
       const produtosNuvem = lista.map(p => ({
         // Preserva qualquer campo que já exista no servidor (ex.:
         // campos que o painel não gerencia) — o mapa explícito
@@ -75,7 +85,7 @@ export default function ProdutosComponent() {
     } catch (error) {
       console.error('Erro ao sincronizar produtos com a nuvem:', error);
       setNuvemOk(false);
-      alert('O produto foi salvo neste navegador, mas NÃO sincronizou com o servidor. Verifique a conexão e tente salvar novamente.');
+      alert('NÃO foi possível publicar no servidor — nada foi alterado na vitrine. Verifique a conexão, recarregue a página e tente novamente.');
     } finally {
       setSincronizando(false);
     }
@@ -96,6 +106,7 @@ export default function ProdutosComponent() {
       if (!res.ok) throw new Error('Falha ao carregar produtos do servidor');
       const config = await res.json();
       const lista: any[] = Array.isArray(config?.produtosVitrine) ? config.produtosVitrine : [];
+      carregouDoServidorRef.current = true;
       const mapa: Record<string, any> = {};
       lista.forEach((p: any) => { if (p?.id) mapa[String(p.id)] = p; });
       servidorPorIdRef.current = mapa;
@@ -111,6 +122,7 @@ export default function ProdutosComponent() {
       })));
     } catch (error) {
       console.error('Erro ao carregar produtos do servidor:', error);
+      carregouDoServidorRef.current = false;
       setErroCarregamento('Não foi possível carregar os produtos do servidor.');
     } finally {
       setCarregandoProdutos(false);
@@ -132,6 +144,11 @@ export default function ProdutosComponent() {
   };
 
   useEffect(() => {
+    // 🧹 PACOTE ADMIN 3: apaga a cópia antiga da vitrine guardada no
+    // navegador (chave do modelo anterior). Ela não é mais lida em
+    // lugar nenhum do painel; remover evita qualquer reaproveitamento
+    // futuro de uma lista desatualizada.
+    try { localStorage.removeItem('ark_eucalipto_produtos'); } catch { /* navegador sem storage */ }
     carregarProdutos();
     carregarResumo();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -199,7 +216,19 @@ export default function ProdutosComponent() {
     };
     leitor.readAsDataURL(arquivo);
   };
+  // 🔒 PACOTE ADMIN 3: trava comum de escrita. Sem a lista do
+  // servidor carregada, nenhuma ação grava — é o que impede a
+  // sobrescrita do catálogo a partir de uma tela vazia/com erro.
+  const podeGravar = (): boolean => {
+    if (carregandoProdutos || !carregouDoServidorRef.current) {
+      alert('A lista de produtos ainda não carregou do servidor. Aguarde o carregamento (ou toque em "Tentar novamente") antes de salvar — assim nada é sobrescrito.');
+      return false;
+    }
+    return true;
+  };
+
   const handleSalvarProduto = async () => {
+    if (!podeGravar()) return;
     if (!novo.titulo.trim() || !novo.descricao.trim()) {
       return alert('Por favor, preencha ao menos o título e a descrição técnica do produto.');
     }
@@ -224,6 +253,12 @@ export default function ProdutosComponent() {
       };
       listaAtualizada = [novoItem, ...produtos];
     }
+
+    // ✅ Confirmação mostrando o que muda antes de publicar: a
+    // gravação substitui a lista inteira no servidor, então o
+    // resumo deixa claro quantos produtos vão ficar na vitrine.
+    const acao = idEmEdicao ? `Salvar as alterações de "${novo.titulo.trim()}"` : `Adicionar "${novo.titulo.trim()}" à vitrine`;
+    if (!confirm(`${acao}?\n\nA vitrine publicada ficará com ${listaAtualizada.length} produto(s).`)) return;
 
     setProdutos(listaAtualizada);
     setNovo({ titulo: '', categoria: 'INNATURA', descricao: '', imagemUrl: '', preco: '', etiqueta: '' });
@@ -251,7 +286,9 @@ export default function ProdutosComponent() {
   };
 
   const handleDeletar = async (id: string) => {
-    if (confirm('Deseja remover este produto do catálogo da vitrine?')) {
+    if (!podeGravar()) return;
+    const alvo = produtos.find(p => p.id === id);
+    if (confirm(`Remover "${alvo?.titulo || 'este produto'}" do catálogo da vitrine?\n\nA vitrine publicada ficará com ${produtos.length - 1} produto(s).`)) {
       const listaFiltrada = produtos.filter(p => p.id !== id);
       setProdutos(listaFiltrada);
       if (idEmEdicao === id) handleCancelarEdicao();
@@ -264,6 +301,7 @@ export default function ProdutosComponent() {
   // (mesmo comportamento do botão que só existia na tela antiga
   // "Estoque da Vitrine"). Oculto some do site público.
   const handleAlternarVisivel = async (id: string) => {
+    if (!podeGravar()) return;
     const listaAtualizada = produtos.map(p =>
       p.id === id ? { ...p, visivel: p.visivel === false } : p
     );
@@ -412,8 +450,8 @@ export default function ProdutosComponent() {
         <div className="flex justify-end pt-1">
           <button 
             type="button" 
-            onClick={handleSalvarProduto} 
-            disabled={sincronizando}
+            onClick={handleSalvarProduto}
+            disabled={sincronizando || carregandoProdutos || !!erroCarregamento}
             className={`w-full sm:w-auto px-5 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider transition-colors flex items-center justify-center gap-2 shadow-sm text-white disabled:opacity-50 ${idEmEdicao ? 'bg-amber-600 hover:bg-amber-700' : 'bg-zinc-900 hover:bg-emerald-800'}`}
           >
             <Check className="w-4 h-4" /> {sincronizando ? 'Publicando...' : idEmEdicao ? 'Salvar Alterações' : 'Fixar na Vitrine'}
