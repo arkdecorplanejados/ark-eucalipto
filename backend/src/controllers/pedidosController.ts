@@ -40,6 +40,8 @@ import { normalizarCodigo, codigoExpirado, destinoConfere, liberarCodigoFreteDoP
 // linha do tempo do pedido (eventos a partir de agora).
 import { normalizarOrigemVenda } from '../lib/origem.js';
 import { montarEventoPedido, registrarEventoPedido } from '../lib/eventosPedido.js';
+// 🛡️ J2: mudança de status pelo painel entra na auditoria.
+import { registrarAuditoria } from '../lib/auditoria.js';
 // 🧾 F1 (Pacote Admin 9): conciliação Pix (valor, taxa, líquido).
 import { extrairConciliacaoMercadoPago, montarConciliacaoManual } from '../lib/conciliacao.js';
 // 🏷️ G3 (Pacote Admin 10): preço efetivo com promoção por prazo —
@@ -637,6 +639,13 @@ export const atualizarStatusPedido = async (req: Request, res: Response, next: N
         'STATUS',
         `Status alterado para ${status}`,
         statusAnterior ? `Antes: ${statusAnterior} (painel)` : 'Painel'
+      );
+      // 🛡️ J2: quem mudou o status, de qual para qual.
+      await registrarAuditoria(
+        'STATUS_PEDIDO',
+        `Status do pedido ${(docSnap.data() as any)?.numero || paramTexto(req.params.id)} alterado`,
+        `De ${statusAnterior || '(sem status)'} para ${status}`,
+        (req as any).usuario
       );
     }
     const atualizado = await docRef.get();
