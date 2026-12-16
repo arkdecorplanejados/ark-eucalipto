@@ -29,7 +29,7 @@ export interface NovaMovimentacao {
   produtoId: string;
   produtoTitulo: string;
   tipo: TipoMovimentacao;
-  quantidade: number; // ENTRADA/SAIDA: 1..9999. AJUSTE: -9999..9999, != 0.
+  quantidade: number; // ENTRADA/SAIDA: 1..9999 (0 só ENTRADA 'Estoque inicial'). AJUSTE: -9999..9999, != 0.
   motivo: string;
   observacao?: string;
   origem: OrigemMovimentacao;
