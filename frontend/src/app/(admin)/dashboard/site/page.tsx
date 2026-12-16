@@ -19,6 +19,15 @@ const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
 export default function CMSPage() {
   // Define 'geral' como a aba padrão inicial
   const [abaAtiva, setAbaAtiva] = useState<string>('geral');
+
+  // 🧭 PACOTE ADMIN 1: permite abrir direto numa aba pelo link
+  // (ex.: /dashboard/site?aba=pedidos vindo da fila "Precisa de
+  // você" do Painel Geral). Só aceita abas conhecidas.
+  useEffect(() => {
+    const aba = new URLSearchParams(window.location.search).get('aba');
+    const abasValidas = ['geral', 'navbar', 'notas', 'calendario', 'topo', 'pedidos', 'frete', 'slides', 'diferenciais', 'faq'];
+    if (aba && abasValidas.includes(aba)) setAbaAtiva(aba);
+  }, []);
   const [dados, setDados] = useState<any>({
     logoUrl: '', whatsapp: '', email: '', endereco: '', descricaoSite: '',
     menu: [], slides: [], diferenciais: [], setores: [],
