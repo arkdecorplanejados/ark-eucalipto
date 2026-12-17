@@ -109,6 +109,19 @@ function linkCotacaoDoLead(lead: LeadProspeccao): string {
   return `/dashboard/site?${params.toString()}`;
 }
 
+// 👥 Módulo Comercial — Etapa 1: leva o lead para o cadastro
+// de clientes pré-preenchido; ao salvar, o lead é vinculado ao
+// cliente (clienteId). Nada é cadastrado sem o dono revisar.
+function linkCadastroClienteDoLead(lead: LeadProspeccao): string {
+  const params = new URLSearchParams({ novo: '1', leadId: lead.id });
+  const nome = (lead.contactName || lead.companyName || '').trim();
+  if (nome) params.set('nome', nome);
+  if (lead.phone) params.set('telefone', lead.phone);
+  if (lead.email) params.set('email', lead.email);
+  if (lead.origemVenda) params.set('origem', lead.origemVenda);
+  return `/dashboard/clientes?${params.toString()}`;
+}
+
 export default function LeadsPage() {
   // 🎛️ Controle de Abas Administrativas
   const [abaAtiva, setAbaAtiva] = useState<'prospeccao' | 'newsletter'>('prospeccao');
@@ -563,6 +576,13 @@ export default function LeadsPage() {
                       nome={leadSelecionado.contactName || leadSelecionado.companyName}
                       className="mt-2 w-full bg-white border border-zinc-200 hover:bg-zinc-100 text-zinc-700 px-4 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider transition-all flex items-center justify-center gap-2 shadow-sm"
                     />
+                    {/* 👥 Cadastrar como cliente (pré-preenchido) */}
+                    <a
+                      href={linkCadastroClienteDoLead(leadSelecionado)}
+                      className="mt-2 w-full min-h-11 bg-white border border-emerald-200 hover:bg-emerald-50 text-emerald-800 px-4 rounded-xl text-xs font-black uppercase tracking-wider transition-all flex items-center justify-center gap-2 shadow-sm"
+                    >
+                      <UserCheck className="w-4 h-4" /> Cadastrar como cliente
+                    </a>
                     {/* 🗑️ Excluir lead (pede confirmação antes) */}
                     <button
                       type="button"
