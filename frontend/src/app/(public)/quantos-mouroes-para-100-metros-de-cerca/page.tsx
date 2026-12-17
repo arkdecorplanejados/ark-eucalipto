@@ -1,0 +1,580 @@
+// ============================================================
+// 📏 Quantos mourões para 100 metros de cerca?
+//    /quantos-mouroes-para-100-metros-de-cerca
+// ============================================================
+// Página de conteúdo/SEO do pacote Google+IA (base main
+// a4d6549), no padrão da /guia-de-bitolas. Conta reaproveitada
+// da calculadora do site, sem alteração:
+//   esticadores   = max(2, ceil(metros / 25) + 1)
+//   totalPostes   = ceil(metros / espaçamento) + 1
+//   intermediários = totalPostes - esticadores
+//   escoras       = esticadores * 2
+//   arame (m)     = metros * fios; rolos de 500 m = ceil(arame / 500)
+//
+// Exemplo verificado: 100 m, espaçamento de 2,5 m, 5 fios →
+// 36 mourões BT 8-10 + 5 esticadores (sob encomenda) +
+// 10 escoras de 3 m + 1 rolo de arame de 500 m (cotação).
+// Subtotal parcial da loja com preços de reserva:
+// 36 × R$ 9,00 + 10 × R$ 12,50 = R$ 449,00.
+//
+// Preços exibidos vêm do catálogo do servidor (mesma fonte da
+// vitrine); os valores de reserva abaixo valem quando a API
+// não responde. O subtotal é calculado dos valores exibidos e
+// é sempre rotulado parcial: esticador sob encomenda e arame
+// de cotação ficam fora dele. Sem promessa de anos de
+// durabilidade nem garantia.
+import type { Metadata } from 'next';
+import Link from 'next/link';
+import { Calculator, MessageCircle, Ruler } from 'lucide-react';
+import { OG_IMAGE, OG_IMAGE_ALT, SITE_URL, serializarJsonLd } from '@/lib/seo';
+import { formatarCentavos } from '@/lib/precos';
+import { infoPrecoProduto, formatarDataCurta } from '@/lib/promocao';
+
+// Preço acompanha o painel: página dinâmica com fetch de cache
+// curto (5 min), como a /guia-de-bitolas já faz.
+export const dynamic = 'force-dynamic';
+
+const API_URL =
+  process.env.NEXT_PUBLIC_API_URL || 'https://ark-eucalipto-backend.onrender.com';
+
+// Catálogo cru do servidor por id; {} quando a API não responde
+// (aí valem os preços de reserva).
+async function buscarCatalogo(): Promise<Record<string, any>> {
+  try {
+    const res = await fetch(`${API_URL}/api/site/config`, {
+      next: { revalidate: 300 },
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!res.ok) return {};
+    const config = await res.json();
+    const lista = Array.isArray(config?.produtosVitrine) ? config.produtosVitrine : [];
+    const mapa: Record<string, any> = {};
+    lista.forEach((produto: any) => {
+      if (produto?.id && produto.visivel !== false) mapa[String(produto.id)] = produto;
+    });
+    return mapa;
+  } catch {
+    return {};
+  }
+}
+
+const TITLE = 'Quantos mourões para 100 metros de cerca? | Ark Eucalipto';
+const DESCRIPTION =
+  'Para 100 m de cerca com mourões a cada 2,5 m: 36 mourões BT 8-10, 5 esticadores, 10 escoras e 1 rolo de arame de 500 m (5 fios). Veja a tabela por espaçamento e a fórmula.';
+
+export const metadata: Metadata = {
+  title: TITLE,
+  description: DESCRIPTION,
+  alternates: { canonical: '/quantos-mouroes-para-100-metros-de-cerca' },
+  openGraph: {
+    title: TITLE,
+    description: DESCRIPTION,
+    url: `${SITE_URL}/quantos-mouroes-para-100-metros-de-cerca`,
+    siteName: 'Ark Eucalipto',
+    locale: 'pt_BR',
+    type: 'website',
+    images: [{ url: OG_IMAGE, width: 1200, height: 630, alt: OG_IMAGE_ALT }],
+  },
+  twitter: {
+    card: 'summary_large_image',
+    title: TITLE,
+    description: DESCRIPTION,
+    images: [OG_IMAGE],
+  },
+};
+
+// Produtos do exemplo — `reservaCentavos` é o preço confirmado
+// de reserva; o valor exibido vem do catálogo pelo produtoId.
+const MOURAO = {
+  nome: 'Mourão in natura BT 8-10 · 2,20 m',
+  produtoId: 'prod_1796525553699',
+  href: '/produtos/prod_1796525553699',
+  reservaCentavos: 900,
+  quantidade: 36,
+};
+
+const ESCORA = {
+  nome: 'Escora in natura BT 8-10 · 3 m',
+  produtoId: 'p1',
+  href: '/produtos/p1',
+  reservaCentavos: 1250,
+  quantidade: 10,
+};
+
+// Tabela para 100 m pela fórmula da calculadora: esticadores =
+// max(2, ceil(100 / 25) + 1) = 5 e escoras = 5 × 2 = 10 em
+// todos os espaçamentos; total = ceil(100 / espaçamento) + 1.
+const ESPACAMENTOS = [
+  { espacamento: '2,0 m', total: 51, intermediarios: 46, esticadores: 5, escoras: 10 },
+  { espacamento: '2,5 m', total: 41, intermediarios: 36, esticadores: 5, escoras: 10 },
+  { espacamento: '3,0 m', total: 35, intermediarios: 30, esticadores: 5, escoras: 10 },
+  { espacamento: '3,5 m', total: 30, intermediarios: 25, esticadores: 5, escoras: 10 },
+];
+
+const FAQ = [
+  {
+    pergunta: 'Quantos mourões preciso para 100 metros de cerca?',
+    resposta:
+      'Com espaçamento de 2,5 m entre mourões, são 41 postes no total: 36 mourões intermediários BT 8-10 e 5 esticadores, mais 10 escoras de 3 m. Com 5 fios de arame, entra ainda 1 rolo de 500 m. Na calculadora do site você faz a conta com a metragem e o espaçamento da sua cerca.',
+  },
+  {
+    pergunta: 'E se o espaçamento for maior ou menor?',
+    resposta:
+      'Para os mesmos 100 m: a cada 2,0 m são 51 postes no total (46 intermediários); a cada 3,0 m, 35 postes (30 intermediários); a cada 3,5 m, 30 postes (25 intermediários). Os esticadores continuam 5 e as escoras, 10, porque eles dependem da metragem, não do espaçamento.',
+  },
+  {
+    pergunta: 'Quantos rolos de arame para 100 metros de cerca?',
+    resposta:
+      'Depende do número de fios: multiplique a metragem pelos fios. Com 5 fios, são 100 × 5 = 500 m de arame, ou seja, 1 rolo de 500 m. O arame é cotado no WhatsApp.',
+  },
+  {
+    pergunta: 'O que são esticadores e escoras na conta?',
+    resposta:
+      'Esticadores são os postes dos pontos onde o arame é esticado — cantos e trechos retos longos — e vão sob encomenda. As escoras são as peças de apoio que reforçam cada esticador, na conta de 2 escoras por esticador.',
+  },
+  {
+    pergunta: 'Vocês entregam para todo o Brasil? Como funciona o frete?',
+    resposta:
+      'Sim, a entrega é para todo o Brasil, a partir de uma carga de caminhão truck. O frete é combinado no WhatsApp antes da compra, porque depende da quantidade, da distância e da rota. A descarga é por conta do comprador.',
+  },
+  {
+    pergunta: 'Posso retirar no pátio?',
+    resposta:
+      'Pode. A retirada é gratuita no pátio em Vitória da Conquista (BA) — Rua B, quadra A, lote 06, Ibirapuera — em qualquer quantidade.',
+  },
+];
+
+// Preço exibido de um produto do exemplo: catálogo quando
+// possível (promoção vigente incluída), reserva caso contrário.
+function precoExibido(catalogo: Record<string, any>, produto: typeof MOURAO) {
+  const info = catalogo[produto.produtoId]
+    ? infoPrecoProduto(catalogo[produto.produtoId])
+    : null;
+  const efetivoCentavos =
+    info && info.efetivoCentavos !== null
+      ? info.efetivoCentavos
+      : produto.reservaCentavos;
+  const precoDe =
+    info && info.emPromocao && info.originalCentavos !== null
+      ? formatarCentavos(info.originalCentavos)
+      : null;
+  const promocaoAte = info ? formatarDataCurta(info.promocaoFim) : null;
+  return { efetivoCentavos, precoDe, promocaoAte };
+}
+
+export default async function QuantosMouroesPara100MetrosPage() {
+  const catalogo = await buscarCatalogo();
+  const mourao = precoExibido(catalogo, MOURAO);
+  const escora = precoExibido(catalogo, ESCORA);
+
+  // Subtotal parcial calculado dos valores exibidos: só mourões
+  // intermediários + escoras. Esticadores (sob encomenda) e
+  // arame (cotação) ficam fora.
+  const subtotalMouroesCentavos = MOURAO.quantidade * mourao.efetivoCentavos;
+  const subtotalEscorasCentavos = ESCORA.quantidade * escora.efetivoCentavos;
+  const subtotalParcialCentavos = subtotalMouroesCentavos + subtotalEscorasCentavos;
+
+  const whatsappCotacao =
+    'https://wa.me/5577998060448?text=' +
+    encodeURIComponent(
+      'Olá, Ark Eucalipto! Simulei no site uma cerca de 100 metros ' +
+        '(espaçamento de 2,5 m, 5 fios): 36 mourões BT 8-10, ' +
+        '5 esticadores sob encomenda, 10 escoras de 3 m e 1 rolo de arame ' +
+        `de 500 m. Subtotal parcial da loja: ${formatarCentavos(subtotalParcialCentavos)} ` +
+        '(esticadores e arame fora). Quero cotar os esticadores, o arame e o frete.'
+    );
+
+  const jsonLd = {
+    '@context': 'https://schema.org',
+    '@type': 'FAQPage',
+    mainEntity: FAQ.map((item) => ({
+      '@type': 'Question',
+      name: item.pergunta,
+      acceptedAnswer: { '@type': 'Answer', text: item.resposta },
+    })),
+  };
+
+  const linhasExemplo = [
+    {
+      produto: MOURAO,
+      preco: mourao,
+      subtotalCentavos: subtotalMouroesCentavos,
+    },
+    {
+      produto: ESCORA,
+      preco: escora,
+      subtotalCentavos: subtotalEscorasCentavos,
+    },
+  ];
+
+  return (
+    <div className="bg-white min-h-screen text-zinc-800 antialiased">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: serializarJsonLd(jsonLd) }}
+      />
+      <div className="max-w-5xl mx-auto px-4 sm:px-6 py-10 md:py-14">
+        <span className="inline-flex items-center gap-1.5 bg-emerald-900/10 text-emerald-900 text-xs font-black uppercase tracking-widest px-3 py-1 rounded-full">
+          <Ruler className="w-3.5 h-3.5" /> Conta da cerca · Ark Eucalipto
+        </span>
+        <h1 className="text-3xl md:text-4xl font-serif font-black text-zinc-900 mt-4 tracking-tight">
+          Quantos mourões para 100 metros de cerca?
+        </h1>
+        <p className="text-base text-zinc-600 mt-3 leading-relaxed">
+          Resposta direta: com mourões a cada <strong>2,5 m</strong>, uma cerca
+          de <strong>100 metros</strong> leva <strong>41 postes no total</strong>{' '}
+          — <strong>36 mourões intermediários BT 8-10</strong> e{' '}
+          <strong>5 esticadores</strong> — mais <strong>10 escoras de 3 m</strong>.
+          Com <strong>5 fios</strong> de arame, são 500 m de arame:{' '}
+          <strong>1 rolo de 500 m</strong>. É a mesma conta da calculadora do
+          site, detalhada abaixo.
+        </p>
+
+        {/* Exemplo fechado de 100 m */}
+        <h2 className="text-2xl font-serif font-black text-zinc-900 mt-10 mb-4">
+          O exemplo de 100 m, item a item
+        </h2>
+        <div className="space-y-3">
+          {linhasExemplo.map(({ produto, preco, subtotalCentavos }) => (
+            <div
+              key={produto.href}
+              className="border border-stone-200 rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center gap-4"
+            >
+              <div className="flex-1">
+                <p className="text-xs font-black uppercase tracking-wider text-emerald-800">
+                  {produto.quantidade} peças
+                </p>
+                <p className="text-lg font-serif font-black text-zinc-900 mt-1">
+                  {produto.nome}
+                </p>
+                <p className="text-sm text-zinc-600 mt-1 leading-relaxed">
+                  {preco.precoDe ? (
+                    <>
+                      de <span className="line-through">{preco.precoDe}</span> por{' '}
+                    </>
+                  ) : null}
+                  {formatarCentavos(preco.efetivoCentavos)} a peça
+                  {preco.precoDe ? (
+                    <span className="font-black uppercase tracking-wider text-amber-700">
+                      {' '}
+                      · Promoção{preco.promocaoAte ? ` até ${preco.promocaoAte}` : ''}
+                    </span>
+                  ) : null}
+                </p>
+              </div>
+              <div className="shrink-0 text-left sm:text-right">
+                <p className="text-2xl font-black text-emerald-800 leading-none">
+                  {formatarCentavos(subtotalCentavos)}
+                </p>
+                <Link
+                  href={produto.href}
+                  className="inline-flex items-center justify-center mt-3 bg-emerald-700 hover:bg-emerald-800 text-white px-5 py-3 rounded-xl text-xs font-black uppercase tracking-wider transition-colors"
+                >
+                  Ver produto
+                </Link>
+              </div>
+            </div>
+          ))}
+
+          <div className="border border-stone-200 rounded-2xl p-5">
+            <p className="text-sm text-zinc-600 leading-relaxed">
+              <strong className="text-zinc-900">5 esticadores</strong> — peça
+              mais grossa dos pontos onde o arame é esticado,{' '}
+              <strong>sob encomenda</strong>, cotados no WhatsApp.{' '}
+              <strong className="text-zinc-900">1 rolo de arame de 500 m</strong>{' '}
+              (100 m × 5 fios) — também <strong>cotação no WhatsApp</strong>.
+            </p>
+            <p className="text-base text-zinc-900 mt-3">
+              Subtotal parcial da loja:{' '}
+              <strong className="text-emerald-800">
+                {formatarCentavos(subtotalParcialCentavos)}
+              </strong>{' '}
+              <span className="text-sm text-zinc-500">
+                (mourões intermediários + escoras; esticadores e arame fora,
+                porque são sob encomenda/cotação)
+              </span>
+            </p>
+          </div>
+        </div>
+
+        {/* Tabela por espaçamento */}
+        <h2 className="text-2xl font-serif font-black text-zinc-900 mt-12 mb-4">
+          E com outro espaçamento? Tabela para 100 m
+        </h2>
+        <p className="text-sm text-zinc-600 leading-relaxed mb-4">
+          Espaçamento menor deixa a cerca mais reforçada, mas usa mais mourões;
+          espaçamento maior usa menos peças. Os esticadores e as escoras não
+          mudam com o espaçamento, porque dependem da metragem total.
+        </p>
+        <div className="overflow-x-auto border border-stone-200 rounded-2xl">
+          <table className="w-full text-sm text-left">
+            <thead>
+              <tr className="bg-stone-50 text-zinc-900">
+                <th className="px-4 py-3 font-black">Espaçamento</th>
+                <th className="px-4 py-3 font-black">Postes no total</th>
+                <th className="px-4 py-3 font-black">Mourões intermediários</th>
+                <th className="px-4 py-3 font-black">Esticadores</th>
+                <th className="px-4 py-3 font-black">Escoras</th>
+              </tr>
+            </thead>
+            <tbody>
+              {ESPACAMENTOS.map((linha) => (
+                <tr
+                  key={linha.espacamento}
+                  className={
+                    linha.espacamento === '2,5 m'
+                      ? 'bg-emerald-50 font-bold text-zinc-900'
+                      : 'text-zinc-600'
+                  }
+                >
+                  <td className="px-4 py-3 border-t border-stone-200">
+                    {linha.espacamento}
+                    {linha.espacamento === '2,5 m' ? ' (exemplo acima)' : ''}
+                  </td>
+                  <td className="px-4 py-3 border-t border-stone-200">{linha.total}</td>
+                  <td className="px-4 py-3 border-t border-stone-200">
+                    {linha.intermediarios}
+                  </td>
+                  <td className="px-4 py-3 border-t border-stone-200">
+                    {linha.esticadores}
+                  </td>
+                  <td className="px-4 py-3 border-t border-stone-200">{linha.escoras}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <p className="text-xs text-zinc-500 mt-3">
+          Intermediários no exemplo são o mourão BT 8-10 de 2,20 m, a bitola do
+          dia a dia para cerca de gado. Para cerca leve/divisa existe o{' '}
+          <Link
+            href="/produtos/prod_1796525583031"
+            className="font-bold text-emerald-800 underline"
+          >
+            BT 6-8
+          </Link>{' '}
+          e, para os pontos principais, o{' '}
+          <Link
+            href="/produtos/prod_1796525523985"
+            className="font-bold text-emerald-800 underline"
+          >
+            BT 10-12 in natura
+          </Link>{' '}
+          e o{' '}
+          <Link href="/produtos/p2" className="font-bold text-emerald-800 underline">
+            autoclavado BT 10-12
+          </Link>
+          . Veja qual bitola usar em cada ponto no{' '}
+          <Link href="/guia-de-bitolas" className="font-bold text-emerald-800 underline">
+            guia de bitolas
+          </Link>
+          .
+        </p>
+
+        {/* O que mais entra na conta */}
+        <h2 className="text-2xl font-serif font-black text-zinc-900 mt-12 mb-4">
+          O que mais entra na conta além dos mourões
+        </h2>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="border border-stone-200 rounded-2xl p-6">
+            <p className="text-xs font-black uppercase tracking-wider text-emerald-800">
+              Esticadores
+            </p>
+            <p className="text-sm text-zinc-600 mt-2 leading-relaxed">
+              São os postes dos cantos e dos trechos onde o arame é esticado —
+              na conta da calculadora, um a cada 25 m, mais o do início, com
+              mínimo de 2. Nos 100 m do exemplo são 5. Vão sob encomenda e são
+              cotados no WhatsApp.
+            </p>
+          </div>
+          <div className="border border-stone-200 rounded-2xl p-6">
+            <p className="text-xs font-black uppercase tracking-wider text-emerald-800">
+              Escoras
+            </p>
+            <p className="text-sm text-zinc-600 mt-2 leading-relaxed">
+              Peças de apoio que reforçam cada esticador, na conta de 2 por
+              esticador — 10 no exemplo de 100 m. A escora da loja é a BT 8-10
+              de 3 m.
+            </p>
+          </div>
+          <div className="border border-stone-200 rounded-2xl p-6">
+            <p className="text-xs font-black uppercase tracking-wider text-emerald-800">
+              Arame
+            </p>
+            <p className="text-sm text-zinc-600 mt-2 leading-relaxed">
+              Metragem da cerca × número de fios. Com 5 fios em 100 m, são
+              500 m — 1 rolo de 500 m. Mais fios pedem mais rolos, sempre
+              arredondando para cima. O arame é cotado no WhatsApp.
+            </p>
+          </div>
+          <div className="border border-stone-200 rounded-2xl p-6">
+            <p className="text-xs font-black uppercase tracking-wider text-emerald-800">
+              Porteira e cantos
+            </p>
+            <p className="text-sm text-zinc-600 mt-2 leading-relaxed">
+              Porteira e cantos são os pontos onde a força da cerca se
+              concentra: ali a peça precisa ser mais grossa e escorada. A
+              quantidade depende do desenho da sua cerca — quantas porteiras e
+              quantos cantos ela tem — por isso não entra um número fechado
+              nesta conta; conte os pontos do seu terreno e some os reforços.
+            </p>
+          </div>
+        </div>
+
+        {/* Fórmula geral */}
+        <h2 className="text-2xl font-serif font-black text-zinc-900 mt-12 mb-4">
+          A fórmula para qualquer metragem
+        </h2>
+        <div className="border border-stone-200 rounded-2xl p-6">
+          <ol className="space-y-2 text-sm text-zinc-600 leading-relaxed list-decimal pl-5">
+            <li>
+              <strong>Esticadores</strong> = metros ÷ 25, arredondado para cima,
+              mais 1 — com mínimo de 2. Ex.: 100 ÷ 25 = 4, + 1 ={' '}
+              <strong>5 esticadores</strong>.
+            </li>
+            <li>
+              <strong>Postes no total</strong> = metros ÷ espaçamento,
+              arredondado para cima, mais 1 (o poste do início do trecho). Ex.:
+              100 ÷ 2,5 = 40, + 1 = <strong>41 postes</strong>.
+            </li>
+            <li>
+              <strong>Mourões intermediários</strong> = total − esticadores. Ex.:
+              41 − 5 = <strong>36 mourões</strong>.
+            </li>
+            <li>
+              <strong>Escoras</strong> = esticadores × 2. Ex.: 5 × 2 ={' '}
+              <strong>10 escoras</strong>.
+            </li>
+            <li>
+              <strong>Arame</strong> = metros × fios; rolos de 500 m = arame ÷
+              500, arredondado para cima. Ex.: 100 × 5 = 500 m ={' '}
+              <strong>1 rolo</strong>.
+            </li>
+          </ol>
+          <p className="text-sm text-zinc-600 mt-4 leading-relaxed">
+            O arredondamento para cima e o “mais 1” existem porque a cerca
+            começa e termina com poste: dividir 100 m por 2,5 m dá 40 vãos, e
+            40 vãos pedem 41 postes.
+          </p>
+        </div>
+        <Link
+          href="/?origem=google#calculadora"
+          className="inline-flex items-center gap-2 mt-5 bg-zinc-900 hover:bg-emerald-700 text-white px-6 py-4 rounded-xl text-sm font-black uppercase tracking-wider transition-colors"
+        >
+          <Calculator className="w-4 h-4" /> Calcular a minha cerca
+        </Link>
+
+        {/* Erros comuns */}
+        <h2 className="text-2xl font-serif font-black text-zinc-900 mt-12 mb-4">
+          Erros comuns nessa conta
+        </h2>
+        <ul className="space-y-2 text-sm text-zinc-600 leading-relaxed list-disc pl-5">
+          <li>
+            <strong>Esquecer o poste do início:</strong> 100 m a cada 2,5 m são
+            40 vãos, mas 41 postes — quem compra 40 fica faltando um.
+          </li>
+          <li>
+            <strong>Contar só os intermediários:</strong> sem esticadores e
+            escoras, a cerca não tem onde esticar nem reforçar o arame.
+          </li>
+          <li>
+            <strong>Arame por um fio só:</strong> o rolo rende pela metragem
+            total dos fios — 100 m com 5 fios consome 500 m de arame, não 100 m.
+          </li>
+          <li>
+            <strong>Espaçamento largo demais para economizar:</strong> usa menos
+            mourões, mas a cerca fica frouxa e o gado força entre as peças.
+          </li>
+          <li>
+            <strong>Comprar sem combinar o frete antes:</strong> o frete depende
+            da quantidade, da distância e da rota — combine no WhatsApp antes de
+            fechar o pedido.
+          </li>
+        </ul>
+
+        {/* Leituras relacionadas */}
+        <h2 className="text-2xl font-serif font-black text-zinc-900 mt-12 mb-4">
+          Continue lendo
+        </h2>
+        <ul className="space-y-2 text-sm text-zinc-600 leading-relaxed list-disc pl-5">
+          <li>
+            <Link href="/guia-de-bitolas" className="font-bold text-emerald-800 underline">
+              Guia de bitolas
+            </Link>{' '}
+            — qual grossura de mourão para divisa, gado, curral e porteira.
+          </li>
+          <li>
+            <Link
+              href="/mourao-in-natura-ou-tratado"
+              className="font-bold text-emerald-800 underline"
+            >
+              Mourão in natura ou tratado?
+            </Link>{' '}
+            — como escolher entre a madeira sem tratamento e a autoclavada.
+          </li>
+          <li>
+            <Link
+              href="/mourao-de-eucalipto-em-vitoria-da-conquista"
+              className="font-bold text-emerald-800 underline"
+            >
+              Mourão de eucalipto em Vitória da Conquista
+            </Link>{' '}
+            — retirada no pátio e entrega para todo o Brasil.
+          </li>
+          <li>
+            <Link href="/produtos" className="font-bold text-emerald-800 underline">
+              Produtos e preços
+            </Link>{' '}
+            — mourões, escoras e poste da vitrine.
+          </li>
+        </ul>
+
+        {/* FAQ */}
+        <h2 className="text-2xl font-serif font-black text-zinc-900 mt-12 mb-4">
+          Perguntas frequentes
+        </h2>
+        <div className="space-y-4">
+          {FAQ.map((item) => (
+            <div key={item.pergunta} className="border border-stone-200 rounded-2xl p-5">
+              <h3 className="text-base font-serif font-black text-zinc-900">
+                {item.pergunta}
+              </h3>
+              <p className="text-sm text-zinc-600 mt-2 leading-relaxed">{item.resposta}</p>
+            </div>
+          ))}
+        </div>
+
+        {/* CTA final */}
+        <div className="bg-emerald-950 text-white rounded-2xl p-6 md:p-8 mt-12">
+          <h2 className="text-2xl font-serif font-black">
+            Quer cotar essa cerca de 100 m?
+          </h2>
+          <p className="text-sm text-emerald-200/90 mt-2 leading-relaxed">
+            Chama no WhatsApp (77) 99806-0448: a mensagem já vai com a simulação
+            de 100 m preenchida, para cotar os esticadores, o arame e o frete
+            antes de comprar. Entrega para todo o Brasil a partir de uma carga
+            de caminhão truck, com a descarga por conta do comprador, ou
+            retirada gratuita no pátio: Rua B, quadra A, lote 06 — Ibirapuera,
+            Vitória da Conquista (BA).
+          </p>
+          <div className="flex flex-col sm:flex-row gap-3 mt-5">
+            <a
+              href={whatsappCotacao}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-500 text-white px-6 py-4 rounded-xl text-sm font-black uppercase tracking-wider transition-colors"
+            >
+              <MessageCircle className="w-4 h-4" /> Cotar no WhatsApp
+            </a>
+            <Link
+              href="/produtos"
+              className="inline-flex items-center justify-center gap-2 bg-white hover:bg-zinc-200 text-zinc-950 px-6 py-4 rounded-xl text-sm font-black uppercase tracking-wider transition-colors"
+            >
+              Ver produtos e preços
+            </Link>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
