@@ -24,6 +24,7 @@ import { infoPrecoProduto } from '@/lib/promocao';
 // 📍 A3 (Pacote Admin 8): origem da venda guardada na sessão.
 import { lerOrigemSessao } from '@/lib/origem';
 import { useCarrinho } from '@/contexts/CarrinhoContext';
+import CapturaEmail from '@/components/CapturaEmail';
 import type { ProdutoParaCarrinho } from '@/contexts/CarrinhoContext';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
@@ -960,6 +961,15 @@ export default function CalculadoraMadeira({ whatsappLimpo = '5577998060448' }: 
             )}
           </div>
         </div>
+
+        {/* 📬 Isca opcional depois da simulação: não interfere no
+            fluxo do WhatsApp nem do carrinho (fica abaixo dos dois). */}
+        <CapturaEmail
+          origem="calculadora"
+          variante="calculadora"
+          nome={nome || undefined}
+          className="mt-8 max-w-3xl mx-auto"
+        />
       </div>
     </section>
   );
