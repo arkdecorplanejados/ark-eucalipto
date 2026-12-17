@@ -3,6 +3,8 @@
 import { useState } from 'react';
 import { Mail, Phone, MapPin, Trees, ArrowUpRight, ShieldCheck } from 'lucide-react';
 import Link from 'next/link';
+// 📬 Isca de e-mail marketing (rota nova, com aceite registrado).
+import { capturarEmail, TEXTO_ACEITE_EMAIL } from '@/components/CapturaEmail';
 
 interface FooterProps {
   dados?: {
@@ -17,7 +19,9 @@ export default function Footer({ dados }: FooterProps) {
   const anoAtual = new Date().getFullYear();
   
   const [emailNews, setEmailNews] = useState('');
-  const [statusNews, setStatusNews] = useState<'ocioso' | 'carregando' | 'sucesso'>('ocioso');
+  const [aceiteNews, setAceiteNews] = useState(false);
+  const [statusNews, setStatusNews] = useState<'ocioso' | 'carregando' | 'sucesso' | 'erro'>('ocioso');
+  const [erroNews, setErroNews] = useState('');
 
   const descricao = dados?.descricaoSite || "Soluções sustentáveis in madeira bruta, escoramentos estruturais e biomassa para toda a Bahia. Faturamento direto do produtor com garantia de procedência legal.";
   // 🔧 CORREÇÃO TELEFONE (2026-12-06): normaliza para o formato nacional
@@ -43,29 +47,32 @@ export default function Footer({ dados }: FooterProps) {
 
   const handleInscricaoNews = async (e: React.FormEvent) => {
     e.preventDefault();
+
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailNews.trim())) {
+      setStatusNews('erro');
+      setErroNews('Informe um e-mail válido para receber a tabela.');
+      return;
+    }
+    if (!aceiteNews) {
+      setStatusNews('erro');
+      setErroNews('Marque a caixinha de aceite para confirmar que quer receber os e-mails.');
+      return;
+    }
+
     setStatusNews('carregando');
-
+    setErroNews('');
     try {
-      const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
-      
-      const resposta = await fetch(`${apiUrl}/api/leads/newsletter`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: emailNews.trim().toLowerCase(), origem: 'rodape' }),
-      });
-
-      if (!resposta.ok) {
-        const erroTexto = await resposta.text();
-        throw new Error(erroTexto || 'Erro na resposta do servidor');
-      }
-
+      // 📬 Rota nova de captura: vai com aceite + texto aceito
+      // (prova do consentimento), origem 'rodape'.
+      await capturarEmail({ email: emailNews, origem: 'rodape' });
       setStatusNews('sucesso');
       setEmailNews('');
-      setTimeout(() => setStatusNews('ocioso'), 4000);
+      setAceiteNews(false);
+      setTimeout(() => setStatusNews('ocioso'), 6000);
     } catch (err) {
-      console.error('❌ Falha real no envio da newsletter:', err);
-      setStatusNews('ocioso');
-      alert('O servidor barrou o cadastro. Verifique os logs do console do navegador.');
+      console.error('❌ Falha na captura de e-mail do rodapé:', err);
+      setStatusNews('erro');
+      setErroNews('Não foi possível cadastrar agora. Confira o e-mail e tente de novo em instantes.');
     }
   };
 
@@ -78,42 +85,57 @@ export default function Footer({ dados }: FooterProps) {
           
           <div className="md:col-span-5 space-y-1.5">
             <h3 className="text-xl font-serif font-light tracking-tight text-zinc-100 leading-tight">
-              Acompanhe nossos lotes <br />
-              <span className="text-zinc-400 font-sans text-[10px] font-black uppercase tracking-widest block mt-1">
-                Informativo Industrial Ark
-              </span>
+              Receba a tabela de bitolas e preços por e-mail
             </h3>
-            {/* 🟢 CORREÇÃO DE CONTRASTE: Mudado de text-zinc-500 para text-zinc-400 para leitura perfeita */}
             <p className="text-[11px] text-zinc-400 font-normal leading-relaxed max-w-xs">
-              Assine para receber tabelas de preços de eucalipto tratado e relatórios de novos cortes no pátio.
+              Mourões in natura e tratado, com preço — e dicas práticas para a sua cerca.
             </p>
           </div>
 
           <div className="md:col-span-7 space-y-2">
-            <form onSubmit={handleInscricaoNews} className="flex flex-col sm:flex-row gap-2 max-w-xl">
-              <label htmlFor="email-newsletter" className="sr-only">
-                Seu melhor e-mail corporativo ou pessoal
+            <form onSubmit={handleInscricaoNews} noValidate className="flex flex-col gap-2.5 max-w-xl">
+              <div className="flex flex-col sm:flex-row gap-2">
+                <label htmlFor="email-newsletter" className="sr-only">
+                  Seu melhor e-mail corporativo ou pessoal
+                </label>
+                <input
+                  id="email-newsletter"
+                  type="email"
+                  required
+                  value={emailNews}
+                  onChange={(e) => setEmailNews(e.target.value)}
+                  placeholder="Seu melhor e-mail"
+                  className="flex-1 bg-zinc-900/40 border border-zinc-800/80 rounded-xl px-4 py-3 text-xs text-white placeholder-zinc-400 focus:outline-none focus:border-zinc-600 focus:ring-4 focus:ring-zinc-600/5 font-medium transition-all"
+                />
+                <button 
+                  type="submit"
+                  disabled={statusNews === 'carregando'}
+                  className="bg-white hover:bg-zinc-200 text-zinc-950 font-bold text-[11px] uppercase tracking-wider px-6 h-11 sm:h-auto rounded-xl transition-all whitespace-nowrap disabled:bg-zinc-800 disabled:text-zinc-500"
+                >
+                  {statusNews === 'carregando' ? 'Enviando...' : 'Quero receber'}
+                </button>
+              </div>
+              <label htmlFor="aceite-newsletter-rodape" className="flex items-start gap-2.5 cursor-pointer">
+                <input
+                  id="aceite-newsletter-rodape"
+                  type="checkbox"
+                  checked={aceiteNews}
+                  onChange={(e) => setAceiteNews(e.target.checked)}
+                  className="mt-0.5 w-4 h-4 shrink-0 accent-emerald-600"
+                />
+                <span className="text-[11px] text-zinc-400 leading-relaxed">
+                  {TEXTO_ACEITE_EMAIL}
+                </span>
               </label>
-              <input
-                id="email-newsletter"
-                type="email"
-                required
-                value={emailNews}
-                onChange={(e) => setEmailNews(e.target.value)}
-                placeholder="Seu melhor e-mail corporativo ou pessoal"
-                className="flex-1 bg-zinc-900/40 border border-zinc-800/80 rounded-xl px-4 py-3 text-xs text-white placeholder-zinc-400 focus:outline-none focus:border-zinc-600 focus:ring-4 focus:ring-zinc-600/5 font-medium transition-all"
-              />
-              <button 
-                type="submit"
-                disabled={statusNews === 'carregando'}
-                className="bg-white hover:bg-zinc-200 text-zinc-950 font-bold text-[11px] uppercase tracking-wider px-6 h-11 sm:h-auto rounded-xl transition-all whitespace-nowrap disabled:bg-zinc-800 disabled:text-zinc-500"
-              >
-                {statusNews === 'carregando' ? 'Processando...' : 'Inscrever'}
-              </button>
             </form>
             {statusNews === 'sucesso' && (
-              <p className="text-[10px] text-emerald-400 font-medium animate-fadeIn">
-                ✓ Conectado. Seu e-mail foi salvo no ecossistema Ark Eucalipto.
+              <p role="status" className="text-[11px] text-emerald-400 font-medium animate-fadeIn">
+                ✓ Pronto, você entrou para a lista! A tabela de bitolas e preços chega no seu e-mail.
+              </p>
+            )}
+            {statusNews === 'erro' && (
+              <p role="alert" className="text-[11px] text-rose-400 font-medium animate-fadeIn">
+                {erroNews}
               </p>
             )}
           </div>
