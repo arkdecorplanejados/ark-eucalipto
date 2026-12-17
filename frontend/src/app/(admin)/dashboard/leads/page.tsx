@@ -54,6 +54,9 @@ function dataNewsletter(item: LeadNewsletter): Date | null {
 function rotuloOrigemNewsletter(origem?: string): string {
   if (origem === 'rodape') return 'Rodapé do site';
   if (origem === 'popup') return 'Pop-up do site';
+  if (origem === 'guia') return 'Página de guia';
+  if (origem === 'calculadora') return 'Calculadora';
+  if (origem === 'checkout') return 'Checkout';
   if (origem === 'site') return 'Site';
   return 'Não registrada';
 }
