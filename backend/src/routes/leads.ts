@@ -34,14 +34,55 @@ router.get('/', autenticarAdmin, async (req: Request, res: Response, next: NextF
 // 🔵 1B. Rota para Listar os e-mails da Newsletter (Usada na aba do Admin)
 // GET http://localhost:3001/api/leads/newsletter
 // 🔒 ETAPA 2 SEGURANÇA: gestão — exige login de admin.
+// 📬 UNIFICAÇÃO (2026-12-17): os formulários do site (rodapé,
+// pop-up, Guias, calculadora) gravam em `email_contatos` via
+// POST /api/email-marketing/captura (com aceite registrado) —
+// a aba lia só a coleção legada `newsletter` e os cadastros
+// novos "sumiam". Agora a lista junta as duas fontes, sem
+// duplicar e-mail (o contato de e-mail marketing vence, pois
+// tem o consentimento). Contato descadastrado não aparece.
+// Id de contato vem com prefixo "contato:" para a exclusão
+// saber onde apagar.
 router.get('/newsletter', autenticarAdmin, async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const newsletterSnapshot = await db.collection('newsletter').orderBy('dataInscricao', 'desc').get();
-    
-    const emailsCapturados = newsletterSnapshot.docs.map(doc => ({
-      id: doc.id,
-      ...doc.data()
-    }));
+    const [legadoSnapshot, contatosSnapshot] = await Promise.all([
+      db.collection('newsletter').get(),
+      db.collection('email_contatos').where('publicos', 'array-contains', 'newsletter').get(),
+    ]);
+
+    const porEmail = new Map<string, any>();
+
+    for (const doc of legadoSnapshot.docs) {
+      const dados = doc.data() as any;
+      const email = String(dados?.email || '').trim().toLowerCase();
+      if (!email) continue;
+      porEmail.set(email, { id: doc.id, ...dados, email });
+    }
+
+    for (const doc of contatosSnapshot.docs) {
+      const dados = doc.data() as any;
+      if (dados?.status === 'descadastrado') continue;
+      const email = String(dados?.email || '').trim().toLowerCase();
+      if (!email) continue;
+      porEmail.set(email, {
+        id: `contato:${doc.id}`,
+        email,
+        origem: dados?.origem || 'site',
+        dataInscricao: dados?.criadoEm || dados?.aceite?.em || null,
+      });
+    }
+
+    const emailsCapturados = Array.from(porEmail.values()).sort((a, b) => {
+      const dataDe = (item: any) => {
+        const bruto = item?.dataInscricao;
+        if (!bruto) return 0;
+        if (typeof bruto === 'object' && typeof bruto.toMillis === 'function') return bruto.toMillis();
+        if (typeof bruto === 'object' && bruto._seconds) return bruto._seconds * 1000;
+        const t = new Date(bruto).getTime();
+        return Number.isFinite(t) ? t : 0;
+      };
+      return dataDe(b) - dataDe(a);
+    });
 
     res.status(200).json(emailsCapturados);
   } catch (error) {
@@ -110,6 +151,36 @@ router.delete('/newsletter/:id', autenticarAdmin, async (req: Request, res: Resp
     const id = String(req.params.id || '').trim();
     if (!id) {
       res.status(404).json({ error: 'Inscrito não encontrado.' });
+      return;
+    }
+    // 📬 Contato de e-mail marketing (id "contato:<docId>"):
+    // excluir da newsletter = tirar 'newsletter' dos públicos.
+    // Se não sobrar público nenhum, apaga o documento; se a
+    // pessoa também é lead/comprador, o contato e o aceite
+    // dela ficam intactos nos outros públicos.
+    if (id.startsWith('contato:')) {
+      const contatoRef = db.collection('email_contatos').doc(id.slice('contato:'.length));
+      const contatoSnap = await contatoRef.get();
+      if (!contatoSnap.exists) {
+        res.status(404).json({ error: 'Inscrito não encontrado.' });
+        return;
+      }
+      const dadosContato = contatoSnap.data() as any;
+      const emailContato = String(dadosContato?.email || id);
+      const publicosRestantes = (Array.isArray(dadosContato?.publicos) ? dadosContato.publicos : [])
+        .filter((p: string) => p !== 'newsletter');
+      if (publicosRestantes.length === 0) {
+        await contatoRef.delete();
+      } else {
+        await contatoRef.update({ publicos: publicosRestantes, atualizadoEm: new Date().toISOString() });
+      }
+      await registrarAuditoria(
+        'EXCLUSAO_NEWSLETTER',
+        `Inscrito da newsletter "${emailContato}" excluído`,
+        dadosContato?.origem ? `Origem: ${dadosContato.origem}` : null,
+        (req as any).usuario
+      );
+      res.status(200).json({ message: 'Inscrito excluído.', id });
       return;
     }
     const docRef = db.collection('newsletter').doc(id);
