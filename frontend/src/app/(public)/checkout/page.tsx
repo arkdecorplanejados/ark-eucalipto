@@ -29,6 +29,8 @@ import {
   mascararTelefone,
   mascararCep,
 } from '@/lib/validacao';
+// 📬 Isca de e-mail marketing: checkbox opcional desmarcado.
+import { capturarEmail, TEXTO_ACEITE_EMAIL } from '@/components/CapturaEmail';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
 
@@ -82,6 +84,9 @@ export default function CheckoutPage() {
   const [cidade, setCidade] = useState('');
   const [uf, setUf] = useState('');
   const [observacoes, setObservacoes] = useState('');
+  // 📬 Opt-in de e-mail marketing: nasce DESMARCADO e nunca
+  // condiciona a compra (só entra na lista quem marcar).
+  const [aceitaEmailMarketing, setAceitaEmailMarketing] = useState(false);
 
   // --- Frete combinado antes da compra ---
   // O cliente combina o frete no WhatsApp, recebe o código e valida
@@ -301,6 +306,17 @@ export default function CheckoutPage() {
       const pedido = await resPedido.json().catch(() => ({}));
       if (!resPedido.ok) {
         throw new Error(pedido?.error || 'Não foi possível criar o pedido. Tente novamente.');
+      }
+
+      // 📬 Pedido criado: se o cliente marcou o aceite, entra na
+      // lista de e-mails. Sem await e com falha ignorada — a
+      // captura nunca atrasa nem bloqueia a compra/Pix.
+      if (aceitaEmailMarketing) {
+        void capturarEmail({
+          email: email.trim().toLowerCase(),
+          origem: 'checkout',
+          nome: nome.trim(),
+        }).catch(() => undefined);
       }
 
       // 2) Cria o Pix do pedido
@@ -726,6 +742,24 @@ export default function CheckoutPage() {
               <span className="font-black text-zinc-900">Total</span>
               <span className="font-black text-emerald-800 text-lg">{formatarCentavos(totalCentavos + (freteValidado?.freteCentavos || 0))}</span>
             </div>
+            {/* 📬 Opt-in opcional, desmarcado: ofertas e dicas por e-mail */}
+            <label htmlFor="aceite-email-marketing" className="flex items-start gap-2.5 cursor-pointer bg-white border border-zinc-200 rounded-xl p-3.5">
+              <input
+                id="aceite-email-marketing"
+                type="checkbox"
+                checked={aceitaEmailMarketing}
+                onChange={(e) => setAceitaEmailMarketing(e.target.checked)}
+                className="mt-0.5 w-4 h-4 shrink-0 accent-emerald-800"
+              />
+              <span className="space-y-1">
+                <span className="block text-xs font-bold text-zinc-800">
+                  Quero receber ofertas e dicas da Ark por e-mail
+                </span>
+                <span className="block text-[11px] text-zinc-500 leading-relaxed">
+                  {TEXTO_ACEITE_EMAIL}
+                </span>
+              </span>
+            </label>
             <button
               type="submit"
               disabled={enviando}
@@ -734,8 +768,9 @@ export default function CheckoutPage() {
               <QrCode className="w-4 h-4" /> {enviando ? 'Gerando Pix...' : 'Gerar Pix e pagar'}
             </button>
             <p className="text-[11px] text-zinc-400 leading-relaxed text-center">
-              Pagamento via Pix (Mercado Pago). Seus dados são usados só para este pedido,
-              conforme a{' '}
+              Pagamento via Pix (Mercado Pago). Seus dados são usados para este pedido
+              e, se você marcar a caixinha acima, para receber ofertas e dicas por
+              e-mail, conforme a{' '}
               <Link href="/politica-de-privacidade" className="underline underline-offset-2 text-emerald-700">
                 Política de Privacidade
               </Link>
