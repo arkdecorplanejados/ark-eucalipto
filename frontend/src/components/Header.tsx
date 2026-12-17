@@ -1,6 +1,7 @@
 'use client';
 
-import { Phone, Menu, X, ShoppingCart } from 'lucide-react';
+import { useState } from 'react';
+import { Phone, Menu, X, ShoppingCart, ChevronDown } from 'lucide-react';
 import Link from 'next/link';
 // 🟢 ETAPA 4: Contador do carrinho no cabeçalho
 import { useCarrinho } from '@/contexts/CarrinhoContext';
@@ -14,6 +15,15 @@ interface HeaderProps {
 
 export default function Header({ config, whatsappLimpo, menuAberto, setMenuAberto }: HeaderProps) {
   const { totalItens } = useCarrinho();
+  // 📚 Sub-menu "Guias" (Google+IA, aprovado 16/12/2026): agrupa o
+  // guia de bitolas e as páginas de compra, sem duplicar item solto.
+  const [guiasAbertoMobile, setGuiasAbertoMobile] = useState(false);
+  const guias = [
+    { label: 'Guia de bitolas', href: '/guia-de-bitolas' },
+    { label: 'In natura ou tratado?', href: '/mourao-in-natura-ou-tratado' },
+    { label: 'Quantos mourões p/ 100 m?', href: '/quantos-mouroes-para-100-metros-de-cerca' },
+    { label: 'Mourão em Vitória da Conquista', href: '/mourao-de-eucalipto-em-vitoria-da-conquista' },
+  ];
   // 🧮 Links fixos do menu (calculadora/guia/acompanhar): o menu do
   // painel pode já ter algum deles — filtrar para não duplicar.
   const menuPainel = (config?.menu || []).filter((link: any) => {
@@ -72,14 +82,30 @@ export default function Header({ config, whatsappLimpo, menuAberto, setMenuAbert
             Calculadora
             <span className="absolute bottom-0 left-0 w-full h-[2px] bg-emerald-700 scale-x-0 group-hover:scale-x-100 transition-transform origin-left duration-300" />
           </a>
-          <a
-            href="/guia-de-bitolas"
-            className="group relative text-sm font-bold text-zinc-600 hover:text-emerald-900 py-2 block transition-colors whitespace-nowrap"
-          >
-            <span className="xl:hidden">Guia</span>
-            <span className="hidden xl:inline">Guia de bitolas</span>
-            <span className="absolute bottom-0 left-0 w-full h-[2px] bg-emerald-700 scale-x-0 group-hover:scale-x-100 transition-transform origin-left duration-300" />
-          </a>
+          <div className="group relative">
+            <button
+              type="button"
+              aria-haspopup="true"
+              className="relative text-sm font-bold text-zinc-600 hover:text-emerald-900 py-2 flex items-center gap-1 transition-colors whitespace-nowrap"
+            >
+              Guias
+              <ChevronDown className="w-3.5 h-3.5 transition-transform duration-300 group-hover:rotate-180 group-focus-within:rotate-180" />
+              <span className="absolute bottom-0 left-0 w-full h-[2px] bg-emerald-700 scale-x-0 group-hover:scale-x-100 group-focus-within:scale-x-100 transition-transform origin-left duration-300" />
+            </button>
+            <div className="absolute left-1/2 -translate-x-1/2 top-full pt-3 invisible opacity-0 translate-y-1 group-hover:visible group-hover:opacity-100 group-hover:translate-y-0 group-focus-within:visible group-focus-within:opacity-100 group-focus-within:translate-y-0 transition-all duration-200 z-50">
+              <div className="bg-white border border-stone-100 shadow-xl rounded-2xl py-2 min-w-64 overflow-hidden">
+                {guias.map((guia) => (
+                  <a
+                    key={guia.href}
+                    href={guia.href}
+                    className="block px-5 py-2.5 text-sm font-bold text-zinc-600 hover:text-emerald-900 hover:bg-emerald-50 transition-colors whitespace-nowrap"
+                  >
+                    {guia.label}
+                  </a>
+                ))}
+              </div>
+            </div>
+          </div>
           <a
             href="/acompanhar"
             className="group relative text-sm font-bold text-zinc-600 hover:text-emerald-900 py-2 block transition-colors whitespace-nowrap"
@@ -167,13 +193,31 @@ export default function Header({ config, whatsappLimpo, menuAberto, setMenuAbert
             >
               Calculadora
             </a>
-            <a
-              href="/guia-de-bitolas"
-              onClick={() => setMenuAberto(false)}
-              className="text-base font-bold text-zinc-700 hover:text-emerald-900"
-            >
-              Guia de bitolas
-            </a>
+            <div>
+              <button
+                type="button"
+                aria-expanded={guiasAbertoMobile}
+                onClick={() => setGuiasAbertoMobile(!guiasAbertoMobile)}
+                className="w-full min-h-[44px] flex items-center justify-between text-base font-bold text-zinc-700 hover:text-emerald-900"
+              >
+                Guias
+                <ChevronDown className={`w-4 h-4 transition-transform duration-300 ${guiasAbertoMobile ? 'rotate-180' : ''}`} />
+              </button>
+              {guiasAbertoMobile && (
+                <div className="pl-4 border-l-2 border-emerald-100 ml-1">
+                  {guias.map((guia) => (
+                    <a
+                      key={guia.href}
+                      href={guia.href}
+                      onClick={() => setMenuAberto(false)}
+                      className="min-h-[44px] flex items-center text-base font-bold text-zinc-600 hover:text-emerald-900"
+                    >
+                      {guia.label}
+                    </a>
+                  ))}
+                </div>
+              )}
+            </div>
             <a
               href="/acompanhar"
               onClick={() => setMenuAberto(false)}
