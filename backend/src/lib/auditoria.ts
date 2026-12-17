@@ -15,7 +15,13 @@ export type TipoAuditoria =
   | 'EXCLUSAO_LEAD'
     | 'EXCLUSAO_NEWSLETTER'
   | 'ENVIO_CAMPANHA_EMAIL'
-  | 'EXCLUSAO_CONTATO_EMAIL';
+  | 'EXCLUSAO_CONTATO_EMAIL'
+  // 👥 Módulo Comercial — Etapa 1 (cadastro de clientes)
+  | 'CRIACAO_CLIENTE'
+  | 'EDICAO_CLIENTE'
+  | 'INATIVACAO_CLIENTE'
+  | 'REATIVACAO_CLIENTE'
+  | 'VINCULO_CLIENTE';
 
 export interface EventoAuditoria {
   tipo: TipoAuditoria;
