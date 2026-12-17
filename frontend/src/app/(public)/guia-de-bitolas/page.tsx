@@ -19,6 +19,7 @@ import { Calculator, MessageCircle, Ruler, ShieldCheck, Trees } from 'lucide-rea
 import { OG_IMAGE, OG_IMAGE_ALT, SITE_URL, serializarJsonLd } from '@/lib/seo';
 import { formatarCentavos } from '@/lib/precos';
 import { infoPrecoProduto, formatarDataCurta } from '@/lib/promocao';
+import CapturaEmail from '@/components/CapturaEmail';
 
 // Preço do guia acompanha o painel: página dinâmica com fetch
 // de cache curto (5 min), como /produtos já faz com 1h.
@@ -388,6 +389,9 @@ export default async function GuiaDeBitolasPage() {
             </Link>
           </div>
         </div>
+
+        {/* 📬 Isca: tabela de bitolas e preços por e-mail (opt-in) */}
+        <CapturaEmail origem="guia" variante="guia" className="mt-12" />
       </div>
     </div>
   );
