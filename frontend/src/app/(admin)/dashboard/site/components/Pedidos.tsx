@@ -562,6 +562,14 @@ export default function Pedidos() {
                           quantidades para conferir na separação. */}
                       {/* 👤 Ficha do cliente: simulações, cotações e pedidos do telefone */}
                       <FichaClienteBotao telefone={pedido.comprador?.telefone} nome={pedido.comprador?.nome} />
+                      {/* 👥 Módulo Comercial — Etapa 1: cadastrar o comprador
+                          como cliente (pré-preenchido, vincula o pedido). */}
+                      <a
+                        href={`/dashboard/clientes?novo=1&pedidoId=${pedido.id}&nome=${encodeURIComponent(pedido.comprador?.nome || '')}&telefone=${encodeURIComponent(pedido.comprador?.telefone || '')}&email=${encodeURIComponent(pedido.comprador?.email || '')}&documento=${encodeURIComponent(pedido.comprador?.cpf || '')}`}
+                        className="inline-flex items-center gap-1.5 bg-white border border-emerald-200 hover:bg-emerald-50 text-emerald-800 text-xs font-bold min-h-11 px-4 py-2.5 rounded-xl transition-all"
+                      >
+                        Cadastrar cliente
+                      </a>
                       <a
                         href={`/dashboard/romaneio/${pedido.id}`}
                         target="_blank"
