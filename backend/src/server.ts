@@ -57,6 +57,9 @@ import resumoRoutes from './routes/resumo.js';
 import clientesRoutes from './routes/clientes.js';
 // 🛡️ Pacote Admin 11: auditoria de alterações (só admin, leitura)
 import auditoriaRoutes from './routes/auditoria.js';
+// ✉️ E-mail marketing: captura, campanhas, descadastro e
+// webhook do Resend (ver routes/emailMarketing.ts).
+import emailMarketingRoutes from './routes/emailMarketing.js';
 import { registrarErroMercadoPago } from './lib/mercadopago.js';
 // 🔒 ETAPA 2 SEGURANÇA: middleware que valida o idToken do Firebase
 // em todas as rotas de gestão (ver backend/src/middleware/auth.ts).
@@ -114,7 +117,19 @@ app.use(
   })
 );
 
-app.use(express.json({ limit: '10mb' })); 
+// ✉️ O webhook do Resend valida a assinatura Svix sobre o
+// corpo BRUTO recebido; o verify guarda esse corpo só nessa
+// rota, sem mudar o JSON global das demais.
+app.use(
+  express.json({
+    limit: '10mb',
+    verify: (req: any, _res: any, buf: Buffer) => {
+      if (String(req.url || '').startsWith('/api/email-marketing/webhook/resend')) {
+        req.rawBody = buf;
+      }
+    },
+  })
+);
 app.use(express.urlencoded({ limit: '10mb', extended: true })); 
 
 // Vincula as rotas de gerenciamento
@@ -128,6 +143,7 @@ app.use('/api/frete', freteRoutes);
 app.use('/api/resumo', resumoRoutes);
 app.use('/api/clientes', clientesRoutes);
 app.use('/api/auditoria', auditoriaRoutes);
+app.use('/api/email-marketing', emailMarketingRoutes);
 
 // ========================================================
 // 🔐 ENDPOINTS DE AUTENTICAÇÃO INTERNOS
