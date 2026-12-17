@@ -129,6 +129,11 @@ export default function LeadsPage() {
   const [excluindoLead, setExcluindoLead] = useState(false);
   const [erroExclusao, setErroExclusao] = useState<string | null>(null);
   const [buscaNewsletter, setBuscaNewsletter] = useState('');
+  // 🗑️ Exclusão de inscrito da newsletter: mesmo padrão da
+  // exclusão de lead (confirmação na própria página).
+  const [inscritoParaExcluir, setInscritoParaExcluir] = useState<LeadNewsletter | null>(null);
+  const [excluindoInscrito, setExcluindoInscrito] = useState(false);
+  const [erroExclusaoNewsletter, setErroExclusaoNewsletter] = useState<string | null>(null);
   const [copiado, setCopiado] = useState(false);
 
   // 📥 Busca unificada de dados reais do ecossistema Ark
@@ -214,6 +219,25 @@ export default function LeadsPage() {
       setErroExclusao(e?.message || 'Não foi possível excluir o lead. Tente de novo.');
     } finally {
       setExcluindoLead(false);
+    }
+  };
+
+  // 🗑️ Excluir o inscrito confirmado. Apaga só o registro da
+  // newsletter — leads e pedidos não são tocados aqui.
+  const handleExcluirInscrito = async () => {
+    if (!inscritoParaExcluir || excluindoInscrito) return;
+    setExcluindoInscrito(true);
+    setErroExclusaoNewsletter(null);
+    try {
+      const res = await apiFetch(`/api/leads/newsletter/${encodeURIComponent(inscritoParaExcluir.id)}`, { method: 'DELETE' });
+      const corpo = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(corpo?.error || 'Não foi possível excluir o inscrito. Tente de novo.');
+      setEmailsNewsletter(prev => prev.filter(e => e.id !== inscritoParaExcluir.id));
+      setInscritoParaExcluir(null);
+    } catch (e: any) {
+      setErroExclusaoNewsletter(e?.message || 'Não foi possível excluir o inscrito. Tente de novo.');
+    } finally {
+      setExcluindoInscrito(false);
     }
   };
 
@@ -572,7 +596,7 @@ export default function LeadsPage() {
               <p className="text-xs text-zinc-500 font-medium">
                 Inscritos do site para informativos e tabelas de preço.
                 {' '}{newsletterValidos.length} válido(s)
-                {newsletterInvalidos > 0 ? ` · ${newsletterInvalidos} inválido(s) marcado(s) na lista (nada é apagado aqui)` : ''}.
+                {newsletterInvalidos > 0 ? ` · ${newsletterInvalidos} inválido(s) marcado(s) na lista (exclua pela lixeira na linha do inscrito)` : ''}.
               </p>
               <div className="flex flex-wrap gap-2 shrink-0">
                 <button
@@ -612,6 +636,7 @@ export default function LeadsPage() {
                   <th className="p-4">Data de Ingresso</th>
                   <th className="p-4">Origem</th>
                   <th className="p-4">Situação</th>
+                        <th className="p-4"><span className="sr-only">Ações</span></th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-zinc-100 text-xs font-semibold text-zinc-700">
@@ -641,12 +666,23 @@ export default function LeadsPage() {
                             <span className="text-[9px] font-black bg-rose-50 text-rose-700 border border-rose-200 px-1.5 py-0.5 rounded uppercase">Inválido</span>
                           )}
                         </td>
+                        <td className="p-4 whitespace-nowrap text-right">
+                          <button
+                            type="button"
+                            onClick={() => { setErroExclusaoNewsletter(null); setInscritoParaExcluir(item); }}
+                            title={`Excluir o inscrito ${item.email}`}
+                            aria-label={`Excluir o inscrito ${item.email}`}
+                            className="min-h-11 min-w-11 px-3 rounded-xl text-rose-700 bg-rose-50 border border-rose-200 hover:bg-rose-100 transition-all inline-flex items-center justify-center shadow-sm"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </td>
                       </tr>
                     );
                   })
                 ) : (
                   <tr>
-                    <td colSpan={4} className="p-12 text-center text-zinc-400 font-normal">
+                    <td colSpan={5} className="p-12 text-center text-zinc-400 font-normal">
                       {buscaNewsletter.trim()
                         ? `Nenhum inscrito encontrado para "${buscaNewsletter.trim()}".`
                         : 'Nenhum lead preencheu o campo da newsletter no site até o momento.'}
@@ -686,6 +722,38 @@ export default function LeadsPage() {
                 className="flex-1 min-h-11 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white text-xs font-black uppercase tracking-wider transition-all flex items-center justify-center gap-2"
               >
                 <Trash2 className="w-4 h-4" /> {excluindoLead ? 'Excluindo…' : 'Sim, excluir'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* 🗑️ Confirmação de exclusão de inscrito, na própria página */}
+      {inscritoParaExcluir && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/50 p-4" role="dialog" aria-modal="true" aria-label="Confirmar exclusão de inscrito da newsletter">
+          <div className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-xl space-y-4">
+        <div className="space-y-1">
+              <h3 className="font-serif font-black text-base text-zinc-900">Excluir o inscrito “{inscritoParaExcluir.email}”?</h3>
+              <p className="text-xs text-zinc-500 leading-relaxed">
+                Não tem volta. Só este registro da newsletter é apagado — leads, pedidos e campanhas ficam intactos.
+              </p>
+            </div>
+            {erroExclusaoNewsletter && <p className="text-xs font-bold text-rose-600">{erroExclusaoNewsletter}</p>}
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => setInscritoParaExcluir(null)}
+                disabled={excluindoInscrito}
+                className="flex-1 min-h-11 rounded-xl border border-zinc-200 bg-white hover:bg-zinc-100 disabled:opacity-50 text-zinc-700 text-xs font-black uppercase tracking-wider transition-all"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={handleExcluirInscrito}
+                disabled={excluindoInscrito}
+                className="flex-1 min-h-11 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white text-xs font-black uppercase tracking-wider transition-all flex items-center justify-center gap-2"
+              >
+                <Trash2 className="w-4 h-4" /> {excluindoInscrito ? 'Excluindo…' : 'Sim, excluir'}
               </button>
             </div>
           </div>
