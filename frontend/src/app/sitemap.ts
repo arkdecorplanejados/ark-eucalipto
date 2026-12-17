@@ -17,6 +17,9 @@ import {
 // - Produtos: data da última atualização conhecida da vitrine
 //   (preços confirmados em 06/12/2026); atualizar quando a
 //   vitrine mudar.
+// 🟢 Google+IA (16/12/2026): 3 páginas de intenção de compra
+// incluídas (in natura x tratado, quantos mourões/100 m e
+// página local de Vitória da Conquista).
 const ULTIMA_ALTERACAO: Record<string, string> = {
   '/': '2026-12-06',
   '/produtos': '2026-12-06',
@@ -25,6 +28,9 @@ const ULTIMA_ALTERACAO: Record<string, string> = {
   '/contato': '2026-06-30',
   '/faq': '2026-12-06',
   '/guia-de-bitolas': '2026-12-15',
+  '/mourao-in-natura-ou-tratado': '2026-12-16',
+  '/quantos-mouroes-para-100-metros-de-cerca': '2026-12-16',
+  '/mourao-de-eucalipto-em-vitoria-da-conquista': '2026-12-16',
   '/politica-de-privacidade': '2026-07-06',
   '/politica-de-devolucao': '2026-12-06',
 };
@@ -88,6 +94,24 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     {
       url: `${baseUrl}/guia-de-bitolas`,
       lastModified: ULTIMA_ALTERACAO['/guia-de-bitolas'],
+      changeFrequency: 'monthly',
+      priority: 0.8,
+    },
+    {
+      url: `${baseUrl}/mourao-in-natura-ou-tratado`,
+      lastModified: ULTIMA_ALTERACAO['/mourao-in-natura-ou-tratado'],
+      changeFrequency: 'monthly',
+      priority: 0.8,
+    },
+    {
+      url: `${baseUrl}/quantos-mouroes-para-100-metros-de-cerca`,
+      lastModified: ULTIMA_ALTERACAO['/quantos-mouroes-para-100-metros-de-cerca'],
+      changeFrequency: 'monthly',
+      priority: 0.8,
+    },
+    {
+      url: `${baseUrl}/mourao-de-eucalipto-em-vitoria-da-conquista`,
+      lastModified: ULTIMA_ALTERACAO['/mourao-de-eucalipto-em-vitoria-da-conquista'],
       changeFrequency: 'monthly',
       priority: 0.8,
     },
