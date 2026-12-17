@@ -124,6 +124,16 @@ export default function DashboardLayout({
       ),
     },
     {
+      // 👥 Módulo Comercial — Etapa 1: cadastro de clientes do pátio.
+      nome: 'Clientes',
+      href: '/dashboard/clientes',
+      icone: (
+        <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
+        </svg>
+      ),
+    },
+    {
       // 📧 Campanhas de e-mail (plano de 16/12/2026): públicos,
       // contatos com aceite, rascunhos, teste e envio.
       nome: 'Campanhas',
