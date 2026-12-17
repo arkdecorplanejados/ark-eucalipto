@@ -99,6 +99,42 @@ router.post('/newsletter', publicWriteLimiter, async (req: Request, res: Respons
   }
 });
 
+// 🗑️ 1E. Excluir um inscrito da newsletter (gestão — exige
+// login de admin)
+// DELETE /api/leads/newsletter/:id
+// Apaga SOMENTE o documento do inscrito na coleção
+// `newsletter`. Leads, pedidos e contatos de e-mail marketing
+// NÃO são tocados. Id inexistente responde 404 genérico.
+router.delete('/newsletter/:id', autenticarAdmin, async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const id = String(req.params.id || '').trim();
+    if (!id) {
+      res.status(404).json({ error: 'Inscrito não encontrado.' });
+      return;
+    }
+    const docRef = db.collection('newsletter').doc(id);
+    const docSnap = await docRef.get();
+    if (!docSnap.exists) {
+      res.status(404).json({ error: 'Inscrito não encontrado.' });
+      return;
+    }
+    const dados = docSnap.data() as any;
+    const email = String(dados?.email || id);
+    await docRef.delete();
+    // 🛡️ Auditoria: quem excluiu qual inscrito. Registrar nunca
+    // quebra a operação (registrarAuditoria só loga a falha).
+    await registrarAuditoria(
+      'EXCLUSAO_NEWSLETTER',
+      `Inscrito da newsletter "${email}" excluído`,
+      dados?.origem ? `Origem: ${dados.origem}` : null,
+      (req as any).usuario
+    );
+    res.status(200).json({ message: 'Inscrito excluído.', id });
+  } catch (error) {
+    next(error);
+  }
+});
+
 // 🗑️ 1D. Excluir um lead (gestão — exige login de admin)
 // DELETE /api/leads/:id
 // Apaga SOMENTE o documento do lead na coleção `leads`.
