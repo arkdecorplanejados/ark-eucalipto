@@ -2,11 +2,15 @@
 
 import { useState, useEffect } from 'react';
 import { X, Mail, ShieldCheck } from 'lucide-react';
+// 📬 Isca de e-mail marketing (rota nova, com aceite registrado).
+import { capturarEmail, TEXTO_ACEITE_EMAIL } from '@/components/CapturaEmail';
 
 export default function NewsletterPopup() {
   const [aberto, setAberto] = useState(false);
   const [email, setEmail] = useState('');
-  const [status, setStatus] = useState<'ocioso' | 'carregando' | 'sucesso'>('ocioso');
+  const [aceite, setAceite] = useState(false);
+  const [status, setStatus] = useState<'ocioso' | 'carregando' | 'sucesso' | 'erro'>('ocioso');
+  const [erro, setErro] = useState('');
 
   useEffect(() => {
     // 📱 Bloqueio Mobile: Se for celular (tela menor que 768px), nem ativa o pop-up
@@ -27,31 +31,31 @@ export default function NewsletterPopup() {
 
   const handleInscricao = async (e: React.FormEvent) => {
     e.preventDefault();
+
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+      setStatus('erro');
+      setErro('Informe um e-mail válido para receber a tabela.');
+      return;
+    }
+    if (!aceite) {
+      setStatus('erro');
+      setErro('Marque a caixinha de aceite para confirmar que quer receber os e-mails.');
+      return;
+    }
+
     setStatus('carregando');
-
+    setErro('');
     try {
-      const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
-      
-      // 🟢 CORRIGIDO: Agora aponta exatamente para o barramento correto de leads
-      const resposta = await fetch(`${apiUrl}/api/leads/newsletter`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: email.trim().toLowerCase(), origem: 'popup' }),
-      });
-
-      if (!resposta.ok) {
-        const erroTexto = await resposta.text();
-        throw new Error(erroTexto || 'Erro na resposta do servidor');
-      }
-
+      // 📬 Rota nova de captura: vai com aceite + texto aceito
+      // (prova do consentimento), origem 'popup'.
+      await capturarEmail({ email, origem: 'popup' });
       setStatus('sucesso');
       localStorage.setItem('ark_newsletter_popup', 'inscrito');
-      setTimeout(() => setAberto(false), 2500);
+      setTimeout(() => setAberto(false), 3000);
     } catch (err) {
-      console.error('❌ Falha real no envio do pop-up:', err);
-      // Mantém o estado ocioso em falhas reais para diagnóstico visual claro
-      setStatus('ocioso');
-      alert('O servidor barrou o cadastro do Pop-up. Verifique os logs do console.');
+      console.error('❌ Falha na captura de e-mail do pop-up:', err);
+      setStatus('erro');
+      setErro('Não foi possível cadastrar agora. Confira o e-mail e tente de novo em instantes.');
     }
   };
 
@@ -82,20 +86,20 @@ export default function NewsletterPopup() {
               <div className="w-12 h-12 bg-emerald-50 rounded-full flex items-center justify-center mx-auto">
                 <ShieldCheck className="w-6 h-6 text-emerald-600" />
               </div>
-              <h4 className="text-base font-serif font-bold text-zinc-900">Inscrição Confirmada</h4>
-              <p className="text-[11px] text-zinc-500">Seu e-mail foi integrado ao ecossistema de novidades Ark.</p>
+              <h4 className="text-base font-serif font-bold text-zinc-900">Pronto, você entrou para a lista!</h4>
+              <p className="text-[11px] text-zinc-500">A tabela de bitolas e preços chega no seu e-mail. No máximo 2 e-mails por mês.</p>
             </div>
           ) : (
-            <form onSubmit={handleInscricao} className="space-y-5">
+            <form onSubmit={handleInscricao} noValidate className="space-y-5">
               <div className="space-y-1">
                 <span className="text-[9px] font-black uppercase text-emerald-700 tracking-widest bg-emerald-50 px-2 py-0.5 rounded">
-                  Informativo VIP
+                  Tabela de bitolas e preços
                 </span>
                 <h3 className="text-xl font-serif font-medium text-zinc-900 tracking-tight pt-1">
-                  Acompanhe nossos lotes
+                  Receba a tabela de bitolas e preços por e-mail
                 </h3>
                 <p className="text-[11px] text-zinc-400 leading-relaxed">
-                  Receba tabelas de preços de eucalipto tratado e atualizações de estoque direto na sua caixa de entrada.
+                  Mourões in natura e tratado, com preço — e dicas práticas para a sua cerca, direto na sua caixa de entrada.
                 </p>
               </div>
 
@@ -109,14 +113,33 @@ export default function NewsletterPopup() {
                   className="w-full bg-white border border-zinc-200 rounded-xl px-4 py-3 text-xs text-zinc-900 placeholder-zinc-400 focus:outline-none focus:border-zinc-950 focus:ring-4 focus:ring-zinc-950/5 font-medium"
                 />
 
+                <label htmlFor="aceite-newsletter-popup" className="flex items-start gap-2.5 cursor-pointer">
+                  <input
+                    id="aceite-newsletter-popup"
+                    type="checkbox"
+                    checked={aceite}
+                    onChange={(e) => setAceite(e.target.checked)}
+                    className="mt-0.5 w-4 h-4 shrink-0 accent-emerald-800"
+                  />
+                  <span className="text-[11px] text-zinc-500 leading-relaxed">
+                    {TEXTO_ACEITE_EMAIL}
+                  </span>
+                </label>
+
                 <button
                   type="submit"
                   disabled={status === 'carregando'}
-                  className="w-full h-11 bg-zinc-950 hover:bg-zinc-800 text-white font-bold text-[11px] uppercase tracking-wider rounded-xl transition-all flex items-center justify-center gap-2"
+                  className="w-full h-11 bg-zinc-950 hover:bg-zinc-800 text-white font-bold text-[11px] uppercase tracking-wider rounded-xl transition-all flex items-center justify-center gap-2 disabled:opacity-50"
                 >
                   <Mail className="w-3.5 h-3.5" />
-                  {status === 'carregando' ? 'Processando...' : 'Quero Acompanhar'}
+                  {status === 'carregando' ? 'Enviando...' : 'Quero receber'}
                 </button>
+
+                {status === 'erro' && (
+                  <p role="alert" className="text-[11px] font-bold text-rose-600">
+                    {erro}
+                  </p>
+                )}
               </div>
             </form>
           )}
