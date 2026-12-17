@@ -20,6 +20,7 @@ export const ORIGENS_VENDA = [
   { valor: 'youtube', rotulo: 'YouTube' },
   { valor: 'mercado_livre', rotulo: 'Mercado Livre' },
   { valor: 'indicacao', rotulo: 'Indicação' },
+  { valor: 'email', rotulo: 'E-mail' },
   { valor: 'outro', rotulo: 'Outro' },
 ] as const;
 
@@ -43,6 +44,8 @@ const APELIDOS_ORIGEM: Record<string, string> = {
   'mercado-livre': 'mercado_livre',
   ml: 'mercado_livre',
   indicacao: 'indicacao',
+  email: 'email',
+  'e-mail': 'email',
   'indicação': 'indicacao',
   outro: 'outro',
 };
