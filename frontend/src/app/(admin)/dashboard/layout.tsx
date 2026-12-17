@@ -124,6 +124,17 @@ export default function DashboardLayout({
       ),
     },
     {
+      // 📧 Campanhas de e-mail (plano de 16/12/2026): públicos,
+      // contatos com aceite, rascunhos, teste e envio.
+      nome: 'Campanhas',
+      href: '/dashboard/campanhas',
+      icone: (
+        <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
+        </svg>
+      ),
+    },
+    {
       nome: 'Madeiras e Estoque',
       href: '/dashboard/produtos',
       icone: (
@@ -199,7 +210,7 @@ export default function DashboardLayout({
                   // 🎨 DESIGN: no celular, navegar fecha o menu sozinho.
                   onClick={() => { if (window.innerWidth < 768) setSidebarAberta(false); }}
                   title={!sidebarAberta ? item.nome : ''}
-                  className={`flex items-center gap-4 py-3 rounded-xl text-sm font-medium transition-all duration-200 group ${
+                  className={`flex min-h-11 items-center gap-4 py-3 rounded-xl text-sm font-medium transition-all duration-200 group ${
                     sidebarAberta ? 'px-4' : 'justify-center px-0 mx-2'
                   } ${
                     ativo 
