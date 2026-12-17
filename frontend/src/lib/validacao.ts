@@ -47,3 +47,40 @@ export function mascararCep(valor: string): string {
   if (d.length <= 5) return d;
   return `${d.slice(0, 5)}-${d.slice(5)}`;
 }
+
+// ============================================================
+// 👥 CNPJ (Módulo Comercial — Etapa 1, cadastro de clientes)
+// Mesma regra do servidor (backend/src/lib/documento.ts); aqui
+// é só para avisar cedo no formulário — quem decide é a API.
+// ============================================================
+
+export function cnpjValido(cnpj: string): boolean {
+  const d = somenteDigitos(cnpj);
+  if (d.length !== 14) return false;
+  if (/^(\d)\1{13}$/.test(d)) return false;
+  const calc = (base: string) => {
+    let soma = 0;
+    let peso = base.length - 7;
+    for (let i = 0; i < base.length; i++) {
+      soma += Number(base[i]) * peso;
+      peso = peso === 2 ? 9 : peso - 1;
+    }
+    const resto = soma % 11;
+    return resto < 2 ? 0 : 11 - resto;
+  };
+  return calc(d.slice(0, 12)) === Number(d[12]) && calc(d.slice(0, 13)) === Number(d[13]);
+}
+
+export function mascararCnpj(valor: string): string {
+  const d = somenteDigitos(valor).slice(0, 14);
+  return d
+    .replace(/(\d{2})(\d)/, '$1.$2')
+    .replace(/(\d{3})(\d)/, '$1.$2')
+    .replace(/(\d{3})(\d)/, '$1/$2')
+    .replace(/(\d{4})(\d{1,2})$/, '$1-$2');
+}
+
+// Máscara conforme o tipo: PF = CPF, PJ = CNPJ.
+export function mascararDocumento(valor: string, tipo: 'PF' | 'PJ'): string {
+  return tipo === 'PJ' ? mascararCnpj(valor) : mascararCpf(valor);
+}
