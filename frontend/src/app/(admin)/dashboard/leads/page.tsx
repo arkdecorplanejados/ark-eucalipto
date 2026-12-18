@@ -1,7 +1,8 @@
 'use client';
 
-import { useState, useEffect } from 'react';
-import { Mail, Copy, Check, Calendar, UserCheck, MessageSquare, MessageCircle, Trash2, CheckCircle, Clock, AlertCircle, Search, Target, Users, Eye, ArrowRight, History, FileDown, Truck } from 'lucide-react';
+import { useState, useEffect, useMemo } from 'react';
+import type { Dispatch, SetStateAction } from 'react';
+import { Mail, Copy, Check, Calendar, UserCheck, MessageCircle, Trash2, CheckCircle, Clock, AlertCircle, Search, Target, Users, Eye, FileDown, FileText, Truck, ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Settings, X } from 'lucide-react';
 import { apiFetch } from '@/services/api';
 import FichaClienteBotao from '../components/FichaCliente';
 // 📍 A3 (Pacote Admin 8): canal de origem do lead.
@@ -30,10 +31,26 @@ interface LeadProspeccao {
 interface LeadNewsletter {
   id: string;
   email: string;
+  nome?: string | null;
   origem?: string;
   dataInscricao?: {
     _seconds: number;
   } | string;
+  // 🧶 Detalhe do aceite (varredura 18/12/2026, pacote 04 —
+  // mesclado nesta tabela modelo SG): prova de consentimento
+  // gravada na captura (email_contatos.aceite), devolvida por
+  // GET /api/leads/newsletter (backend routes/leads.ts do
+  // pacote 04). Registro legado da coleção `newsletter` não
+  // tem aceite: fonte 'legado' e aceite null — a tela avisa
+  // em vez de inventar consentimento.
+  fonte?: 'email-marketing' | 'legado';
+  status?: string;
+  publicos?: string[];
+  aceite?: {
+    em: string | null;
+    origem: string | null;
+    texto: string | null;
+  } | null;
 }
 
 // 📬 Newsletter utilizável (Pacote Admin 6 — E3): e-mail válido
@@ -59,6 +76,58 @@ function rotuloOrigemNewsletter(origem?: string): string {
   if (origem === 'checkout') return 'Checkout';
   if (origem === 'site') return 'Site';
   return 'Não registrada';
+}
+
+// 🧶 Data/hora completa do aceite (ex.: 17/12/2026 às 14:32).
+function formatarDataHoraAceite(iso?: string | null): string {
+  if (!iso) return 'Não registrada';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return 'Não registrada';
+  return `${d.toLocaleDateString('pt-BR')} às ${d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`;
+}
+
+const ROTULO_PUBLICO: Record<string, string> = {
+  newsletter: 'Newsletter',
+  leads: 'Leads com aceite',
+  compradores: 'Compradores com aceite',
+  todos: 'Todos',
+};
+
+// Tabela modelo SG (varredura 18/12, padrão da Etapa 31):
+// colunas só com dado real do lead/inscrito — nada inventado.
+const COLUNAS_LEADS: { id: string; rotulo: string; direita?: boolean }[] = [
+  { id: 'empresa', rotulo: 'Empresa / contato' },
+  { id: 'segmento', rotulo: 'Segmento' },
+  { id: 'localidade', rotulo: 'Localidade' },
+  { id: 'origem', rotulo: 'Origem' },
+  { id: 'telefone', rotulo: 'Telefone' },
+  { id: 'email', rotulo: 'E-mail' },
+  { id: 'score', rotulo: 'Score', direita: true },
+  { id: 'status', rotulo: 'Status' },
+  { id: 'data', rotulo: 'Data' },
+];
+const COLUNAS_NEWSLETTER: { id: string; rotulo: string }[] = [
+  { id: 'email', rotulo: 'E-mail' },
+  { id: 'data', rotulo: 'Data de inscrição' },
+  { id: 'origem', rotulo: 'Origem' },
+  { id: 'situacao', rotulo: 'Situação' },
+];
+const LEADS_POR_PAGINA = 20;
+
+const STATUS_LEAD: Record<string, { texto: string; classe: string }> = {
+  NEW: { texto: '🆕 Novo', classe: 'bg-amber-100 text-amber-800 border-amber-300' },
+  CONTACTED: { texto: '⏳ Contato', classe: 'bg-blue-50 text-blue-700 border-blue-200' },
+  WON: { texto: '✅ Ganho', classe: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
+  LOST: { texto: '❌ Perdido', classe: 'bg-rose-50 text-rose-700 border-rose-200' },
+};
+
+function dataLead(lead: LeadProspeccao): Date | null {
+  const bruto: any = lead.createdAt;
+  if (!bruto) return null;
+  const d = typeof bruto === 'object' && bruto._seconds
+    ? new Date(bruto._seconds * 1000)
+    : new Date(bruto);
+  return Number.isFinite(d.getTime()) ? d : null;
 }
 
 // 💬 Follow-up de lead no WhatsApp (2026-12-16): botão abre a
@@ -135,6 +204,64 @@ export default function LeadsPage() {
   const [busca, setBusca] = useState('');
   const [filtroSegmento, setFiltroSegmento] = useState('todos');
   const [filtroStatus, setFiltroStatus] = useState('todos');
+  const [filtroOrigemLead, setFiltroOrigemLead] = useState('todas');
+  const [buscaNewsletter, setBuscaNewsletter] = useState('');
+  // Tabela modelo SG (prospecção): seleção, paginação,
+  // ordenação e colunas persistidas.
+  const [selecionadosLeads, setSelecionadosLeads] = useState<string[]>([]);
+  const [paginaLeads, setPaginaLeads] = useState(1);
+  const [ordenacaoLeads, setOrdenacaoLeads] = useState<{ campo: string; direcao: 1 | -1 }>({
+    campo: 'data',
+    direcao: -1,
+  });
+  const [colunasOcultasLeads, setColunasOcultasLeads] = useState<string[]>(() => {
+    try {
+      const salvo = window.localStorage.getItem('ark-leads-colunas-ocultas');
+      return salvo ? JSON.parse(salvo) : [];
+    } catch {
+      return [];
+    }
+  });
+  const [menuColunasLeads, setMenuColunasLeads] = useState(false);
+  const [leadsParaExcluir, setLeadsParaExcluir] = useState<LeadProspeccao[] | null>(null);
+  // Tabela modelo SG (newsletter).
+  const [filtroSituacaoNews, setFiltroSituacaoNews] = useState<'todas' | 'validos' | 'invalidos'>('todas');
+  const [selecionadosNews, setSelecionadosNews] = useState<string[]>([]);
+  const [paginaNews, setPaginaNews] = useState(1);
+  const [ordenacaoNews, setOrdenacaoNews] = useState<{ campo: string; direcao: 1 | -1 }>({
+    campo: 'data',
+    direcao: -1,
+  });
+  const [colunasOcultasNews, setColunasOcultasNews] = useState<string[]>(() => {
+    try {
+      const salvo = window.localStorage.getItem('ark-newsletter-colunas-ocultas');
+      return salvo ? JSON.parse(salvo) : [];
+    } catch {
+      return [];
+    }
+  });
+  const [menuColunasNews, setMenuColunasNews] = useState(false);
+  const [inscritosParaExcluir, setInscritosParaExcluir] = useState<LeadNewsletter[] | null>(null);
+  useEffect(() => {
+    try {
+      window.localStorage.setItem('ark-leads-colunas-ocultas', JSON.stringify(colunasOcultasLeads));
+    } catch {
+      // Sem persistência, a escolha vale só nesta visita.
+    }
+  }, [colunasOcultasLeads]);
+  useEffect(() => {
+    try {
+      window.localStorage.setItem('ark-newsletter-colunas-ocultas', JSON.stringify(colunasOcultasNews));
+    } catch {
+      // Sem persistência, a escolha vale só nesta visita.
+    }
+  }, [colunasOcultasNews]);
+  useEffect(() => {
+    setPaginaLeads(1);
+  }, [busca, filtroSegmento, filtroStatus, filtroOrigemLead]);
+  useEffect(() => {
+    setPaginaNews(1);
+  }, [buscaNewsletter, filtroSituacaoNews]);
   
   // 📋 Estado de Cópia e Seleção
   const [leadSelecionado, setLeadSelecionado] = useState<LeadProspeccao | null>(null);
@@ -144,12 +271,13 @@ export default function LeadsPage() {
   const [leadParaExcluir, setLeadParaExcluir] = useState<LeadProspeccao | null>(null);
   const [excluindoLead, setExcluindoLead] = useState(false);
   const [erroExclusao, setErroExclusao] = useState<string | null>(null);
-  const [buscaNewsletter, setBuscaNewsletter] = useState('');
   // 🗑️ Exclusão de inscrito da newsletter: mesmo padrão da
   // exclusão de lead (confirmação na própria página).
   const [inscritoParaExcluir, setInscritoParaExcluir] = useState<LeadNewsletter | null>(null);
   const [excluindoInscrito, setExcluindoInscrito] = useState(false);
   const [erroExclusaoNewsletter, setErroExclusaoNewsletter] = useState<string | null>(null);
+  // 🧶 Detalhe do aceite do inscrito (modal somente leitura).
+  const [inscritoDetalhe, setInscritoDetalhe] = useState<LeadNewsletter | null>(null);
   const [copiado, setCopiado] = useState(false);
 
   // 📥 Busca unificada de dados reais do ecossistema Ark
@@ -175,12 +303,34 @@ export default function LeadsPage() {
   // 📬 Filtro da newsletter: busca por e-mail/origem sobre a
   // lista carregada. Inválidos continuam visíveis (marcados),
   // mas fora da cópia de transmissão.
-  const newsletterFiltrada = emailsNewsletter.filter(item => {
+  const newsletterFiltrada = useMemo(() => {
     const termo = buscaNewsletter.trim().toLowerCase();
-    if (!termo) return true;
-    return String(item.email || '').toLowerCase().includes(termo)
-      || rotuloOrigemNewsletter(item.origem).toLowerCase().includes(termo);
-  });
+    const lista = emailsNewsletter.filter(item => {
+      const valido = EMAIL_VALIDO.test(String(item.email || ''));
+      if (filtroSituacaoNews === 'validos' && !valido) return false;
+      if (filtroSituacaoNews === 'invalidos' && valido) return false;
+      if (!termo) return true;
+      return String(item.email || '').toLowerCase().includes(termo)
+        || rotuloOrigemNewsletter(item.origem).toLowerCase().includes(termo);
+    });
+    const valor = (item: LeadNewsletter): string => {
+      switch (ordenacaoNews.campo) {
+        case 'email':
+          return String(item.email || '').toLowerCase();
+        case 'origem':
+          return rotuloOrigemNewsletter(item.origem).toLowerCase();
+        case 'situacao':
+          return EMAIL_VALIDO.test(String(item.email || '')) ? 'Válido' : 'Inválido';
+        default: {
+          const d = dataNewsletter(item);
+          return d ? d.toISOString() : '';
+        }
+      }
+    };
+    return [...lista].sort(
+      (a, b) => valor(a).localeCompare(valor(b), 'pt-BR') * ordenacaoNews.direcao
+    );
+  }, [emailsNewsletter, buscaNewsletter, filtroSituacaoNews, ordenacaoNews]);
   const newsletterValidos = newsletterFiltrada.filter(item => EMAIL_VALIDO.test(String(item.email || '')));
   const newsletterInvalidos = newsletterFiltrada.length - newsletterValidos.length;
 
@@ -229,6 +379,7 @@ export default function LeadsPage() {
       const corpo = await res.json().catch(() => null);
       if (!res.ok) throw new Error(corpo?.error || 'Não foi possível excluir o lead. Tente de novo.');
       setLeadsProspeccao(prev => prev.filter(l => l.id !== leadParaExcluir.id));
+      setSelecionadosLeads(prev => prev.filter(id => id !== leadParaExcluir.id));
       if (leadSelecionado?.id === leadParaExcluir.id) setLeadSelecionado(null);
       setLeadParaExcluir(null);
     } catch (e: any) {
@@ -249,6 +400,8 @@ export default function LeadsPage() {
       const corpo = await res.json().catch(() => null);
       if (!res.ok) throw new Error(corpo?.error || 'Não foi possível excluir o inscrito. Tente de novo.');
       setEmailsNewsletter(prev => prev.filter(e => e.id !== inscritoParaExcluir.id));
+      setSelecionadosNews(prev => prev.filter(id => id !== inscritoParaExcluir.id));
+      setInscritoDetalhe(prev => (prev?.id === inscritoParaExcluir.id ? null : prev));
       setInscritoParaExcluir(null);
     } catch (e: any) {
       setErroExclusaoNewsletter(e?.message || 'Não foi possível excluir o inscrito. Tente de novo.');
@@ -346,15 +499,357 @@ export default function LeadsPage() {
     janelaPrint.document.close();
   };
 
+  const segmentosDisponiveis = useMemo(
+    () => Array.from(new Set(leadsProspeccao.map(l => l.segment).filter(Boolean))),
+    [leadsProspeccao]
+  );
+  const origensLeadDisponiveis = useMemo(
+    () => Array.from(new Set(leadsProspeccao.map(l => l.origemVenda).filter(Boolean))) as string[],
+    [leadsProspeccao]
+  );
+
   // 🔄 Filtros dinâmicos aplicados na aba de prospecção ativa
-  const leadsFiltrados = leadsProspeccao.filter(l => {
-    const termo = busca.toLowerCase();
-    const bateTexto = l.companyName.toLowerCase().includes(termo) || 
-                      (l.contactName && l.contactName.toLowerCase().includes(termo));
-    const bateSegmento = filtroSegmento === 'todos' || l.segment === filtroSegmento;
-    const bateStatus = filtroStatus === 'todos' || l.status === filtroStatus;
-    return bateTexto && bateSegmento && bateStatus;
-  });
+  const leadsFiltrados = useMemo(() => {
+    const termo = busca.trim().toLowerCase();
+    const digitos = termo.replace(/\D/g, '');
+    const lista = leadsProspeccao.filter(l => {
+      const bateTexto = !termo
+        || l.companyName.toLowerCase().includes(termo)
+        || (l.contactName || '').toLowerCase().includes(termo)
+        || (l.email || '').toLowerCase().includes(termo)
+        || (l.location || '').toLowerCase().includes(termo)
+        || (digitos.length >= 3 && String(l.phone || '').replace(/\D/g, '').includes(digitos));
+      const bateSegmento = filtroSegmento === 'todos' || l.segment === filtroSegmento;
+      const bateStatus = filtroStatus === 'todos' || l.status === filtroStatus;
+      const bateOrigem = filtroOrigemLead === 'todas' || (l.origemVenda || '') === filtroOrigemLead;
+      return bateTexto && bateSegmento && bateStatus && bateOrigem;
+    });
+    const valor = (l: LeadProspeccao): string | number => {
+      switch (ordenacaoLeads.campo) {
+        case 'segmento':
+          return (l.segment || '').toLowerCase();
+        case 'localidade':
+          return (l.location || '').toLowerCase();
+        case 'origem':
+          return l.origemVenda ? rotuloOrigemVenda(l.origemVenda).toLowerCase() : '';
+        case 'telefone':
+          return String(l.phone || '').replace(/\D/g, '');
+        case 'email':
+          return (l.email || '').toLowerCase();
+        case 'score':
+          return Number(l.aiScore) || 0;
+        case 'status':
+          return STATUS_LEAD[l.status]?.texto || l.status;
+        case 'data': {
+          const d = dataLead(l);
+          return d ? d.toISOString() : '';
+        }
+        default:
+          return l.companyName.toLowerCase();
+      }
+    };
+    return [...lista].sort((a, b) => {
+      const va = valor(a);
+      const vb = valor(b);
+      const cmp = typeof va === 'number' && typeof vb === 'number'
+        ? va - vb
+        : String(va).localeCompare(String(vb), 'pt-BR');
+      return cmp * ordenacaoLeads.direcao;
+    });
+  }, [leadsProspeccao, busca, filtroSegmento, filtroStatus, filtroOrigemLead, ordenacaoLeads]);
+
+  // 🗑️ Excluir vários leads: mesmo endpoint da exclusão
+  // individual (auditado), um por vez, após confirmação.
+  const handleExcluirLeadsLote = async () => {
+    if (!leadsParaExcluir || excluindoLead) return;
+    setExcluindoLead(true);
+    setErroExclusao(null);
+    const apagados: string[] = [];
+    for (const lead of leadsParaExcluir) {
+      try {
+        const res = await apiFetch(`/api/leads/${encodeURIComponent(lead.id)}`, { method: 'DELETE' });
+        if (res.ok) apagados.push(lead.id);
+      } catch {
+        // Conta no erro final; não interrompe os demais.
+      }
+    }
+    setLeadsProspeccao(prev => prev.filter(l => !apagados.includes(l.id)));
+    setSelecionadosLeads(prev => prev.filter(id => !apagados.includes(id)));
+    if (leadSelecionado && apagados.includes(leadSelecionado.id)) setLeadSelecionado(null);
+    setExcluindoLead(false);
+    if (apagados.length === leadsParaExcluir.length) {
+      setLeadsParaExcluir(null);
+    } else {
+      setErroExclusao(`${apagados.length} de ${leadsParaExcluir.length} lead(s) excluído(s) — confira a lista e tente os restantes de novo.`);
+      setLeadsParaExcluir(leadsParaExcluir.filter(l => !apagados.includes(l.id)));
+    }
+  };
+
+  // 🗑️ Excluir vários inscritos: mesmo endpoint da lixeira.
+  const handleExcluirInscritosLote = async () => {
+    if (!inscritosParaExcluir || excluindoInscrito) return;
+    setExcluindoInscrito(true);
+    setErroExclusaoNewsletter(null);
+    const apagados: string[] = [];
+    for (const item of inscritosParaExcluir) {
+      try {
+        const res = await apiFetch(`/api/leads/newsletter/${encodeURIComponent(item.id)}`, { method: 'DELETE' });
+        if (res.ok) apagados.push(item.id);
+      } catch {
+        // Conta no erro final; não interrompe os demais.
+      }
+    }
+    setEmailsNewsletter(prev => prev.filter(e => !apagados.includes(e.id)));
+    setInscritoDetalhe(prev => (prev && apagados.includes(prev.id) ? null : prev));
+    setSelecionadosNews(prev => prev.filter(id => !apagados.includes(id)));
+    setExcluindoInscrito(false);
+    if (apagados.length === inscritosParaExcluir.length) {
+      setInscritosParaExcluir(null);
+    } else {
+      setErroExclusaoNewsletter(`${apagados.length} de ${inscritosParaExcluir.length} inscrito(s) excluído(s) — confira a lista e tente os restantes de novo.`);
+      setInscritosParaExcluir(inscritosParaExcluir.filter(e => !apagados.includes(e.id)));
+    }
+  };
+
+  // --- Tabela modelo SG: paginação, seleção e colunas ---
+  const totalPaginasLeads = Math.max(1, Math.ceil(leadsFiltrados.length / LEADS_POR_PAGINA));
+  const paginaAtualLeads = Math.min(paginaLeads, totalPaginasLeads);
+  const leadsPagina = leadsFiltrados.slice(
+    (paginaAtualLeads - 1) * LEADS_POR_PAGINA,
+    paginaAtualLeads * LEADS_POR_PAGINA
+  );
+  const colunasVisiveisLeads = COLUNAS_LEADS.filter(c => !colunasOcultasLeads.includes(c.id));
+  const leadsSelecionados = leadsProspeccao.filter(l => selecionadosLeads.includes(l.id));
+  const leadUnicoSelecionado = leadsSelecionados.length === 1 ? leadsSelecionados[0] : null;
+  const todosLeadsPaginaSelecionados =
+    leadsPagina.length > 0 && leadsPagina.every(l => selecionadosLeads.includes(l.id));
+
+  const totalPaginasNews = Math.max(1, Math.ceil(newsletterFiltrada.length / LEADS_POR_PAGINA));
+  const paginaAtualNews = Math.min(paginaNews, totalPaginasNews);
+  const newsPagina = newsletterFiltrada.slice(
+    (paginaAtualNews - 1) * LEADS_POR_PAGINA,
+    paginaAtualNews * LEADS_POR_PAGINA
+  );
+  const colunasVisiveisNews = COLUNAS_NEWSLETTER.filter(c => !colunasOcultasNews.includes(c.id));
+  const inscritosSelecionados = emailsNewsletter.filter(e => selecionadosNews.includes(e.id));
+  const inscritoUnicoSelecionado = inscritosSelecionados.length === 1 ? inscritosSelecionados[0] : null;
+  const todosNewsPaginaSelecionados =
+    newsPagina.length > 0 && newsPagina.every(e => selecionadosNews.includes(e.id));
+  const inscritosValidosSelecionados = inscritosSelecionados.filter(e => EMAIL_VALIDO.test(String(e.email || '')));
+
+  const alternarSelecao = (
+    id: string,
+    setSelecionados: Dispatch<SetStateAction<string[]>>
+  ) => setSelecionados(v => (v.includes(id) ? v.filter(x => x !== id) : [...v, id]));
+  const alternarOrdenacao = (
+    campo: string,
+    ordenacao: { campo: string; direcao: 1 | -1 },
+    setOrdenacao: Dispatch<SetStateAction<{ campo: string; direcao: 1 | -1 }>>
+  ) =>
+    setOrdenacao(
+      ordenacao.campo === campo
+        ? { campo, direcao: ordenacao.direcao === 1 ? -1 : 1 }
+        : { campo, direcao: campo === 'data' || campo === 'score' ? -1 : 1 }
+    );
+  const botaoBarra =
+    'min-h-11 inline-flex items-center gap-1.5 rounded-xl border border-white/20 bg-white/10 px-3.5 text-xs font-bold text-emerald-50 hover:bg-white/20 transition-all';
+  const botaoBarraPrimario =
+    'min-h-11 inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-3.5 text-xs font-black uppercase tracking-wider text-emerald-950 hover:bg-amber-400 transition-all';
+  const paginacao = (
+    posicao: string,
+    total: number,
+    paginaAtual: number,
+    totalPaginas: number,
+    setPagina: Dispatch<SetStateAction<number>>
+  ) => (
+    <div key={posicao} className="flex flex-wrap items-center gap-2 text-sm text-zinc-600">
+      <span className="font-medium">
+        {total === 0
+          ? '0 itens'
+          : `${(paginaAtual - 1) * LEADS_POR_PAGINA + 1}–${Math.min(paginaAtual * LEADS_POR_PAGINA, total)} de ${total} itens`}
+      </span>
+      <span className="ml-auto inline-flex items-center gap-1.5">
+        <button
+          type="button"
+          aria-label="Página anterior"
+          disabled={paginaAtual <= 1}
+          onClick={() => setPagina(paginaAtual - 1)}
+          className="min-h-11 min-w-11 inline-flex items-center justify-center rounded-full border border-stone-200 bg-white disabled:opacity-40 hover:border-emerald-700/40"
+        >
+          <ChevronLeft className="w-4 h-4" />
+        </button>
+        <span className="px-1 font-bold text-emerald-950">{paginaAtual} / {totalPaginas}</span>
+        <button
+          type="button"
+          aria-label="Próxima página"
+          disabled={paginaAtual >= totalPaginas}
+          onClick={() => setPagina(paginaAtual + 1)}
+          className="min-h-11 min-w-11 inline-flex items-center justify-center rounded-full border border-stone-200 bg-white disabled:opacity-40 hover:border-emerald-700/40"
+        >
+          <ChevronRight className="w-4 h-4" />
+        </button>
+      </span>
+    </div>
+  );
+  const menuColunas = (
+    colunas: { id: string; rotulo: string }[],
+    ocultas: string[],
+    setOcultas: Dispatch<SetStateAction<string[]>>,
+    aberto: boolean,
+    setAberto: Dispatch<SetStateAction<boolean>>
+  ) => (
+    <div className="relative ml-auto">
+      <button
+        type="button"
+        aria-label="Mostrar ou ocultar colunas"
+        title="Mostrar ou ocultar colunas"
+        onClick={() => setAberto(v => !v)}
+        className="min-h-11 min-w-11 inline-flex items-center justify-center rounded-full border border-stone-200 bg-white text-stone-600 hover:border-emerald-700/40 hover:text-emerald-950"
+      >
+        <Settings className="w-4 h-4" />
+      </button>
+      {aberto && (
+        <div className="absolute right-0 top-full z-30 mt-2 w-64 rounded-2xl border border-zinc-200 bg-white p-3 shadow-xl space-y-1">
+          <p className="px-1 pb-1 text-[11px] font-black uppercase tracking-wider text-zinc-500">Colunas visíveis</p>
+          {colunas.map(coluna => (
+            <label
+              key={coluna.id}
+              className="flex min-h-11 cursor-pointer items-center gap-2.5 rounded-xl px-2 text-sm font-medium text-zinc-700 hover:bg-emerald-50"
+            >
+              <input
+                type="checkbox"
+                className="h-5 w-5 accent-emerald-900"
+                checked={!ocultas.includes(coluna.id)}
+                onChange={e =>
+                  setOcultas(v => (e.target.checked ? v.filter(x => x !== coluna.id) : [...v, coluna.id]))
+                }
+              />
+              {coluna.rotulo}
+            </label>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+  const cabecalhoColunas = (
+    colunas: { id: string; rotulo: string; direita?: boolean }[],
+    ordenacao: { campo: string; direcao: 1 | -1 },
+    aoOrdenar: (campo: string) => void
+  ) =>
+    colunas.map(coluna => (
+      <th key={coluna.id} className={`px-3 py-3 ${coluna.direita ? 'text-right' : ''}`}>
+        <button
+          type="button"
+          onClick={() => aoOrdenar(coluna.id)}
+          className={`inline-flex min-h-8 items-center gap-1 uppercase tracking-wider hover:text-amber-400 ${coluna.direita ? 'flex-row-reverse' : ''}`}
+          title={`Ordenar por ${coluna.rotulo}`}
+        >
+          {coluna.rotulo}
+          {ordenacao.campo === coluna.id &&
+            (ordenacao.direcao === 1 ? (
+              <ArrowUp className="w-3.5 h-3.5 text-amber-400" />
+            ) : (
+              <ArrowDown className="w-3.5 h-3.5 text-amber-400" />
+            ))}
+        </button>
+      </th>
+    ));
+  const celulaLead = (lead: LeadProspeccao, id: string) => {
+    switch (id) {
+      case 'empresa':
+        return (
+          <span className="block min-w-[170px]">
+            <span className="block font-serif font-black text-zinc-900 break-words">{lead.companyName}</span>
+            {lead.contactName && (
+              <span className="block text-xs text-zinc-500 font-medium break-words">{lead.contactName}</span>
+            )}
+          </span>
+        );
+      case 'segmento':
+        return (
+          <span className="whitespace-nowrap text-[10px] font-black bg-zinc-100 text-zinc-500 border px-1.5 py-0.5 rounded uppercase">
+            {lead.segment || '—'}
+          </span>
+        );
+      case 'localidade':
+        return (
+          <span className="block max-w-[200px] truncate text-zinc-600" title={lead.location}>
+            {lead.location || '—'}
+          </span>
+        );
+      case 'origem':
+        return lead.origemVenda ? (
+          <span className="whitespace-nowrap text-emerald-700 font-bold">{rotuloOrigemVenda(lead.origemVenda)}</span>
+        ) : (
+          <span className="text-zinc-300">—</span>
+        );
+      case 'telefone':
+        return lead.phone ? (
+          <span className="whitespace-nowrap text-zinc-700 font-bold">{lead.phone}</span>
+        ) : (
+          <span className="text-zinc-300">—</span>
+        );
+      case 'email':
+        return lead.email ? (
+          <span className="block max-w-[200px] truncate text-zinc-600" title={lead.email}>{lead.email}</span>
+        ) : (
+          <span className="text-zinc-300">—</span>
+        );
+      case 'score':
+        return (
+          <span className={`whitespace-nowrap text-[11px] font-black border px-1.5 py-0.5 rounded ${lead.aiScore >= 75 ? 'bg-emerald-50 text-emerald-800 border-emerald-200' : 'bg-zinc-50 text-zinc-600 border-zinc-200'}`}>
+            🎯 {lead.aiScore}%
+          </span>
+        );
+      case 'status': {
+        const rotulo = STATUS_LEAD[lead.status] || { texto: lead.status, classe: 'bg-zinc-50 text-zinc-600 border-zinc-200' };
+        return (
+          <span className={`inline-flex whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-black uppercase tracking-wider border ${rotulo.classe}`}>
+            {rotulo.texto}
+          </span>
+        );
+      }
+      case 'data': {
+        const d = dataLead(lead);
+        return <span className="whitespace-nowrap text-zinc-600">{d ? d.toLocaleDateString('pt-BR') : '—'}</span>;
+      }
+      default:
+        return null;
+    }
+  };
+  const celulaNewsletter = (item: LeadNewsletter, id: string) => {
+    const valido = EMAIL_VALIDO.test(String(item.email || ''));
+    switch (id) {
+      case 'email':
+        return (
+          <span className="flex items-center gap-2.5 font-mono text-zinc-900 select-all break-all">
+            <Mail className="w-4 h-4 text-zinc-300 shrink-0" />
+            {item.email}
+          </span>
+        );
+      case 'data': {
+        const d = dataNewsletter(item);
+        return (
+          <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-zinc-500">
+            <Calendar className="w-3.5 h-3.5 text-zinc-300" />
+            {d ? d.toLocaleDateString('pt-BR') : '—'}
+          </span>
+        );
+      }
+      case 'origem':
+        return <span className="whitespace-nowrap text-zinc-500">{rotuloOrigemNewsletter(item.origem)}</span>;
+      case 'situacao':
+        return valido ? (
+          <span className="text-[9px] font-black bg-emerald-50 text-emerald-700 border border-emerald-200 px-1.5 py-0.5 rounded uppercase">Válido</span>
+        ) : (
+          <span className="text-[9px] font-black bg-rose-50 text-rose-700 border border-rose-200 px-1.5 py-0.5 rounded uppercase">Inválido</span>
+        );
+      default:
+        return null;
+    }
+  };
+  const linkOrcamentoDoLead = (lead: LeadProspeccao) =>
+    `/dashboard/orcamentos?novo=1&leadId=${lead.id}&nome=${encodeURIComponent(lead.contactName || lead.companyName || '')}&telefone=${encodeURIComponent(lead.phone || '')}&email=${encodeURIComponent(lead.email || '')}${lead.origemVenda ? `&origem=${encodeURIComponent(lead.origemVenda)}` : ''}`;
 
   // 📊 Métricas calculadas em tempo real com base no Firestore
   const novosLeads = leadsProspeccao.filter(l => l.status === 'NEW').length;
@@ -370,7 +865,7 @@ export default function LeadsPage() {
   }
 
   return (
-    <div className="space-y-6 max-w-7xl mx-auto p-4 text-zinc-800">
+    <div className={`space-y-6 max-w-7xl mx-auto p-4 text-zinc-800 ${(abaAtiva === 'prospeccao' ? selecionadosLeads.length : selecionadosNews.length) > 0 ? 'pb-32' : ''}`}>
       
       {/* 👑 TÍTULO DO MÓDULO */}
       <div className="border-b pb-4 min-w-0">
@@ -434,110 +929,132 @@ export default function LeadsPage() {
       {abaAtiva === 'prospeccao' && (
         <div className="space-y-6">
           {/* BARRA DE FILTROS */}
-          <div className="bg-zinc-50 border rounded-2xl p-4 flex flex-col md:flex-row gap-3 justify-between items-center shadow-inner">
-            <div className="relative w-full md:w-80">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400 w-4 h-4" />
-              <input type="text" placeholder="Buscar por empresa ou contato..." value={busca} onChange={e => setBusca(e.target.value)} className="w-full p-2.5 pl-10 bg-white border rounded-xl text-xs focus:outline-none" />
-            </div>
-            <div className="flex flex-col sm:flex-row gap-2 w-full md:w-auto">
-              <select value={filtroSegmento} onChange={e => setFiltroSegmento(e.target.value)} className="p-2.5 bg-white border rounded-xl text-xs font-bold text-zinc-700 focus:outline-none">
+          <div className="bg-white border border-zinc-200 rounded-2xl p-4 shadow-sm space-y-3">
+            <div className="flex flex-col lg:flex-row gap-2">
+              <div className="relative flex-1">
+                <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400 w-4 h-4" />
+                <input type="text" placeholder="Pesquisar registro: empresa, contato, telefone, e-mail ou localidade..." value={busca} onChange={e => setBusca(e.target.value)} className="w-full min-h-11 p-2.5 pl-10 bg-white border border-zinc-200 rounded-xl text-sm focus:outline-none focus:border-emerald-500" />
+              </div>
+              <select aria-label="Filtrar por segmento" value={filtroSegmento} onChange={e => setFiltroSegmento(e.target.value)} className="min-h-11 p-2.5 bg-white border border-zinc-200 rounded-xl text-xs font-bold text-zinc-700 focus:outline-none lg:w-52">
                 <option value="todos">🪵 Todos os Segmentos</option>
-                <option value="CONSTRUTORA">🏗️ Construtoras / Obras</option>
-                <option value="FAZENDA">🌾 Agronegócio / Rural</option>
-                <option value="INDUSTRIA_CERCA">🏭 Distribuidores / Indústria</option>
+                {segmentosDisponiveis.map(segmento => (
+                  <option key={segmento} value={segmento}>{segmento}</option>
+                ))}
               </select>
-              <select value={filtroStatus} onChange={e => setFiltroStatus(e.target.value)} className="p-2.5 bg-white border rounded-xl text-xs font-bold text-zinc-700 focus:outline-none">
+              <select aria-label="Filtrar por status" value={filtroStatus} onChange={e => setFiltroStatus(e.target.value)} className="min-h-11 p-2.5 bg-white border border-zinc-200 rounded-xl text-xs font-bold text-zinc-700 focus:outline-none lg:w-44">
                 <option value="todos">💼 Todos os Status</option>
                 <option value="NEW">🆕 Novo Lead</option>
                 <option value="CONTACTED">⏳ Em Atendimento</option>
                 <option value="WON">✅ Pedido Ganho</option>
                 <option value="LOST">❌ Perdido</option>
               </select>
+              <select aria-label="Filtrar por origem" value={filtroOrigemLead} onChange={e => setFiltroOrigemLead(e.target.value)} className="min-h-11 p-2.5 bg-white border border-zinc-200 rounded-xl text-xs font-bold text-zinc-700 focus:outline-none lg:w-44">
+                <option value="todas">Todas as origens</option>
+                {origensLeadDisponiveis.map(origem => (
+                  <option key={origem} value={origem}>{rotuloOrigemVenda(origem)}</option>
+                ))}
+              </select>
+              <button
+                type="button"
+                disabled={!busca.trim() && filtroSegmento === 'todos' && filtroStatus === 'todos' && filtroOrigemLead === 'todas'}
+                onClick={() => { setBusca(''); setFiltroSegmento('todos'); setFiltroStatus('todos'); setFiltroOrigemLead('todas'); }}
+                className="min-h-11 inline-flex items-center justify-center gap-1.5 bg-white border border-zinc-200 hover:bg-zinc-100 disabled:opacity-40 text-zinc-700 text-xs font-bold px-4 rounded-xl transition-all"
+              >
+                <X className="w-4 h-4" /> Limpar filtros
+              </button>
             </div>
+            <p className="text-sm text-zinc-600 font-medium border-t border-zinc-100 pt-3">
+              <span className="text-[11px] font-black uppercase tracking-wider text-zinc-500">
+                Relatório rápido&nbsp;&nbsp;
+              </span>
+              <strong>{leadsFiltrados.length} lead(s)</strong> no filtro ·{' '}
+              <strong>{leadsFiltrados.filter(l => l.status === 'NEW').length} novo(s)</strong> ·{' '}
+              {leadsFiltrados.filter(l => l.status === 'CONTACTED').length} em atendimento ·{' '}
+              {leadsFiltrados.filter(l => l.status === 'WON').length} ganho(s) ·{' '}
+              {leadsFiltrados.filter(l => l.status === 'LOST').length} perdido(s)
+              {leadsFiltrados.length > 0 && (
+                <> · score médio <strong>{Math.round(leadsFiltrados.reduce((soma, l) => soma + (Number(l.aiScore) || 0), 0) / leadsFiltrados.length)}%</strong></>
+              )}
+              {(busca.trim() || filtroSegmento !== 'todos' || filtroStatus !== 'todos' || filtroOrigemLead !== 'todas') && (
+                <span className="text-zinc-400"> · filtro ativo sobre {leadsProspeccao.length} lead(s) carregado(s)</span>
+              )}
+            </p>
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-            {/* Tabela de Oportunidades */}
-            <div className="lg:col-span-7 space-y-3">
+            {/* Tabela de Oportunidades (modelo SG) */}
+            <div className="lg:col-span-7 space-y-3 min-w-0">
               {leadsFiltrados.length === 0 ? (
                 <p className="text-xs text-zinc-400 italic p-8 text-center border border-dashed rounded-xl bg-zinc-50/50">Nenhum alvo comercial localizado nos filtros selecionados.</p>
               ) : (
-                leadsFiltrados.map((lead) => (
-                  <div
-                    key={lead.id}
-                    className={`p-4 border rounded-2xl bg-white shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4 transition-all min-w-0 ${
-                      leadSelecionado?.id === lead.id ? 'ring-2 ring-emerald-700 border-transparent' : 'hover:border-zinc-300'
-                    }`}
-                  >
-                    {/* 🎨 DESIGN: min-w-0 + flex-1 no lugar de max-w-[70%] e
-                        localidade com truncate — antes o texto quebrava em
-                        duas linhas e poluía a leitura. */}
-                    <div className="space-y-1 min-w-0 flex-1">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <h4 className="text-sm font-serif font-black text-zinc-900 tracking-tight break-words">{lead.companyName}</h4>
-                        <span className="text-[9px] font-black bg-zinc-100 text-zinc-500 border px-1.5 py-0.5 rounded uppercase whitespace-nowrap">{lead.segment}</span>
-                        <span className={`text-[9px] font-black border px-1.5 py-0.5 rounded whitespace-nowrap ${lead.aiScore >= 75 ? 'bg-emerald-50 text-emerald-800 border-emerald-200' : 'bg-zinc-50 text-zinc-600'}`}>
-                          🎯 Score: {lead.aiScore}%
-                        </span>
-                      </div>
-                      <p className="text-[11px] text-zinc-400 font-medium truncate" title={lead.location}>Localidade: <span className="text-zinc-600 font-bold">{lead.location}</span>{lead.origemVenda ? <> · Origem: <span className="text-emerald-700 font-bold">{rotuloOrigemVenda(lead.origemVenda)}</span></> : null}</p>
-                    </div>
-
-                    <div className="flex items-center gap-2 justify-end shrink-0">
-                      <span className={`px-2 py-1 rounded-lg text-[9px] font-black uppercase tracking-wider border whitespace-nowrap ${
-                        lead.status === 'NEW' ? 'bg-amber-100 text-amber-800 border-amber-300' :
-                        lead.status === 'CONTACTED' ? 'bg-blue-50 text-blue-700 border-blue-200' :
-                        lead.status === 'WON' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-rose-50 text-rose-700 border-rose-200'
-                      }`}>
-                        {lead.status === 'NEW' ? '🆕 Novo' : lead.status === 'CONTACTED' ? '⏳ Contato' : lead.status === 'WON' ? '✅ Ganho' : '❌ Perdido'}
+                <>
+                  {paginacao('topo-leads', leadsFiltrados.length, paginaAtualLeads, totalPaginasLeads, setPaginaLeads)}
+                  <div className="relative bg-white border border-zinc-200 rounded-2xl shadow-sm">
+                    <div className="flex items-center gap-2 px-4 py-2.5 border-b border-zinc-100">
+                      <h3 className="font-serif text-base font-black text-emerald-950">Leads</h3>
+                      <span className="text-xs font-bold text-zinc-400">
+                        Selecione um lead para ver as ações · clique na linha abre a análise
                       </span>
-                      {/* 🎨 DESIGN: "Analisar" vira ação principal em verde
-                          sólido — antes era cinza-claro e pequeno, com o
-                          rótulo escondido no celular. */}
-                      <button type="button" onClick={() => setLeadSelecionado(lead)} className="px-3.5 py-2 rounded-xl text-white bg-emerald-700 hover:bg-emerald-800 transition-all flex items-center gap-1.5 text-[11px] font-bold shadow-sm">
-                        <Eye className="w-3.5 h-3.5" /> Analisar
-                      </button>
-                      {/* 💬 Follow-up rápido: WhatsApp com mensagem pronta. */}
-                      <a
-                        href={linkCotacaoDoLead(lead)}
-                        title="Abrir cotação de frete pré-preenchida com os dados deste lead"
-                        aria-label={`Gerar cotação de frete para ${lead.companyName}`}
-                        className="px-3 py-2 rounded-xl text-amber-800 bg-amber-50 border border-amber-200 hover:bg-amber-100 transition-all flex items-center gap-1.5 text-[11px] font-bold shadow-sm whitespace-nowrap"
-                      >
-                        <Truck className="w-3.5 h-3.5" /> Cotação
-                      </a>
-                      {linkWhatsAppLead(lead) && (
-                        <a
-                          href={linkWhatsAppLead(lead) as string}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          title="Chamar no WhatsApp com mensagem pronta"
-                          aria-label={`Chamar ${lead.companyName} no WhatsApp`}
-                          className="px-3 py-2 rounded-xl text-emerald-800 bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 transition-all flex items-center gap-1.5 text-[11px] font-bold shadow-sm"
-                        >
-                          <MessageCircle className="w-3.5 h-3.5" /> WhatsApp
-                        </a>
-                      )}
-                      {/* 🧾 Novo orçamento a partir do lead (Etapa 2) */}
-                    <a
-                      href={`/dashboard/orcamentos?novo=1&leadId=${leadSelecionado.id}&nome=${encodeURIComponent(leadSelecionado.contactName || leadSelecionado.companyName || '')}&telefone=${encodeURIComponent(leadSelecionado.phone || '')}&email=${encodeURIComponent(leadSelecionado.email || '')}${leadSelecionado.origemVenda ? `&origem=${encodeURIComponent(leadSelecionado.origemVenda)}` : ''}`}
-                      className="mt-2 w-full min-h-11 bg-white border border-emerald-200 hover:bg-emerald-50 text-emerald-800 px-4 rounded-xl text-xs font-black uppercase tracking-wider transition-all flex items-center justify-center gap-2 shadow-sm"
-                    >
-                      Novo orçamento
-                    </a>
-                    {/* 🗑️ Excluir lead (pede confirmação antes) */}
-                      <button
-                        type="button"
-                        onClick={() => { setErroExclusao(null); setLeadParaExcluir(lead); }}
-                        title={`Excluir o lead ${lead.companyName}`}
-                        aria-label={`Excluir o lead ${lead.companyName}`}
-                        className="min-h-11 min-w-11 px-3 rounded-xl text-rose-700 bg-rose-50 border border-rose-200 hover:bg-rose-100 transition-all flex items-center justify-center shadow-sm"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
+                      {menuColunas(COLUNAS_LEADS, colunasOcultasLeads, setColunasOcultasLeads, menuColunasLeads, setMenuColunasLeads)}
+                    </div>
+                    <div className="overflow-x-auto">
+                      <table className="w-full min-w-[860px] text-sm">
+                        <thead>
+                          <tr className="bg-emerald-950 text-left text-[11px] font-black uppercase tracking-wider text-emerald-50">
+                            <th className="w-12 px-3 py-3">
+                              <input
+                                type="checkbox"
+                                aria-label="Selecionar leads desta página"
+                                className="h-5 w-5 accent-amber-500"
+                                checked={todosLeadsPaginaSelecionados}
+                                onChange={e =>
+                                  setSelecionadosLeads(v =>
+                                    e.target.checked
+                                      ? Array.from(new Set([...v, ...leadsPagina.map(l => l.id)]))
+                                      : v.filter(id => !leadsPagina.some(l => l.id === id))
+                                  )
+                                }
+                              />
+                            </th>
+                            {cabecalhoColunas(colunasVisiveisLeads, ordenacaoLeads, campo =>
+                              alternarOrdenacao(campo, ordenacaoLeads, setOrdenacaoLeads)
+                            )}
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {leadsPagina.map(lead => {
+                            const selecionado = selecionadosLeads.includes(lead.id);
+                            return (
+                              <tr
+                                key={lead.id}
+                                onClick={() => setLeadSelecionado(lead)}
+                                className={`cursor-pointer border-b border-zinc-100 transition-colors hover:bg-emerald-50/60 ${
+                                  selecionado || leadSelecionado?.id === lead.id ? 'bg-emerald-50' : 'bg-white'
+                                }`}
+                              >
+                                <td className="px-3 py-3" onClick={e => e.stopPropagation()}>
+                                  <input
+                                    type="checkbox"
+                                    aria-label={`Selecionar lead ${lead.companyName}`}
+                                    className="h-5 w-5 accent-emerald-900"
+                                    checked={selecionado}
+                                    onChange={() => alternarSelecao(lead.id, setSelecionadosLeads)}
+                                  />
+                                </td>
+                                {colunasVisiveisLeads.map(coluna => (
+                                  <td key={coluna.id} className={`px-3 py-3 ${coluna.direita ? 'text-right' : ''}`}>
+                                    {celulaLead(lead, coluna.id)}
+                                  </td>
+                                ))}
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
                     </div>
                   </div>
-                ))
+                  {paginacao('baixo-leads', leadsFiltrados.length, paginaAtualLeads, totalPaginasLeads, setPaginaLeads)}
+                </>
               )}
             </div>
 
@@ -590,6 +1107,13 @@ export default function LeadsPage() {
                     >
                       <UserCheck className="w-4 h-4" /> Cadastrar como cliente
                     </a>
+                    {/* 🧾 Novo orçamento a partir do lead (Etapa 2) */}
+                    <a
+                      href={linkOrcamentoDoLead(leadSelecionado)}
+                      className="mt-2 w-full min-h-11 bg-white border border-emerald-200 hover:bg-emerald-50 text-emerald-800 px-4 rounded-xl text-xs font-black uppercase tracking-wider transition-all flex items-center justify-center gap-2 shadow-sm"
+                    >
+                      <FileText className="w-4 h-4" /> Novo orçamento
+                    </a>
                     {/* 🗑️ Excluir lead (pede confirmação antes) */}
                     <button
                       type="button"
@@ -621,12 +1145,12 @@ export default function LeadsPage() {
       {/* 📊 CONTEÚDO DA ABA 2: LEADS DE CAPTURA DA NEWSLETTER INSTITUCIONAL */}
       {abaAtiva === 'newsletter' && (
         <div className="space-y-4">
-          <div className="border border-zinc-100 bg-zinc-50/50 rounded-xl p-4 space-y-3">
+          <div className="border border-zinc-200 bg-white rounded-2xl p-4 shadow-sm space-y-3">
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
               <p className="text-xs text-zinc-500 font-medium">
                 Inscritos do site para informativos e tabelas de preço.
                 {' '}{newsletterValidos.length} válido(s)
-                {newsletterInvalidos > 0 ? ` · ${newsletterInvalidos} inválido(s) marcado(s) na lista (exclua pela lixeira na linha do inscrito)` : ''}.
+                {newsletterInvalidos > 0 ? ` · ${newsletterInvalidos} inválido(s) marcado(s) na lista (exclua pela barra de ações ao selecionar)` : ''}.
               </p>
               <div className="flex flex-wrap gap-2 shrink-0">
                 <button
@@ -646,81 +1170,320 @@ export default function LeadsPage() {
                 </button>
               </div>
             </div>
-            <div className="relative w-full md:w-80">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400 w-4 h-4" />
-              <input
-                type="text"
-                placeholder="Buscar por e-mail ou origem..."
-                value={buscaNewsletter}
-                onChange={e => setBuscaNewsletter(e.target.value)}
-                className="w-full p-2.5 pl-10 bg-white border rounded-xl text-xs focus:outline-none"
-              />
+            <div className="flex flex-col sm:flex-row gap-2">
+              <div className="relative flex-1">
+                <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400 w-4 h-4" />
+                <input
+                  type="text"
+                  placeholder="Pesquisar registro: e-mail ou origem..."
+                  value={buscaNewsletter}
+                  onChange={e => setBuscaNewsletter(e.target.value)}
+                  className="w-full min-h-11 p-2.5 pl-10 bg-white border border-zinc-200 rounded-xl text-sm focus:outline-none focus:border-emerald-500"
+                />
+              </div>
+              <select
+                aria-label="Filtrar por situação"
+                value={filtroSituacaoNews}
+                onChange={e => setFiltroSituacaoNews(e.target.value as 'todas' | 'validos' | 'invalidos')}
+                className="min-h-11 p-2.5 bg-white border border-zinc-200 rounded-xl text-xs font-bold text-zinc-700 focus:outline-none sm:w-44"
+              >
+                <option value="todas">Válidos e inválidos</option>
+                <option value="validos">Só válidos</option>
+                <option value="invalidos">Só inválidos</option>
+              </select>
+              <button
+                type="button"
+                disabled={!buscaNewsletter.trim() && filtroSituacaoNews === 'todas'}
+                onClick={() => { setBuscaNewsletter(''); setFiltroSituacaoNews('todas'); }}
+                className="min-h-11 inline-flex items-center justify-center gap-1.5 bg-white border border-zinc-200 hover:bg-zinc-100 disabled:opacity-40 text-zinc-700 text-xs font-bold px-4 rounded-xl transition-all"
+              >
+                <X className="w-4 h-4" /> Limpar filtros
+              </button>
             </div>
+            <p className="text-sm text-zinc-600 font-medium border-t border-zinc-100 pt-3">
+              <span className="text-[11px] font-black uppercase tracking-wider text-zinc-500">
+                Relatório rápido&nbsp;&nbsp;
+              </span>
+              <strong>{newsletterFiltrada.length} inscrito(s)</strong> no filtro ·{' '}
+              <strong>{newsletterValidos.length} válido(s)</strong> · {newsletterInvalidos} inválido(s)
+              {(buscaNewsletter.trim() || filtroSituacaoNews !== 'todas') && (
+                <span className="text-zinc-400"> · filtro ativo sobre {emailsNewsletter.length} inscrito(s) carregado(s)</span>
+              )}
+            </p>
           </div>
 
-          <div className="overflow-x-auto border border-zinc-200 rounded-2xl bg-white shadow-sm">
-            <table className="w-full text-left border-collapse min-w-[560px]">
-              <thead>
-                <tr className="bg-zinc-50 border-b border-zinc-200 text-[10px] font-black text-zinc-400 uppercase tracking-widest">
-                  <th className="p-4">E-mail de Contato Capturado</th>
-                  <th className="p-4">Data de Ingresso</th>
-                  <th className="p-4">Origem</th>
-                  <th className="p-4">Situação</th>
-                        <th className="p-4"><span className="sr-only">Ações</span></th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-zinc-100 text-xs font-semibold text-zinc-700">
-                {newsletterFiltrada.length > 0 ? (
-                  newsletterFiltrada.map((item, idx) => {
-                    const valido = EMAIL_VALIDO.test(String(item.email || ''));
-                    const data = dataNewsletter(item);
-                    return (
-                      <tr key={item.id || idx} className={`hover:bg-zinc-50/40 transition-colors ${valido ? '' : 'bg-rose-50/50'}`}>
-                        <td className="p-4">
-                          <span className="flex items-center gap-2.5 font-mono text-zinc-900 select-all break-all">
-                            <Mail className="w-4 h-4 text-zinc-300 shrink-0" />
-                            {item.email}
-                          </span>
-                        </td>
-                        <td className="p-4 text-zinc-400 font-normal whitespace-nowrap">
-                          <span className="inline-flex items-center gap-1.5">
-                            <Calendar className="w-3.5 h-3.5 text-zinc-300" />
-                            {data ? data.toLocaleDateString('pt-BR') : '—'}
-                          </span>
-                        </td>
-                        <td className="p-4 text-zinc-500 font-normal whitespace-nowrap">{rotuloOrigemNewsletter(item.origem)}</td>
-                        <td className="p-4 whitespace-nowrap">
-                          {valido ? (
-                            <span className="text-[9px] font-black bg-emerald-50 text-emerald-700 border border-emerald-200 px-1.5 py-0.5 rounded uppercase">Válido</span>
-                          ) : (
-                            <span className="text-[9px] font-black bg-rose-50 text-rose-700 border border-rose-200 px-1.5 py-0.5 rounded uppercase">Inválido</span>
-                          )}
-                        </td>
-                        <td className="p-4 whitespace-nowrap text-right">
-                          <button
-                            type="button"
-                            onClick={() => { setErroExclusaoNewsletter(null); setInscritoParaExcluir(item); }}
-                            title={`Excluir o inscrito ${item.email}`}
-                            aria-label={`Excluir o inscrito ${item.email}`}
-                            className="min-h-11 min-w-11 px-3 rounded-xl text-rose-700 bg-rose-50 border border-rose-200 hover:bg-rose-100 transition-all inline-flex items-center justify-center shadow-sm"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
-                        </td>
+          {newsletterFiltrada.length === 0 ? (
+            <p className="text-xs text-zinc-400 italic p-8 text-center border border-dashed rounded-xl bg-zinc-50/50">
+              {buscaNewsletter.trim() || filtroSituacaoNews !== 'todas'
+                ? 'Nenhum inscrito encontrado nesse filtro.'
+                : 'Nenhum lead preencheu o campo da newsletter no site até o momento.'}
+            </p>
+          ) : (
+            <div className="space-y-3">
+              {paginacao('topo-news', newsletterFiltrada.length, paginaAtualNews, totalPaginasNews, setPaginaNews)}
+              <div className="relative bg-white border border-zinc-200 rounded-2xl shadow-sm">
+                <div className="flex items-center gap-2 px-4 py-2.5 border-b border-zinc-100">
+                  <h3 className="font-serif text-base font-black text-emerald-950">Inscritos</h3>
+                  <span className="text-xs font-bold text-zinc-400">Selecione um inscrito para ver as ações, ou toque em Aceite para ver o consentimento</span>
+                  {menuColunas(COLUNAS_NEWSLETTER, colunasOcultasNews, setColunasOcultasNews, menuColunasNews, setMenuColunasNews)}
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full min-w-[640px] text-sm">
+                    <thead>
+                      <tr className="bg-emerald-950 text-left text-[11px] font-black uppercase tracking-wider text-emerald-50">
+                        <th className="w-12 px-3 py-3">
+                          <input
+                            type="checkbox"
+                            aria-label="Selecionar inscritos desta página"
+                            className="h-5 w-5 accent-amber-500"
+                            checked={todosNewsPaginaSelecionados}
+                            onChange={e =>
+                              setSelecionadosNews(v =>
+                                e.target.checked
+                                  ? Array.from(new Set([...v, ...newsPagina.map(item => item.id)]))
+                                  : v.filter(id => !newsPagina.some(item => item.id === id))
+                              )
+                            }
+                          />
+                        </th>
+                        {cabecalhoColunas(colunasVisiveisNews, ordenacaoNews, campo =>
+                          alternarOrdenacao(campo, ordenacaoNews, setOrdenacaoNews)
+                        )}
+                        {/* 🧶 Coluna fixa de ação (fora da engrenagem/ordenação):
+                            detalhe do aceite por inscrito. */}
+                        <th className="px-3 py-3 text-right">
+                          <span className="sr-only">Ações</span>
+                        </th>
                       </tr>
-                    );
-                  })
-                ) : (
-                  <tr>
-                    <td colSpan={5} className="p-12 text-center text-zinc-400 font-normal">
-                      {buscaNewsletter.trim()
-                        ? `Nenhum inscrito encontrado para "${buscaNewsletter.trim()}".`
-                        : 'Nenhum lead preencheu o campo da newsletter no site até o momento.'}
-                    </td>
-                  </tr>
+                    </thead>
+                    <tbody>
+                      {newsPagina.map(item => {
+                        const selecionado = selecionadosNews.includes(item.id);
+                        const valido = EMAIL_VALIDO.test(String(item.email || ''));
+                        return (
+                          <tr
+                            key={item.id}
+                            onClick={() => alternarSelecao(item.id, setSelecionadosNews)}
+                            className={`cursor-pointer border-b border-zinc-100 transition-colors hover:bg-emerald-50/60 ${
+                              selecionado ? 'bg-emerald-50' : valido ? 'bg-white' : 'bg-rose-50/50'
+                            }`}
+                          >
+                            <td className="px-3 py-3" onClick={e => e.stopPropagation()}>
+                              <input
+                                type="checkbox"
+                                aria-label={`Selecionar inscrito ${item.email}`}
+                                className="h-5 w-5 accent-emerald-900"
+                                checked={selecionado}
+                                onChange={() => alternarSelecao(item.id, setSelecionadosNews)}
+                              />
+                            </td>
+                            {colunasVisiveisNews.map(coluna => (
+                              <td key={coluna.id} className="px-3 py-3">
+                                {celulaNewsletter(item, coluna.id)}
+                              </td>
+                            ))}
+                            <td className="px-3 py-3 whitespace-nowrap text-right" onClick={e => e.stopPropagation()}>
+                              <button
+                                type="button"
+                                onClick={() => setInscritoDetalhe(item)}
+                                title={`Ver o aceite de ${item.email}`}
+                                aria-label={`Ver o detalhe do aceite de ${item.email}`}
+                                className="min-h-11 px-3 rounded-xl text-emerald-800 bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 transition-all inline-flex items-center justify-center gap-1.5 text-[11px] font-bold shadow-sm"
+                              >
+                                <Eye className="w-4 h-4" /> Aceite
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+              {paginacao('baixo-news', newsletterFiltrada.length, paginaAtualNews, totalPaginasNews, setPaginaNews)}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Barra inferior de ações — leads (modelo SG) */}
+      {abaAtiva === 'prospeccao' && selecionadosLeads.length > 0 && !leadParaExcluir && !leadsParaExcluir && (
+        <div className="fixed inset-x-0 bottom-0 z-[70] px-3 pb-3 sm:px-6 sm:pb-5">
+          <div className="mx-auto flex max-w-[1440px] flex-wrap items-center gap-2 rounded-3xl bg-emerald-950/95 p-3 shadow-2xl ring-1 ring-white/20 backdrop-blur">
+            <span className="px-2 text-sm font-black text-white">
+              {selecionadosLeads.length} lead(s) selecionado(s)
+            </span>
+            {leadUnicoSelecionado && (
+              <>
+                <button type="button" onClick={() => setLeadSelecionado(leadUnicoSelecionado)} className={botaoBarraPrimario}>
+                  <Eye className="w-4 h-4" /> Analisar
+                </button>
+                {linkWhatsAppLead(leadUnicoSelecionado) && (
+                  <a href={linkWhatsAppLead(leadUnicoSelecionado) as string} target="_blank" rel="noopener noreferrer" className={botaoBarra}>
+                    <MessageCircle className="w-4 h-4" /> WhatsApp
+                  </a>
                 )}
-              </tbody>
-            </table>
+                <a href={linkCotacaoDoLead(leadUnicoSelecionado)} className={botaoBarra}>
+                  <Truck className="w-4 h-4" /> Cotação de frete
+                </a>
+                <a href={linkOrcamentoDoLead(leadUnicoSelecionado)} className={botaoBarra}>
+                  <FileText className="w-4 h-4" /> Novo orçamento
+                </a>
+                <a href={linkCadastroClienteDoLead(leadUnicoSelecionado)} className={botaoBarra}>
+                  <UserCheck className="w-4 h-4" /> Cadastrar como cliente
+                </a>
+                <button type="button" onClick={() => handleBaixarPdfAdmin(leadUnicoSelecionado)} className={botaoBarra}>
+                  <FileDown className="w-4 h-4" /> Baixar PDF
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { setErroExclusao(null); setLeadParaExcluir(leadUnicoSelecionado); }}
+                  className={botaoBarra}
+                >
+                  <Trash2 className="w-4 h-4" /> Excluir
+                </button>
+              </>
+            )}
+            {leadsSelecionados.length > 1 && (
+              <button
+                type="button"
+                onClick={() => { setErroExclusao(null); setLeadsParaExcluir(leadsSelecionados); }}
+                className={botaoBarra}
+              >
+                <Trash2 className="w-4 h-4" /> Excluir selecionados ({leadsSelecionados.length})
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setSelecionadosLeads([])}
+              className="ml-auto min-h-11 inline-flex items-center justify-center gap-1.5 rounded-full px-4 text-xs font-bold text-emerald-50 hover:bg-white/10"
+            >
+              <X className="w-4 h-4" /> Limpar seleção
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Barra inferior de ações — newsletter (modelo SG) */}
+      {abaAtiva === 'newsletter' && selecionadosNews.length > 0 && !inscritoParaExcluir && !inscritosParaExcluir && !inscritoDetalhe && (
+        <div className="fixed inset-x-0 bottom-0 z-[70] px-3 pb-3 sm:px-6 sm:pb-5">
+          <div className="mx-auto flex max-w-[1440px] flex-wrap items-center gap-2 rounded-3xl bg-emerald-950/95 p-3 shadow-2xl ring-1 ring-white/20 backdrop-blur">
+            <span className="px-2 text-sm font-black text-white">
+              {selecionadosNews.length} inscrito(s) selecionado(s)
+            </span>
+            {inscritosValidosSelecionados.length > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  navigator.clipboard.writeText(inscritosValidosSelecionados.map(e => e.email).join(', '));
+                  setCopiado(true);
+                  setTimeout(() => setCopiado(false), 2000);
+                }}
+                className={botaoBarra}
+              >
+                {copiado ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
+                {copiado ? 'Copiado!' : `Copiar e-mails válidos (${inscritosValidosSelecionados.length})`}
+              </button>
+            )}
+            {inscritoUnicoSelecionado ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setInscritoDetalhe(inscritoUnicoSelecionado)}
+                  className={botaoBarraPrimario}
+                >
+                  <Eye className="w-4 h-4" /> Aceite
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { setErroExclusaoNewsletter(null); setInscritoParaExcluir(inscritoUnicoSelecionado); }}
+                  className={botaoBarra}
+                >
+                  <Trash2 className="w-4 h-4" /> Excluir
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                onClick={() => { setErroExclusaoNewsletter(null); setInscritosParaExcluir(inscritosSelecionados); }}
+                className={botaoBarra}
+              >
+                <Trash2 className="w-4 h-4" /> Excluir selecionados ({inscritosSelecionados.length})
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setSelecionadosNews([])}
+              className="ml-auto min-h-11 inline-flex items-center justify-center gap-1.5 rounded-full px-4 text-xs font-bold text-emerald-50 hover:bg-white/10"
+            >
+              <X className="w-4 h-4" /> Limpar seleção
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Confirmação de exclusão de leads em lote */}
+      {leadsParaExcluir && (
+        <div className="fixed inset-0 z-[80] flex items-center justify-center bg-zinc-950/50 p-4" role="dialog" aria-modal="true" aria-label="Confirmar exclusão de leads">
+          <div className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-xl space-y-4">
+            <div className="space-y-1">
+              <h3 className="font-serif font-black text-base text-zinc-900">Excluir {leadsParaExcluir.length} lead(s)?</h3>
+              <p className="text-xs text-zinc-500 leading-relaxed">
+                Não tem volta. Só estes leads são apagados — pedidos, cotações e a newsletter ficam intactos.
+              </p>
+            </div>
+            {erroExclusao && <p className="text-xs font-bold text-rose-600">{erroExclusao}</p>}
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => setLeadsParaExcluir(null)}
+                disabled={excluindoLead}
+                className="flex-1 min-h-11 rounded-xl border border-zinc-200 bg-white hover:bg-zinc-100 disabled:opacity-50 text-zinc-700 text-xs font-black uppercase tracking-wider transition-all"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={handleExcluirLeadsLote}
+                disabled={excluindoLead}
+                className="flex-1 min-h-11 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white text-xs font-black uppercase tracking-wider transition-all flex items-center justify-center gap-2"
+              >
+                <Trash2 className="w-4 h-4" /> {excluindoLead ? 'Excluindo…' : 'Sim, excluir'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Confirmação de exclusão de inscritos em lote */}
+      {inscritosParaExcluir && (
+        <div className="fixed inset-0 z-[80] flex items-center justify-center bg-zinc-950/50 p-4" role="dialog" aria-modal="true" aria-label="Confirmar exclusão de inscritos">
+          <div className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-xl space-y-4">
+            <div className="space-y-1">
+              <h3 className="font-serif font-black text-base text-zinc-900">Excluir {inscritosParaExcluir.length} inscrito(s)?</h3>
+              <p className="text-xs text-zinc-500 leading-relaxed">
+                Não tem volta. Só estes registros da newsletter são apagados — leads, pedidos e campanhas ficam intactos.
+              </p>
+            </div>
+            {erroExclusaoNewsletter && <p className="text-xs font-bold text-rose-600">{erroExclusaoNewsletter}</p>}
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => setInscritosParaExcluir(null)}
+                disabled={excluindoInscrito}
+                className="flex-1 min-h-11 rounded-xl border border-zinc-200 bg-white hover:bg-zinc-100 disabled:opacity-50 text-zinc-700 text-xs font-black uppercase tracking-wider transition-all"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={handleExcluirInscritosLote}
+                disabled={excluindoInscrito}
+                className="flex-1 min-h-11 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white text-xs font-black uppercase tracking-wider transition-all flex items-center justify-center gap-2"
+              >
+                <Trash2 className="w-4 h-4" /> {excluindoInscrito ? 'Excluindo…' : 'Sim, excluir'}
+              </button>
+            </div>
           </div>
         </div>
       )}
@@ -754,6 +1517,69 @@ export default function LeadsPage() {
                 <Trash2 className="w-4 h-4" /> {excluindoLead ? 'Excluindo…' : 'Sim, excluir'}
               </button>
             </div>
+          </div>
+        </div>
+      )}
+      {/* 🧶 Detalhe do aceite do inscrito: o que a pessoa aceitou,
+          quando e de onde — exatamente como gravado na captura.
+          Somente leitura; excluir continua na barra de seleção. */}
+      {inscritoDetalhe && (
+        <div className="fixed inset-0 z-[80] flex items-center justify-center bg-zinc-950/50 p-4" role="dialog" aria-modal="true" aria-label="Detalhe do aceite do inscrito">
+          <div className="w-full max-w-md rounded-2xl bg-white p-5 shadow-xl space-y-4 max-h-[90vh] overflow-y-auto">
+            <div className="space-y-1">
+              <h3 className="font-serif font-black text-base text-zinc-900 break-all">{inscritoDetalhe.email}</h3>
+              <p className="text-xs text-zinc-500">
+                {inscritoDetalhe.nome ? `${inscritoDetalhe.nome} · ` : ''}
+                Inscrito em {dataNewsletter(inscritoDetalhe)?.toLocaleDateString('pt-BR') || '—'}
+                {' · '}Origem: {rotuloOrigemNewsletter(inscritoDetalhe.origem)}
+              </p>
+            </div>
+            {inscritoDetalhe.aceite ? (
+              <div className="space-y-3 text-xs">
+                <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 space-y-1">
+                  <p className="font-black uppercase tracking-wider text-[10px] text-emerald-700">Texto do aceite</p>
+                  <p className="text-zinc-800 leading-relaxed">
+                    {inscritoDetalhe.aceite.texto || 'Texto não gravado neste registro.'}
+                  </p>
+                </div>
+                <p className="text-zinc-500">
+                  Aceito em{' '}
+                  <span className="font-bold text-zinc-800">{formatarDataHoraAceite(inscritoDetalhe.aceite.em)}</span>
+                  {' · '}pelo formulário: {' '}
+                  <span className="font-bold text-zinc-800">{rotuloOrigemNewsletter(inscritoDetalhe.aceite.origem || undefined)}</span>
+                </p>
+                {inscritoDetalhe.publicos && inscritoDetalhe.publicos.length > 0 && (
+                  <p className="text-zinc-500">
+                    Públicos:{' '}
+                    <span className="font-bold text-zinc-800">
+                      {inscritoDetalhe.publicos.map((pub) => ROTULO_PUBLICO[pub] || pub).join(', ')}
+                    </span>
+                  </p>
+                )}
+                <p className="text-zinc-400 leading-relaxed">
+                  Este é o registro de consentimento gravado quando a pessoa marcou a caixinha
+                  de aceite no site. É a prova de que ela pediu para receber — guarde para
+                  qualquer questionamento (LGPD).
+                </p>
+              </div>
+            ) : (
+              <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs space-y-1">
+                <p className="font-black uppercase tracking-wider text-[10px] text-amber-700">Sem aceite registrado</p>
+                <p className="text-zinc-700 leading-relaxed">
+                  Este e-mail veio da lista antiga do site, de antes do registro de
+                  consentimento. Não há texto nem data de aceite gravados — por isso ele
+                  não entra nos públicos de campanha. Se a pessoa se cadastrar de novo
+                  pelo site, o aceite passa a ficar registrado aqui.
+                </p>
+              </div>
+            )}
+            <button
+              type="button"
+              onClick={() => setInscritoDetalhe(null)}
+              className="w-full min-h-11 rounded-xl border border-zinc-200 bg-white hover:bg-zinc-100 text-zinc-700 text-xs font-black uppercase tracking-wider transition-all"
+            >
+              Fechar
+            </button>
           </div>
         </div>
       )}

@@ -3,7 +3,9 @@
 // ============================================================
 // 👥 CLIENTES (Módulo Comercial — Etapa 1)
 // ------------------------------------------------------------
-// Cadastro de clientes do pátio: lista com busca, novo/editar
+// Cadastro de clientes do pátio: tabela modelo SG (checkbox,
+// ordenação, filtros, paginação, engrenagem de colunas e barra
+// inferior de ações), novo/editar
 // (PF/PJ, máscaras, endereço por CEP via ViaCEP), ficha com
 // pedidos/cotações/leads, inativar/reativar (nunca excluir).
 // Aceita pré-preenchimento pela URL (botão "Cadastrar como
@@ -26,14 +28,20 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
+  ArrowDown,
+  ArrowUp,
   CheckCircle,
+  ChevronLeft,
+  ChevronRight,
+  FileText,
   Loader2,
-  MapPin,
   MessageCircle,
   Pencil,
   Plus,
   RefreshCw,
   Search,
+  Settings,
+  Truck,
   UserCheck,
   UserRound,
   UserX,
@@ -152,6 +160,21 @@ function linkWhatsApp(telefone: string | null): string | null {
   return `https://wa.me/55${digitos}`;
 }
 
+// Tabela modelo SG (varredura 18/12, padrão da Etapa 31):
+// colunas só com dado real do cadastro — nada inventado.
+const COLUNAS_CLIENTES: { id: string; rotulo: string }[] = [
+  { id: 'nome', rotulo: 'Cliente' },
+  { id: 'tipo', rotulo: 'Tipo' },
+  { id: 'documento', rotulo: 'CPF/CNPJ' },
+  { id: 'telefone', rotulo: 'WhatsApp' },
+  { id: 'email', rotulo: 'E-mail' },
+  { id: 'cidade', rotulo: 'Cidade/UF' },
+  { id: 'origem', rotulo: 'Origem' },
+  { id: 'cadastro', rotulo: 'Cadastro' },
+  { id: 'status', rotulo: 'Status' },
+];
+const CLIENTES_POR_PAGINA = 20;
+
 const inputClasse =
   'w-full min-h-11 px-3 py-2.5 rounded-xl border border-zinc-200 bg-white text-base sm:text-sm text-zinc-800 outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100';
 const rotuloClasse = 'block text-[11px] font-black uppercase tracking-wider text-zinc-500 mb-1';
@@ -226,7 +249,40 @@ export default function ClientesPage() {
   const [carregando, setCarregando] = useState(true);
   const [erroLista, setErroLista] = useState<string | null>(null);
   const [busca, setBusca] = useState('');
-  const [mostrarInativos, setMostrarInativos] = useState(false);
+  const [filtroStatus, setFiltroStatus] = useState<'ativos' | 'inativos' | 'todos'>('ativos');
+  const [filtroTipo, setFiltroTipo] = useState<'todos' | 'PF' | 'PJ'>('todos');
+  const [filtroOrigem, setFiltroOrigem] = useState('todas');
+  // Tabela modelo SG: seleção, paginação, ordenação e colunas.
+  const [selecionados, setSelecionados] = useState<string[]>([]);
+  const [pagina, setPagina] = useState(1);
+  const [ordenacao, setOrdenacao] = useState<{ campo: string; direcao: 1 | -1 }>({
+    campo: 'nome',
+    direcao: 1,
+  });
+  const [colunasOcultas, setColunasOcultas] = useState<string[]>(() => {
+    try {
+      const salvo = window.localStorage.getItem('ark-clientes-colunas-ocultas');
+      return salvo ? JSON.parse(salvo) : [];
+    } catch {
+      return [];
+    }
+  });
+  const [menuColunasAberto, setMenuColunasAberto] = useState(false);
+  useEffect(() => {
+    try {
+      window.localStorage.setItem('ark-clientes-colunas-ocultas', JSON.stringify(colunasOcultas));
+    } catch {
+      // Sem persistência, a escolha vale só nesta visita.
+    }
+  }, [colunasOcultas]);
+  useEffect(() => {
+    setPagina(1);
+  }, [busca, filtroStatus, filtroTipo, filtroOrigem]);
+  const [confirmandoStatusLote, setConfirmandoStatusLote] = useState<{
+    alvos: Cliente[];
+    ativo: boolean;
+  } | null>(null);
+  const [processandoLote, setProcessandoLote] = useState(false);
 
   // Formulário (novo ou edição) e ficha aberta.
   const [formAberto, setFormAberto] = useState(false);
@@ -291,18 +347,52 @@ export default function ClientesPage() {
     window.history.replaceState(null, '', '/dashboard/clientes');
   }, []);
 
+  const origensDisponiveis = useMemo(
+    () => Array.from(new Set(clientes.map((c) => c.origemVenda).filter(Boolean))) as string[],
+    [clientes]
+  );
+
   const filtrados = useMemo(() => {
     const termo = busca.trim().toLowerCase();
     const digitos = somenteDigitos(termo);
-    return clientes.filter((c) => {
-      if (!mostrarInativos && !c.ativo) return false;
+    const lista = clientes.filter((c) => {
+      if (filtroStatus === 'ativos' && !c.ativo) return false;
+      if (filtroStatus === 'inativos' && c.ativo) return false;
+      if (filtroTipo !== 'todos' && c.tipo !== filtroTipo) return false;
+      if (filtroOrigem !== 'todas' && (c.origemVenda || '') !== filtroOrigem) return false;
       if (!termo) return true;
       if (`${c.nome} ${c.nomeFantasia || ''}`.toLowerCase().includes(termo)) return true;
       if ((c.email || '').toLowerCase().includes(termo)) return true;
+      if (`${c.endereco?.cidade || ''} ${c.endereco?.uf || ''}`.toLowerCase().includes(termo)) return true;
       if (digitos.length >= 3 && (c.documento.includes(digitos) || (c.telefone || '').includes(digitos))) return true;
       return false;
     });
-  }, [clientes, busca, mostrarInativos]);
+    const valor = (c: Cliente): string => {
+      switch (ordenacao.campo) {
+        case 'tipo':
+          return c.tipo;
+        case 'documento':
+          return c.documento || '';
+        case 'telefone':
+          return c.telefone || '';
+        case 'email':
+          return (c.email || '').toLowerCase();
+        case 'cidade':
+          return `${c.endereco?.cidade || ''}/${c.endereco?.uf || ''}`.toLowerCase();
+        case 'origem':
+          return c.origemVenda ? rotuloOrigemVenda(c.origemVenda).toLowerCase() : '';
+        case 'cadastro':
+          return c.criadoEm || '';
+        case 'status':
+          return c.ativo ? 'Ativo' : 'Inativo';
+        default:
+          return c.nome.toLowerCase();
+      }
+    };
+    return [...lista].sort(
+      (a, b) => valor(a).localeCompare(valor(b), 'pt-BR') * ordenacao.direcao
+    );
+  }, [clientes, busca, filtroStatus, filtroTipo, filtroOrigem, ordenacao]);
 
   const totalAtivos = clientes.filter((c) => c.ativo).length;
 
@@ -469,6 +559,7 @@ export default function ClientesPage() {
       });
       if (!res.ok) throw new Error('falha');
       setAviso(c.ativo ? 'Cliente inativado. O histórico continua guardado.' : 'Cliente reativado.');
+      setSelecionados((v) => v.filter((id) => id !== c.id));
       setConfirmandoStatus(null);
       setFicha(null);
       await carregar();
@@ -478,8 +569,176 @@ export default function ClientesPage() {
     }
   }
 
+  // Inativar/reativar em lote: mesmo endpoint do botão individual,
+  // um cliente por vez, só depois da confirmação na página.
+  async function alternarStatusLote() {
+    if (!confirmandoStatusLote || processandoLote) return;
+    const { alvos, ativo } = confirmandoStatusLote;
+    setProcessandoLote(true);
+    let feitos = 0;
+    for (const c of alvos) {
+      try {
+        const res = await apiFetch(`/api/clientes/cadastro/${c.id}/status`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ativo }),
+        });
+        if (res.ok) feitos += 1;
+      } catch {
+        // Conta no resumo final; não interrompe os demais.
+      }
+    }
+    setProcessandoLote(false);
+    setConfirmandoStatusLote(null);
+    setSelecionados([]);
+    setAviso(
+      feitos === alvos.length
+        ? `${feitos} cliente(s) ${ativo ? 'reativado(s)' : 'inativado(s)'}. O histórico continua guardado.`
+        : `${feitos} de ${alvos.length} cliente(s) ${ativo ? 'reativado(s)' : 'inativado(s)'} — confira a lista e tente os restantes de novo.`
+    );
+    await carregar();
+  }
+
+  // --- Tabela modelo SG: paginação, seleção e colunas ---
+  const totalPaginas = Math.max(1, Math.ceil(filtrados.length / CLIENTES_POR_PAGINA));
+  const paginaAtual = Math.min(pagina, totalPaginas);
+  const clientesPagina = filtrados.slice(
+    (paginaAtual - 1) * CLIENTES_POR_PAGINA,
+    paginaAtual * CLIENTES_POR_PAGINA
+  );
+  const colunasVisiveis = COLUNAS_CLIENTES.filter((c) => !colunasOcultas.includes(c.id));
+  const clientesSelecionados = clientes.filter((c) => selecionados.includes(c.id));
+  const clienteSelecionado = clientesSelecionados.length === 1 ? clientesSelecionados[0] : null;
+  const todasPaginaSelecionadas =
+    clientesPagina.length > 0 && clientesPagina.every((c) => selecionados.includes(c.id));
+  function alternarSelecao(id: string) {
+    setSelecionados((v) => (v.includes(id) ? v.filter((x) => x !== id) : [...v, id]));
+  }
+  function alternarOrdenacao(campo: string) {
+    setOrdenacao((v) =>
+      v.campo === campo
+        ? { campo, direcao: v.direcao === 1 ? -1 : 1 }
+        : { campo, direcao: campo === 'cadastro' ? -1 : 1 }
+    );
+  }
+  const temFiltro =
+    Boolean(busca.trim()) || filtroStatus !== 'ativos' || filtroTipo !== 'todos' || filtroOrigem !== 'todas';
+  function limparFiltros() {
+    setBusca('');
+    setFiltroStatus('ativos');
+    setFiltroTipo('todos');
+    setFiltroOrigem('todas');
+  }
+  const botaoBarra =
+    'min-h-11 inline-flex items-center gap-1.5 rounded-xl border border-white/20 bg-white/10 px-3.5 text-xs font-bold text-emerald-50 hover:bg-white/20 transition-all';
+  const botaoBarraPrimario =
+    'min-h-11 inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-3.5 text-xs font-black uppercase tracking-wider text-emerald-950 hover:bg-amber-400 transition-all';
+  const paginacao = (posicao: string) => (
+    <div key={posicao} className="flex flex-wrap items-center gap-2 text-sm text-zinc-600">
+      <span className="font-medium">
+        {filtrados.length === 0
+          ? '0 itens'
+          : `${(paginaAtual - 1) * CLIENTES_POR_PAGINA + 1}–${Math.min(
+              paginaAtual * CLIENTES_POR_PAGINA,
+              filtrados.length
+            )} de ${filtrados.length} itens`}
+      </span>
+      <span className="ml-auto inline-flex items-center gap-1.5">
+        <button
+          type="button"
+          aria-label="Página anterior"
+          disabled={paginaAtual <= 1}
+          onClick={() => setPagina(paginaAtual - 1)}
+          className="min-h-11 min-w-11 inline-flex items-center justify-center rounded-full border border-stone-200 bg-white disabled:opacity-40 hover:border-emerald-700/40"
+        >
+          <ChevronLeft className="w-4 h-4" />
+        </button>
+        <span className="px-1 font-bold text-emerald-950">
+          {paginaAtual} / {totalPaginas}
+        </span>
+        <button
+          type="button"
+          aria-label="Próxima página"
+          disabled={paginaAtual >= totalPaginas}
+          onClick={() => setPagina(paginaAtual + 1)}
+          className="min-h-11 min-w-11 inline-flex items-center justify-center rounded-full border border-stone-200 bg-white disabled:opacity-40 hover:border-emerald-700/40"
+        >
+          <ChevronRight className="w-4 h-4" />
+        </button>
+      </span>
+    </div>
+  );
+  const celulaCliente = (c: Cliente, id: string) => {
+    switch (id) {
+      case 'nome':
+        return (
+          <span className="block min-w-[180px]">
+            <span className="block font-serif font-black text-zinc-900 break-words">{c.nome}</span>
+            {c.nomeFantasia && (
+              <span className="block text-xs text-zinc-500 font-medium break-words">{c.nomeFantasia}</span>
+            )}
+          </span>
+        );
+      case 'tipo':
+        return (
+          <span className="whitespace-nowrap text-[10px] font-black bg-zinc-100 text-zinc-600 border border-zinc-200 px-1.5 py-0.5 rounded uppercase">
+            {c.tipo === 'PJ' ? 'Empresa' : 'Pessoa física'}
+          </span>
+        );
+      case 'documento':
+        return (
+          <span className="whitespace-nowrap text-zinc-700 font-bold">
+            {mascararDocumento(c.documento, c.tipo)}
+            {c.inscricaoEstadual && (
+              <span className="block text-xs font-medium text-zinc-400">IE: {c.inscricaoEstadual}</span>
+            )}
+          </span>
+        );
+      case 'telefone':
+        return c.telefone ? (
+          <span className="whitespace-nowrap text-zinc-700 font-bold">{mascararTelefone(c.telefone)}</span>
+        ) : (
+          <span className="text-zinc-300">—</span>
+        );
+      case 'email':
+        return c.email ? (
+          <span className="block max-w-[220px] truncate text-zinc-600" title={c.email}>{c.email}</span>
+        ) : (
+          <span className="text-zinc-300">—</span>
+        );
+      case 'cidade':
+        return c.endereco?.cidade || c.endereco?.uf ? (
+          <span className="whitespace-nowrap text-zinc-600">
+            {[c.endereco.cidade, c.endereco.uf].filter(Boolean).join('/')}
+          </span>
+        ) : (
+          <span className="text-zinc-300">—</span>
+        );
+      case 'origem':
+        return c.origemVenda ? (
+          <span className="whitespace-nowrap text-emerald-700 font-bold">{rotuloOrigemVenda(c.origemVenda)}</span>
+        ) : (
+          <span className="text-zinc-300">—</span>
+        );
+      case 'cadastro':
+        return <span className="whitespace-nowrap text-zinc-600">{formatarData(c.criadoEm)}</span>;
+      case 'status':
+        return c.ativo ? (
+          <span className="inline-flex whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-black uppercase tracking-wider bg-emerald-50 text-emerald-700 border border-emerald-200">
+            Ativo
+          </span>
+        ) : (
+          <span className="inline-flex whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-black uppercase tracking-wider bg-rose-50 text-rose-700 border border-rose-200">
+            Inativo
+          </span>
+        );
+      default:
+        return null;
+    }
+  };
+
   return (
-    <div className="space-y-5">
+    <div className={`space-y-5 ${selecionados.length > 0 ? 'pb-32' : ''}`}>
       {/* Cabeçalho */}
       <div className="flex flex-wrap items-center gap-3">
         <div className="min-w-0 flex-1">
@@ -515,29 +774,74 @@ export default function ClientesPage() {
         </div>
       )}
 
-      {/* Busca e filtro */}
-      <div className="flex flex-col sm:flex-row gap-2">
-        <div className="relative flex-1">
-          <Search className="w-4 h-4 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2" />
-          <input
-            value={busca}
-            onChange={(e) => setBusca(e.target.value)}
-            placeholder="Buscar por nome, CPF/CNPJ, telefone ou e-mail"
-            className={`${inputClasse} pl-9`}
-          />
+      {/* Busca e filtros (tabela modelo SG) */}
+      <div className="bg-white border border-zinc-200 rounded-2xl shadow-sm p-4 space-y-3">
+        <div className="flex flex-col lg:flex-row gap-2">
+          <div className="relative flex-1">
+            <Search className="w-4 h-4 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              value={busca}
+              onChange={(e) => setBusca(e.target.value)}
+              placeholder="Pesquisar registro: nome, CPF/CNPJ, telefone, e-mail ou cidade"
+              className={`${inputClasse} pl-9`}
+            />
+          </div>
+          <select
+            aria-label="Filtrar por situação"
+            value={filtroStatus}
+            onChange={(e) => setFiltroStatus(e.target.value as 'ativos' | 'inativos' | 'todos')}
+            className={`${inputClasse} lg:w-44`}
+          >
+            <option value="ativos">Só ativos</option>
+            <option value="inativos">Só inativos</option>
+            <option value="todos">Ativos e inativos</option>
+          </select>
+          <select
+            aria-label="Filtrar por tipo"
+            value={filtroTipo}
+            onChange={(e) => setFiltroTipo(e.target.value as 'todos' | 'PF' | 'PJ')}
+            className={`${inputClasse} lg:w-44`}
+          >
+            <option value="todos">PF e PJ</option>
+            <option value="PF">Pessoa física</option>
+            <option value="PJ">Empresa (PJ)</option>
+          </select>
+          <select
+            aria-label="Filtrar por origem"
+            value={filtroOrigem}
+            onChange={(e) => setFiltroOrigem(e.target.value)}
+            className={`${inputClasse} lg:w-44`}
+          >
+            <option value="todas">Todas as origens</option>
+            {origensDisponiveis.map((o) => (
+              <option key={o} value={o}>{rotuloOrigemVenda(o)}</option>
+            ))}
+          </select>
+          <button
+            type="button"
+            onClick={limparFiltros}
+            disabled={!temFiltro}
+            className="min-h-11 inline-flex items-center justify-center gap-1.5 bg-white border border-zinc-200 hover:bg-zinc-100 disabled:opacity-40 text-zinc-700 text-xs font-bold px-4 rounded-xl transition-all"
+          >
+            <X className="w-4 h-4" /> Limpar filtros
+          </button>
         </div>
-        <label className="min-h-11 inline-flex items-center gap-2 bg-white border border-zinc-200 rounded-xl px-4 text-xs font-bold text-zinc-700 cursor-pointer">
-          <input
-            type="checkbox"
-            checked={mostrarInativos}
-            onChange={(e) => setMostrarInativos(e.target.checked)}
-            className="w-4 h-4 accent-emerald-700"
-          />
-          Mostrar inativos
-        </label>
+        <p className="text-sm text-zinc-600 font-medium border-t border-zinc-100 pt-3">
+          <span className="text-[11px] font-black uppercase tracking-wider text-zinc-500">
+            Relatório rápido&nbsp;&nbsp;
+          </span>
+          <strong>{filtrados.length} cliente(s)</strong> no filtro ·{' '}
+          <strong>{filtrados.filter((c) => c.ativo).length} ativo(s)</strong> ·{' '}
+          <strong>{filtrados.filter((c) => !c.ativo).length} inativo(s)</strong> ·{' '}
+          {filtrados.filter((c) => c.tipo === 'PF').length} PF ·{' '}
+          {filtrados.filter((c) => c.tipo === 'PJ').length} PJ
+          {temFiltro && (
+            <span className="text-zinc-400"> · filtro ativo sobre {clientes.length} cliente(s) carregado(s)</span>
+          )}
+        </p>
       </div>
 
-      {/* Lista */}
+      {/* Lista em tabela modelo SG (clique na linha abre a ficha) */}
       {carregando ? (
         <div className="bg-white border border-zinc-200 rounded-2xl p-10 text-center text-zinc-500 text-sm font-medium flex items-center justify-center gap-2">
           <Loader2 className="w-4 h-4 animate-spin" /> Carregando clientes...
@@ -550,94 +854,242 @@ export default function ClientesPage() {
         <div className="bg-white border border-dashed border-zinc-300 rounded-2xl p-10 text-center space-y-2">
           <UserRound className="w-8 h-8 text-zinc-300 mx-auto" />
           <p className="text-sm font-bold text-zinc-700">
-            {clientes.length === 0 ? 'Nenhum cliente cadastrado ainda.' : 'Nenhum cliente encontrado nessa busca.'}
+            {clientes.length === 0 ? 'Nenhum cliente cadastrado ainda.' : 'Nenhum cliente encontrado nesse filtro.'}
           </p>
           <p className="text-xs text-zinc-500">
             {clientes.length === 0
               ? 'Cadastre o primeiro cliente ou use o botão "Cadastrar como cliente" em Leads e Pedidos.'
-              : 'Confira o termo buscado ou limpe a busca.'}
+              : 'Confira o termo buscado ou limpe os filtros. O padrão mostra só clientes ativos.'}
           </p>
         </div>
       ) : (
-        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-          {filtrados.map((c) => {
-            const whats = linkWhatsApp(c.telefone);
-            return (
-              <div
-                key={c.id}
-                className={`bg-white border rounded-2xl p-4 shadow-sm space-y-2 ${c.ativo ? 'border-zinc-200' : 'border-zinc-200 opacity-60'}`}
-              >
-                <div className="flex items-start gap-2">
-                  <div className="min-w-0 flex-1">
-                    <h3 className="font-serif font-black text-zinc-900 tracking-tight break-words">{c.nome}</h3>
-                    {c.nomeFantasia && <p className="text-xs text-zinc-500 font-medium break-words">{c.nomeFantasia}</p>}
-                  </div>
-                  <span className="text-[9px] font-black bg-zinc-100 text-zinc-600 border border-zinc-200 px-1.5 py-0.5 rounded uppercase whitespace-nowrap">
-                    {c.tipo === 'PJ' ? 'Empresa' : 'Pessoa física'}
-                  </span>
-                  {!c.ativo && (
-                    <span className="text-[9px] font-black bg-rose-50 text-rose-700 border border-rose-200 px-1.5 py-0.5 rounded uppercase whitespace-nowrap">
-                      Inativo
-                    </span>
-                  )}
-                </div>
-                <div className="text-xs text-zinc-500 font-medium space-y-0.5">
-                  <p>
-                    {c.tipo === 'PJ' ? 'CNPJ' : 'CPF'}:{' '}
-                    <span className="text-zinc-800 font-bold">{mascararDocumento(c.documento, c.tipo)}</span>
-                    {c.inscricaoEstadual ? <> · IE: <span className="text-zinc-800 font-bold">{c.inscricaoEstadual}</span></> : null}
-                  </p>
-                  {c.telefone && <p>WhatsApp: <span className="text-zinc-800 font-bold">{mascararTelefone(c.telefone)}</span></p>}
-                  {c.email && <p className="break-all">E-mail: <span className="text-zinc-800 font-bold">{c.email}</span></p>}
-                  {(c.endereco?.cidade || c.endereco?.uf) && (
-                    <p className="flex items-center gap-1">
-                      <MapPin className="w-3 h-3 shrink-0" />
-                      {[c.endereco.cidade, c.endereco.uf].filter(Boolean).join('/')}
+        <div className="space-y-3">
+          {paginacao('topo')}
+          <div className="relative bg-white border border-zinc-200 rounded-2xl shadow-sm">
+            <div className="flex items-center gap-2 px-4 py-2.5 border-b border-zinc-100">
+              <h3 className="font-serif text-base font-black text-emerald-950">Clientes</h3>
+              <span className="text-xs font-bold text-zinc-400">
+                Selecione um cliente para ver as ações · clique na linha abre a ficha
+              </span>
+              <div className="relative ml-auto">
+                <button
+                  type="button"
+                  aria-label="Mostrar ou ocultar colunas"
+                  title="Mostrar ou ocultar colunas"
+                  onClick={() => setMenuColunasAberto((v) => !v)}
+                  className="min-h-11 min-w-11 inline-flex items-center justify-center rounded-full border border-stone-200 bg-white text-stone-600 hover:border-emerald-700/40 hover:text-emerald-950"
+                >
+                  <Settings className="w-4 h-4" />
+                </button>
+                {menuColunasAberto && (
+                  <div className="absolute right-0 top-full z-30 mt-2 w-64 rounded-2xl border border-zinc-200 bg-white p-3 shadow-xl space-y-1">
+                    <p className="px-1 pb-1 text-[11px] font-black uppercase tracking-wider text-zinc-500">
+                      Colunas visíveis
                     </p>
-                  )}
-                  {c.origemVenda && <p>Origem: <span className="text-emerald-700 font-bold">{rotuloOrigemVenda(c.origemVenda)}</span></p>}
-                </div>
-                <div className="flex flex-wrap gap-2 pt-1">
-                  <button
-                    type="button"
-                    onClick={() => abrirFicha(c)}
-                    className="min-h-11 inline-flex items-center gap-1.5 bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold px-3.5 rounded-xl transition-all"
-                  >
-                    <UserRound className="w-3.5 h-3.5" /> Ficha
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => abrirEdicao(c)}
-                    className="min-h-11 inline-flex items-center gap-1.5 bg-white border border-zinc-200 hover:bg-zinc-100 text-zinc-700 text-xs font-bold px-3.5 rounded-xl transition-all"
-                  >
-                    <Pencil className="w-3.5 h-3.5" /> Editar
-                  </button>
-                  {whats && (
-                    <a
-                      href={whats}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="min-h-11 inline-flex items-center gap-1.5 bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 text-emerald-800 text-xs font-bold px-3.5 rounded-xl transition-all"
-                    >
-                      <MessageCircle className="w-3.5 h-3.5" /> WhatsApp
-                    </a>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => setConfirmandoStatus(c)}
-                    className={`min-h-11 inline-flex items-center gap-1.5 text-xs font-bold px-3.5 rounded-xl border transition-all ${
-                      c.ativo
-                        ? 'bg-white border-rose-200 hover:bg-rose-50 text-rose-700'
-                        : 'bg-white border-emerald-200 hover:bg-emerald-50 text-emerald-700'
-                    }`}
-                  >
-                    {c.ativo ? <UserX className="w-3.5 h-3.5" /> : <UserCheck className="w-3.5 h-3.5" />}
-                    {c.ativo ? 'Inativar' : 'Reativar'}
-                  </button>
-                </div>
+                    {COLUNAS_CLIENTES.map((coluna) => (
+                      <label
+                        key={coluna.id}
+                        className="flex min-h-11 cursor-pointer items-center gap-2.5 rounded-xl px-2 text-sm font-medium text-zinc-700 hover:bg-emerald-50"
+                      >
+                        <input
+                          type="checkbox"
+                          className="h-5 w-5 accent-emerald-900"
+                          checked={!colunasOcultas.includes(coluna.id)}
+                          onChange={(e) =>
+                            setColunasOcultas((v) =>
+                              e.target.checked ? v.filter((x) => x !== coluna.id) : [...v, coluna.id]
+                            )
+                          }
+                        />
+                        {coluna.rotulo}
+                      </label>
+                    ))}
+                  </div>
+                )}
               </div>
-            );
-          })}
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[980px] text-sm">
+                <thead>
+                  <tr className="bg-emerald-950 text-left text-[11px] font-black uppercase tracking-wider text-emerald-50">
+                    <th className="w-12 px-3 py-3">
+                      <input
+                        type="checkbox"
+                        aria-label="Selecionar clientes desta página"
+                        className="h-5 w-5 accent-amber-500"
+                        checked={todasPaginaSelecionadas}
+                        onChange={(e) =>
+                          setSelecionados((v) =>
+                            e.target.checked
+                              ? Array.from(new Set([...v, ...clientesPagina.map((c) => c.id)]))
+                              : v.filter((id) => !clientesPagina.some((c) => c.id === id))
+                          )
+                        }
+                      />
+                    </th>
+                    {colunasVisiveis.map((coluna) => (
+                      <th key={coluna.id} className="px-3 py-3">
+                        <button
+                          type="button"
+                          onClick={() => alternarOrdenacao(coluna.id)}
+                          className="inline-flex min-h-8 items-center gap-1 uppercase tracking-wider hover:text-amber-400"
+                          title={`Ordenar por ${coluna.rotulo}`}
+                        >
+                          {coluna.rotulo}
+                          {ordenacao.campo === coluna.id &&
+                            (ordenacao.direcao === 1 ? (
+                              <ArrowUp className="w-3.5 h-3.5 text-amber-400" />
+                            ) : (
+                              <ArrowDown className="w-3.5 h-3.5 text-amber-400" />
+                            ))}
+                        </button>
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {clientesPagina.map((c) => {
+                    const selecionado = selecionados.includes(c.id);
+                    return (
+                      <tr
+                        key={c.id}
+                        onClick={() => abrirFicha(c)}
+                        className={`cursor-pointer border-b border-zinc-100 transition-colors hover:bg-emerald-50/60 ${
+                          selecionado ? 'bg-emerald-50' : 'bg-white'
+                        } ${c.ativo ? '' : 'opacity-60'}`}
+                      >
+                        <td className="px-3 py-3" onClick={(e) => e.stopPropagation()}>
+                          <input
+                            type="checkbox"
+                            aria-label={`Selecionar cliente ${c.nome}`}
+                            className="h-5 w-5 accent-emerald-900"
+                            checked={selecionado}
+                            onChange={() => alternarSelecao(c.id)}
+                          />
+                        </td>
+                        {colunasVisiveis.map((coluna) => (
+                          <td key={coluna.id} className="px-3 py-3">
+                            {celulaCliente(c, coluna.id)}
+                          </td>
+                        ))}
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+          {paginacao('baixo')}
+        </div>
+      )}
+
+      {/* Barra inferior de ações ao selecionar (modelo SG) */}
+      {selecionados.length > 0 && !ficha && !carregandoFicha && !formAberto && !confirmandoStatus && !confirmandoStatusLote && (
+        <div className="fixed inset-x-0 bottom-0 z-[70] px-3 pb-3 sm:px-6 sm:pb-5">
+          <div className="mx-auto flex max-w-[1440px] flex-wrap items-center gap-2 rounded-3xl bg-emerald-950/95 p-3 shadow-2xl ring-1 ring-white/20 backdrop-blur">
+            <span className="px-2 text-sm font-black text-white">
+              {selecionados.length} cliente(s) selecionado(s)
+            </span>
+            {clienteSelecionado && (
+              <>
+                <button type="button" onClick={() => abrirFicha(clienteSelecionado)} className={botaoBarraPrimario}>
+                  <UserRound className="w-4 h-4" /> Ficha
+                </button>
+                <button type="button" onClick={() => abrirEdicao(clienteSelecionado)} className={botaoBarra}>
+                  <Pencil className="w-4 h-4" /> Editar
+                </button>
+                {linkWhatsApp(clienteSelecionado.telefone) && (
+                  <a
+                    href={linkWhatsApp(clienteSelecionado.telefone) as string}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className={botaoBarra}
+                  >
+                    <MessageCircle className="w-4 h-4" /> WhatsApp
+                  </a>
+                )}
+                <a href={`/dashboard/orcamentos?novo=1&clienteId=${clienteSelecionado.id}`} className={botaoBarra}>
+                  <FileText className="w-4 h-4" /> Novo orçamento
+                </a>
+                <a
+                  href={`/dashboard/site?aba=frete&nome=${encodeURIComponent(clienteSelecionado.nome)}&telefone=${encodeURIComponent(clienteSelecionado.telefone || '')}`}
+                  className={botaoBarra}
+                >
+                  <Truck className="w-4 h-4" /> Cotação de frete
+                </a>
+                <button type="button" onClick={() => setConfirmandoStatus(clienteSelecionado)} className={botaoBarra}>
+                  {clienteSelecionado.ativo ? <UserX className="w-4 h-4" /> : <UserCheck className="w-4 h-4" />}
+                  {clienteSelecionado.ativo ? 'Inativar' : 'Reativar'}
+                </button>
+              </>
+            )}
+            {clientesSelecionados.length > 1 && clientesSelecionados.some((c) => c.ativo) && (
+              <button
+                type="button"
+                onClick={() =>
+                  setConfirmandoStatusLote({ alvos: clientesSelecionados.filter((c) => c.ativo), ativo: false })
+                }
+                className={botaoBarra}
+              >
+                <UserX className="w-4 h-4" /> Inativar ativos ({clientesSelecionados.filter((c) => c.ativo).length})
+              </button>
+            )}
+            {clientesSelecionados.length > 1 && clientesSelecionados.some((c) => !c.ativo) && (
+              <button
+                type="button"
+                onClick={() =>
+                  setConfirmandoStatusLote({ alvos: clientesSelecionados.filter((c) => !c.ativo), ativo: true })
+                }
+                className={botaoBarra}
+              >
+                <UserCheck className="w-4 h-4" /> Reativar inativos ({clientesSelecionados.filter((c) => !c.ativo).length})
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setSelecionados([])}
+              className="ml-auto min-h-11 inline-flex items-center justify-center gap-1.5 rounded-full px-4 text-xs font-bold text-emerald-50 hover:bg-white/10"
+            >
+              <X className="w-4 h-4" /> Limpar seleção
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Confirmação de inativar/reativar em lote */}
+      {confirmandoStatusLote && (
+        <div className="fixed inset-0 z-[80] bg-zinc-950/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl p-5 w-full max-w-sm space-y-3 shadow-xl">
+            <h3 className="font-serif font-black text-zinc-900">
+              {confirmandoStatusLote.ativo ? 'Reativar' : 'Inativar'} {confirmandoStatusLote.alvos.length} cliente(s)?
+            </h3>
+            <p className="text-xs text-zinc-500 leading-relaxed">
+              {confirmandoStatusLote.ativo
+                ? 'Eles voltam a aparecer nas listas de uso.'
+                : 'Eles saem das listas de uso, mas cadastros e históricos continuam guardados. Dá para reativar depois.'}
+            </p>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => setConfirmandoStatusLote(null)}
+                disabled={processandoLote}
+                className="min-h-11 flex-1 bg-white border border-zinc-200 hover:bg-zinc-100 disabled:opacity-50 text-zinc-700 text-xs font-bold rounded-xl transition-all"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={alternarStatusLote}
+                disabled={processandoLote}
+                className={`min-h-11 flex-1 inline-flex items-center justify-center gap-2 text-white text-xs font-black uppercase tracking-wider rounded-xl transition-all disabled:opacity-50 ${
+                  confirmandoStatusLote.ativo ? 'bg-emerald-700 hover:bg-emerald-800' : 'bg-rose-600 hover:bg-rose-700'
+                }`}
+              >
+                {processandoLote && <Loader2 className="w-4 h-4 animate-spin" />}
+                {processandoLote ? 'Aplicando…' : confirmandoStatusLote.ativo ? 'Sim, reativar' : 'Sim, inativar'}
+              </button>
+            </div>
+          </div>
         </div>
       )}
 
