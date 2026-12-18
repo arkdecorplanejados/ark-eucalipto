@@ -49,6 +49,11 @@
 // Destinatário/Remetente, Itens da NF-e, Informações
 // adicionais, RTC, Agricultura/Pecuária/Florestal e
 // CPF/CNPJ autorizados a baixar o XML.
+// Etapa 26: sincronização pós-autorização/cancelamento —
+// botões Imprimir DANFE/Baixar XML sempre na autorizada e
+// na cancelada (buscam o documento no backend, que guarda
+// o link da Notaas quando descoberto); aviso de consulta
+// reflete o status real (cancelada não volta "Autorizada").
 // Etapa 24: botão Espelho na barra do modal (modelo SG) —
 // prévia visual da nota em formato DANFE de conferência, com
 // selo "ESPELHO — SEM VALOR FISCAL", impressão/PDF pelo
@@ -1368,6 +1373,46 @@ export default function NotasFiscaisPage() {
     }
   }
 
+  // Etapa 26: DANFE/XML pelo backend (link público salvo ou
+  // download autenticado na Notaas). O botão existe sempre
+  // na autorizada/cancelada — antes sumia quando a Notaas
+  // não devolvia link na resposta.
+  async function baixarDocumento(nota: Nota, tipo: 'danfe' | 'xml') {
+    setAcaoEmCurso(`documento-${tipo}-${nota.id}`);
+    setAviso(null);
+    try {
+      const res = await apiFetch(
+        `/api/notas-fiscais/${encodeURIComponent(nota.id)}/documento/${tipo}`
+      );
+      const dados = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(dados.error || 'Documento indisponível agora.');
+      if (dados.url) {
+        window.open(dados.url, '_blank', 'noopener,noreferrer');
+      } else if (dados.conteudoBase64) {
+        const binario = atob(dados.conteudoBase64);
+        const bytes = new Uint8Array(binario.length);
+        for (let i = 0; i < binario.length; i++) bytes[i] = binario.charCodeAt(i);
+        const blob = new Blob([bytes], {
+          type: dados.contentType || (tipo === 'danfe' ? 'application/pdf' : 'application/xml'),
+        });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = dados.nomeArquivo || `NFe.${tipo === 'danfe' ? 'pdf' : 'xml'}`;
+        if (tipo === 'danfe') link.target = '_blank';
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(url), 60000);
+      } else {
+        throw new Error('Documento indisponível agora. Consulte o status e tente de novo.');
+      }
+      await carregar();
+    } catch (e: any) {
+      setAviso(e.message);
+    } finally {
+      setAcaoEmCurso(null);
+    }
+  }
+
   async function acaoNota(
     nota: Nota,
     tipo:
@@ -1386,7 +1431,10 @@ export default function NotasFiscaisPage() {
     try {
       if (tipo === 'consultar') {
         const dados = await chamar(`/api/notas-fiscais/${encodeURIComponent(nota.id)}/consultar`);
-        setAviso(`Status atualizado: ${STATUS_ROTULO[dados.nota?.status]?.texto || dados.nota?.status}.`);
+        setAviso(
+          dados.aviso ||
+            `Status atualizado: ${STATUS_ROTULO[dados.nota?.status]?.texto || dados.nota?.status}.`
+        );
       } else if (tipo === 'cancelar') {
         const dados = await chamar(`/api/notas-fiscais/${encodeURIComponent(nota.id)}/cancelar`, { justificativa });
         setPainelAcao(null);
@@ -2631,17 +2679,17 @@ export default function NotasFiscaisPage() {
               </div>
               <div className="space-y-2">
                 <p className="text-[11px] font-black uppercase tracking-wider text-zinc-500">
-                  XML e DANFE das autorizadas
+                  XML e DANFE das autorizadas e canceladas
                 </p>
-                {notas.filter((n) => n.status === 'autorizada').length === 0 ? (
+                {notas.filter((n) => ['autorizada', 'cancelada'].includes(n.status)).length === 0 ? (
                   <p className="text-sm text-zinc-500">
-                    Nenhuma nota autorizada ainda — quando autorizar, os links de XML e
+                    Nenhuma nota autorizada ainda — quando autorizar, o XML e o
                     DANFE aparecem aqui e no detalhe da nota.
                   </p>
                 ) : (
                   <ul className="divide-y divide-zinc-100">
                     {notas
-                      .filter((n) => n.status === 'autorizada')
+                      .filter((n) => ['autorizada', 'cancelada'].includes(n.status))
                       .map((nota) => (
                         <li key={nota.id} className="py-2.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
                           <span className="font-medium text-zinc-800">
@@ -2649,21 +2697,22 @@ export default function NotasFiscaisPage() {
                             {nota.destinatario?.nome} · {reais(nota.totalCentavos)}
                           </span>
                           <span className="ml-auto flex gap-2">
-                            {nota.linkXml && (
-                              <a href={nota.linkXml} target="_blank" rel="noopener noreferrer" className={botaoSecundario}>
-                                <Download className="w-4 h-4" /> XML
-                              </a>
-                            )}
-                            {nota.linkDanfe && (
-                              <a href={nota.linkDanfe} target="_blank" rel="noopener noreferrer" className={botaoSecundario}>
-                                <Printer className="w-4 h-4" /> DANFE
-                              </a>
-                            )}
-                            {!nota.linkXml && !nota.linkDanfe && (
-                              <span className="text-xs text-zinc-400 self-center">
-                                links ainda não devolvidos — use Consultar status na nota
-                              </span>
-                            )}
+                            <button
+                              type="button"
+                              onClick={() => baixarDocumento(nota, 'xml')}
+                              disabled={acaoEmCurso !== null}
+                              className={botaoSecundario}
+                            >
+                              <Download className="w-4 h-4" /> XML
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => baixarDocumento(nota, 'danfe')}
+                              disabled={acaoEmCurso !== null}
+                              className={botaoSecundario}
+                            >
+                              <Printer className="w-4 h-4" /> DANFE
+                            </button>
                           </span>
                         </li>
                       ))}
@@ -3204,15 +3253,35 @@ export default function NotasFiscaisPage() {
                           </button>
                         </>
                       )}
-                      {(nota.status === 'autorizada' || nota.status === 'cancelada') && nota.linkDanfe && (
-                        <a href={nota.linkDanfe} target="_blank" rel="noopener noreferrer" className={botaoPrimario}>
-                          <Printer className="w-4 h-4" /> Imprimir DANFE
-                        </a>
-                      )}
-                      {(nota.status === 'autorizada' || nota.status === 'cancelada') && nota.linkXml && (
-                        <a href={nota.linkXml} target="_blank" rel="noopener noreferrer" className={botaoSecundario}>
-                          <Download className="w-4 h-4" /> Baixar XML
-                        </a>
+                      {(nota.status === 'autorizada' || nota.status === 'cancelada') && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => baixarDocumento(nota, 'danfe')}
+                            disabled={acaoEmCurso !== null}
+                            className={botaoPrimario}
+                          >
+                            {acaoEmCurso === `documento-danfe-${nota.id}` ? (
+                              <Loader2 className="w-4 h-4 animate-spin" />
+                            ) : (
+                              <Printer className="w-4 h-4" />
+                            )}{' '}
+                            Imprimir DANFE
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => baixarDocumento(nota, 'xml')}
+                            disabled={acaoEmCurso !== null}
+                            className={botaoSecundario}
+                          >
+                            {acaoEmCurso === `documento-xml-${nota.id}` ? (
+                              <Loader2 className="w-4 h-4 animate-spin" />
+                            ) : (
+                              <Download className="w-4 h-4" />
+                            )}{' '}
+                            Baixar XML
+                          </button>
+                        </>
                       )}
                       {nota.status !== 'rascunho' && nota.status !== 'testada' && (
                         <button type="button" onClick={() => acaoNota(nota, 'consultar')} disabled={acaoEmCurso !== null} className={botaoSecundario}>
