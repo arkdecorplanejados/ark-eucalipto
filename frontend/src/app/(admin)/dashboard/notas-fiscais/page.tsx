@@ -145,6 +145,10 @@ interface Nota {
   ajustes?: any | null; // Etapa 13: grupos das 8 etapas do SG
   linkXml: string | null;
   linkDanfe: string | null;
+  autorizadaEm?: string | null;
+  canceladaEm?: string | null;
+  protocoloCancelamento?: string | null;
+  justificativaCancelamento?: string | null;
   criadoEm: string | null;
   atualizadoEm: string | null;
   historico: { em: string; tipo: string; descricao: string }[];
@@ -924,6 +928,7 @@ export default function NotasFiscaisPage() {
   const [confirmandoEnvio, setConfirmandoEnvio] = useState(false);
 
   const [justificativa, setJustificativa] = useState('');
+  const [confirmouCancelamento, setConfirmouCancelamento] = useState(false); // Etapa 25
   const [textoCorrecao, setTextoCorrecao] = useState('');
   const [painelAcao, setPainelAcao] = useState<{
     notaId: string;
@@ -1383,10 +1388,15 @@ export default function NotasFiscaisPage() {
         const dados = await chamar(`/api/notas-fiscais/${encodeURIComponent(nota.id)}/consultar`);
         setAviso(`Status atualizado: ${STATUS_ROTULO[dados.nota?.status]?.texto || dados.nota?.status}.`);
       } else if (tipo === 'cancelar') {
-        await chamar(`/api/notas-fiscais/${encodeURIComponent(nota.id)}/cancelar`, { justificativa });
+        const dados = await chamar(`/api/notas-fiscais/${encodeURIComponent(nota.id)}/cancelar`, { justificativa });
         setPainelAcao(null);
         setJustificativa('');
-        setAviso('Cancelamento registrado. Confira o status da nota.');
+        setConfirmouCancelamento(false);
+        setAviso(
+          dados.nota?.status === 'cancelada'
+            ? `NF-e ${dados.nota.numero || ''} cancelada${dados.nota.protocoloCancelamento ? ` (protocolo ${dados.nota.protocoloCancelamento})` : ''}. DANFE e XML continuam no detalhe da nota.`
+            : 'Cancelamento solicitado. Consulte o status da nota em instantes para confirmar.'
+        );
       } else if (tipo === 'correcao') {
         await chamar(`/api/notas-fiscais/${encodeURIComponent(nota.id)}/carta-correcao`, { texto: textoCorrecao });
         setPainelAcao(null);
@@ -3194,12 +3204,12 @@ export default function NotasFiscaisPage() {
                           </button>
                         </>
                       )}
-                      {nota.status === 'autorizada' && nota.linkDanfe && (
+                      {(nota.status === 'autorizada' || nota.status === 'cancelada') && nota.linkDanfe && (
                         <a href={nota.linkDanfe} target="_blank" rel="noopener noreferrer" className={botaoPrimario}>
                           <Printer className="w-4 h-4" /> Imprimir DANFE
                         </a>
                       )}
-                      {nota.status === 'autorizada' && nota.linkXml && (
+                      {(nota.status === 'autorizada' || nota.status === 'cancelada') && nota.linkXml && (
                         <a href={nota.linkXml} target="_blank" rel="noopener noreferrer" className={botaoSecundario}>
                           <Download className="w-4 h-4" /> Baixar XML
                         </a>
@@ -3265,17 +3275,36 @@ export default function NotasFiscaisPage() {
                     {painelAcao?.notaId === nota.id && painelAcao.tipo === 'editar' && formEdicao && notaNovaId !== nota.id && formularioNota(nota)}
 
                     {painelAcao?.notaId === nota.id && painelAcao.tipo === 'cancelar' && (
-                      <div className="bg-white border border-red-200 rounded-2xl p-5 space-y-3">
-                        <p className="font-serif text-base font-black text-red-900">Cancelar esta NF-e?</p>
-                        <p className="text-sm text-zinc-600">
-                          O cancelamento tem prazo legal curto (em geral 24 horas) e precisa de justificativa de 15 a 255 caracteres.
-                        </p>
-                        <textarea className={inputClasse} rows={3} value={justificativa} onChange={(e) => setJustificativa(e.target.value)} placeholder="Motivo do cancelamento" />
-                        <div className="flex flex-wrap gap-2">
-                          <button type="button" onClick={() => acaoNota(nota, 'cancelar')} disabled={acaoEmCurso !== null || justificativa.trim().length < 15} className="min-h-11 inline-flex items-center justify-center gap-1.5 bg-red-700 hover:bg-red-800 disabled:opacity-50 text-white text-xs font-black uppercase tracking-wider px-4 rounded-xl">
-                            Confirmar cancelamento
-                          </button>
-                          <button type="button" onClick={() => setPainelAcao(null)} className={botaoSecundario}>Voltar</button>
+                      <div className="fixed inset-0 z-[90] flex items-end sm:items-center justify-center bg-emerald-950/60 backdrop-blur-sm p-0 sm:p-6" role="dialog" aria-modal="true" aria-label="Cancelar NF-e">
+                        <div className="w-full sm:max-w-lg bg-white rounded-t-3xl sm:rounded-3xl shadow-2xl p-6 space-y-4 max-h-[92vh] overflow-y-auto">
+                          <p className="font-serif text-xl font-black text-red-900">Cancelar esta NF-e?</p>
+                          <p className="text-sm text-zinc-700">
+                            NF-e {nota.numero || 'sem número'} · série {nota.serie} · {nota.destinatario?.nome} · {reais(nota.totalCentavos)}
+                            {nota.ambiente === 'producao' ? ' · PRODUÇÃO (vale fiscalmente)' : ' · homologação (teste)'}
+                          </p>
+                          <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 text-sm text-amber-900 space-y-1">
+                            <p><strong>Prazo:</strong> o cancelamento normal é em até <strong>24 horas da autorização</strong>. Depois disso, só com processo na SEFAZ.</p>
+                            {nota.autorizadaEm && (
+                              <p>Autorizada em {new Date(nota.autorizadaEm).toLocaleString('pt-BR')} — {Date.now() - new Date(nota.autorizadaEm).getTime() <= 24 * 60 * 60 * 1000 ? 'dentro do prazo de 24h.' : 'prazo de 24h já vencido; a SEFAZ pode recusar.'}</p>
+                            )}
+                            <p>Cancelar não apaga a nota: ela fica registrada como cancelada, com DANFE e XML acessíveis.</p>
+                          </div>
+                          <label className={rotuloClasse}>
+                            Justificativa (15 a 255 caracteres)
+                            <textarea className={inputClasse} rows={3} maxLength={255} value={justificativa} onChange={(e) => setJustificativa(e.target.value)} placeholder="Motivo do cancelamento" />
+                          </label>
+                          <p className="text-xs text-zinc-500">{justificativa.trim().length}/255 caracteres{justificativa.trim().length < 15 ? ` — faltam ${15 - justificativa.trim().length}` : ''}</p>
+                          <label className="flex items-start gap-2.5 text-sm font-semibold text-zinc-800 cursor-pointer">
+                            <input type="checkbox" className="mt-0.5 w-5 h-5 accent-red-700" checked={confirmouCancelamento} onChange={(e) => setConfirmouCancelamento(e.target.checked)} />
+                            Entendo que esta NF-e será cancelada na SEFAZ e não poderá ser reutilizada.
+                          </label>
+                          <div className="flex flex-wrap gap-2 pt-1">
+                            <button type="button" onClick={() => acaoNota(nota, 'cancelar')} disabled={acaoEmCurso !== null || justificativa.trim().length < 15 || !confirmouCancelamento} className="min-h-11 inline-flex items-center justify-center gap-1.5 bg-red-700 hover:bg-red-800 disabled:opacity-50 text-white text-xs font-black uppercase tracking-wider px-5 rounded-full">
+                              {acaoEmCurso === `cancelar-${nota.id}` ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
+                              Sim, cancelar NF-e
+                            </button>
+                            <button type="button" onClick={() => { setPainelAcao(null); setConfirmouCancelamento(false); }} className={botaoSecundario}>Voltar</button>
+                          </div>
                         </div>
                       </div>
                     )}
