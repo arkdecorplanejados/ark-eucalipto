@@ -9,6 +9,11 @@
 // + FECHAR/ADICIONAR. Adaptado à nossa escala (6 produtos do
 // catálogo + item livre): sem GTIN/referência/RTC.
 // Reutilizável: editor de orçamentos e edição de itens da NF-e.
+// Etapa 16 — camada: z-[80], acima do modal da NF-e (z-50) e
+// da gaveta de etapas (z-50), para abrir POR CIMA quando é
+// chamado de dentro do modal de cadastro/edição da nota.
+// Antes era z-50 igual ao modal da NF, que vem depois no DOM
+// e cobria a seleção — parecia que o clique não fazia nada.
 // ============================================================
 
 import { useEffect, useMemo, useState } from 'react';
@@ -83,7 +88,7 @@ export default function SelecaoProdutoModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-zinc-950/60 flex flex-col p-3 sm:p-6"
+      className="fixed inset-0 z-[80] bg-zinc-950/60 flex flex-col p-3 sm:p-6"
       role="dialog"
       aria-modal="true"
       aria-label="Seleção de produto(s)"
