@@ -9,6 +9,7 @@ import {
   alterarStatusCliente,
   vincularCliente,
   getFichaClienteCadastro,
+  consultarCnpjEmpresa,
 } from '../controllers/clientesController.js';
 
 // 👤 Clientes (somente admin: a resposta junta dados pessoais
@@ -30,6 +31,9 @@ router.put('/cadastro/:id', atualizarCliente);
 router.patch('/cadastro/:id/status', alterarStatusCliente);
 router.post('/cadastro/:id/vincular', vincularCliente);
 router.get('/cadastro/:id/ficha', getFichaClienteCadastro);
+// Consulta de empresa pelo CNPJ (BrasilAPI) para pré-preencher
+// o cadastro PJ. Antes de /:telefone pelo mesmo motivo acima.
+router.get('/consulta-cnpj/:cnpj', consultarCnpjEmpresa);
 
 // Ficha antiga por telefone (Pedidos e Leads já usam).
 router.get('/:telefone', getFichaCliente);
