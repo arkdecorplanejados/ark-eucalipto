@@ -1,3 +1,11 @@
+// CORREÇÃO Etapa 22 (18/12/2026): retransmissão em
+// homologação retornou HTTP 400 "Validação de regras
+// fiscais: Total da nota (vNF) inválido para cálculo de
+// troco: NaN" — o payload não enviava total nenhum e a
+// Notaas calcula o troco de vNF x pagamentos. Agora os
+// totais vão na raiz (vNF/vProd/vFrete/vDesc/vTroco +
+// amigáveis) e no bloco `totais` (ICMSTot), sempre number;
+// nenhum valor monetário sai NaN/undefined/string.
 // CORREÇÃO Etapa 21 (18/12/2026): retransmissão em
 // homologação retornou HTTP 400 "Validação de regras
 // fiscais: intermediador (ou infIntermed) deve ser um objeto
@@ -246,13 +254,62 @@ export interface PayloadEmissaoNfe {
     unidade: string;
     quantidade: number;
     valorUnitario: number;
+    vUnCom: number; // Etapa 22: alias canônico SEFAZ
     valorTotal: number;
+    vProd: number; // Etapa 22: alias canônico SEFAZ
     desconto?: number; // AJUSTE-3
     icms: { origem: string; csosn: string }; // AJUSTE-1
     pis: { cst: string };
     cofins: { cst: string };
   }>;
   frete?: { modalidade: string; valor: number }; // AJUSTE-3
+  // Etapa 22: totais obrigatórios na prática — sem vNF a
+  // Notaas respondeu HTTP 400 "Total da nota (vNF) inválido
+  // para cálculo de troco: NaN" (18/12/2026). Canônicos
+  // SEFAZ + amigáveis, sempre number com 2 casas; bloco
+  // `totais` espelha o ICMSTot.
+  vProd: number;
+  totalProdutos: number;
+  valorTotalProdutos: number;
+  vFrete: number;
+  valorFrete: number;
+  vDesc: number;
+  valorDesconto: number;
+  desconto: number;
+  vNF: number;
+  valorTotalNota: number;
+  totalNota: number;
+  valorTotal: number;
+  vTroco: number;
+  troco: number;
+  totais: {
+    vBC: number;
+    vICMS: number;
+    vICMSDeson: number;
+    vFCP: number;
+    vBCST: number;
+    vST: number;
+    vFCPST: number;
+    vFCPSTRet: number;
+    vProd: number;
+    totalProdutos: number;
+    vFrete: number;
+    valorFrete: number;
+    vSeg: number;
+    vDesc: number;
+    valorDesconto: number;
+    vII: number;
+    vIPI: number;
+    vIPIDevol: number;
+    vPIS: number;
+    vCOFINS: number;
+    vOutro: number;
+    vNF: number;
+    valorTotalNota: number;
+    totalNota: number;
+    vTotTrib: number;
+    vTroco: number;
+  };
   // Etapa 21: array obrigatório, pelo menos 1 forma.
   pagamentos: Array<{
     indPag: string; // 0 à vista, 1 a prazo
