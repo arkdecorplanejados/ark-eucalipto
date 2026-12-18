@@ -25,6 +25,10 @@
 // etapas (clique rola, scrollspy destaca, bolinha verde/
 // vermelha por seção), indicadores no topo, barra inferior
 // fixa de ações e itens pelo modal de seleção de produtos.
+// Etapa 7: botão hambúrguer abre/fecha o menu de etapas na
+// criação (conferência) e na edição; no celular o menu vira
+// gaveta lateral, no desktop coluna fixa que acompanha a
+// rolagem (sticky corrigido).
 // ============================================================
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -36,6 +40,7 @@ import {
   FileText,
   Loader2,
   Mail,
+  Menu,
   MessageCircle,
   ListPlus,
   Pencil,
@@ -184,10 +189,13 @@ function SeloAmbiente({ ambiente }: { ambiente: string }) {
 }
 
 // ------------------------------------------------------------
-// Etapa 6 — menu lateral de etapas (padrão SG): clique rola
-// até a seção, scrollspy destaca a etapa ativa e a bolinha
-// mostra verde (ok) ou vermelha (campo obrigatório faltando).
-// No mobile o menu vira uma faixa horizontal rolável no topo.
+// Etapas 6 e 7 — menu de etapas da nota (padrão SG): o botão
+// hambúrguer no topo do formulário abre/fecha o menu; clique
+// numa etapa rola até a seção, scrollspy destaca a ativa e a
+// bolinha mostra verde (ok) ou vermelha (campo obrigatório
+// faltando). No celular o menu é uma gaveta lateral sobre o
+// formulário; no desktop é a coluna à direita, fixa (sticky)
+// acompanhando a rolagem.
 // ------------------------------------------------------------
 interface EtapaNota {
   id: string;
@@ -205,16 +213,13 @@ function MenuEtapas({
   aoIr: (id: string) => void;
 }) {
   return (
-    <nav
-      aria-label="Etapas da nota"
-      className="flex lg:flex-col gap-1 overflow-x-auto lg:overflow-visible pb-1 lg:pb-0 lg:sticky lg:top-4"
-    >
+    <nav aria-label="Etapas da nota" className="flex flex-col gap-1">
       {etapas.map((etapa) => (
         <button
           key={etapa.id}
           type="button"
           onClick={() => aoIr(etapa.id)}
-          className={`min-h-11 shrink-0 inline-flex items-center gap-2 text-left text-[11px] font-black uppercase tracking-wider px-3 rounded-xl transition-all ${
+          className={`min-h-11 w-full inline-flex items-center gap-2 text-left text-[11px] font-black uppercase tracking-wider px-3 rounded-xl transition-all ${
             ativa === etapa.id
               ? 'bg-emerald-700 text-white shadow-sm'
               : 'bg-white border border-zinc-200 text-zinc-600 hover:bg-zinc-50'
@@ -230,6 +235,85 @@ function MenuEtapas({
         </button>
       ))}
     </nav>
+  );
+}
+
+// Botão hambúrguer que abre/fecha o menu de etapas.
+function BotaoHamburguerEtapas({
+  aberto,
+  aoAlternar,
+}: {
+  aberto: boolean;
+  aoAlternar: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={aoAlternar}
+      aria-expanded={aberto}
+      aria-label={aberto ? 'Fechar menu de etapas da nota' : 'Abrir menu de etapas da nota'}
+      title="Etapas de preenchimento da nota"
+      className="min-h-11 inline-flex items-center gap-2 bg-white border border-zinc-200 hover:bg-zinc-100 text-zinc-700 text-xs font-black uppercase tracking-wider px-3 rounded-xl transition-all"
+    >
+      {aberto ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+      Etapas
+    </button>
+  );
+}
+
+// Painel do menu: gaveta lateral no celular (com fundo escuro
+// clicável) e coluna fixa à direita no desktop. Clicar numa
+// etapa rola até a seção e fecha a gaveta no celular.
+function PainelEtapas({
+  aberto,
+  aoFechar,
+  etapas,
+  ativa,
+  aoIr,
+}: {
+  aberto: boolean;
+  aoFechar: () => void;
+  etapas: EtapaNota[];
+  ativa: string;
+  aoIr: (id: string) => void;
+}) {
+  if (!aberto) return null;
+  return (
+    <>
+      <button
+        type="button"
+        aria-label="Fechar menu de etapas"
+        onClick={aoFechar}
+        className="fixed inset-0 z-40 bg-zinc-950/50 lg:hidden"
+      />
+      <div className="fixed inset-y-0 right-0 z-50 w-72 max-w-[85vw] overflow-y-auto bg-white shadow-2xl p-4 lg:static lg:z-auto lg:w-auto lg:max-w-none lg:overflow-visible lg:bg-transparent lg:shadow-none lg:p-0">
+        <div className="flex items-center justify-between pb-3 lg:hidden">
+          <p className="text-xs font-black uppercase tracking-wider text-zinc-700">
+            Etapas da nota
+          </p>
+          <button
+            type="button"
+            aria-label="Fechar menu de etapas"
+            onClick={aoFechar}
+            className="min-h-11 min-w-11 inline-flex items-center justify-center rounded-xl border border-zinc-200 text-zinc-700"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+        {/* sticky só funciona se a coluna tiver a altura da
+            linha inteira da grade (sem items-start no pai) */}
+        <div className="lg:sticky lg:top-4">
+          <MenuEtapas
+            etapas={etapas}
+            ativa={ativa}
+            aoIr={(id) => {
+              aoIr(id);
+              if (window.innerWidth < 1024) aoFechar();
+            }}
+          />
+        </div>
+      </div>
+    </>
   );
 }
 
@@ -319,6 +403,16 @@ export default function NotasFiscaisPage() {
   // Etapa 6: catálogo para o modal de seleção de produtos.
   const [catalogo, setCatalogo] = useState<ProdutoSelecionavel[]>([]);
   const [selecaoAberta, setSelecaoAberta] = useState(false);
+  // Etapa 7: menu de etapas aberto por padrão no desktop;
+  // no celular começa fechado (gaveta pelo hambúrguer).
+  const [menuConfAberto, setMenuConfAberto] = useState(true);
+  const [menuEdicaoAberto, setMenuEdicaoAberto] = useState(true);
+  useEffect(() => {
+    if (window.innerWidth < 1024) {
+      setMenuConfAberto(false);
+      setMenuEdicaoAberto(false);
+    }
+  }, []);
 
   const carregar = useCallback(async () => {
     setCarregando(true);
@@ -699,6 +793,40 @@ export default function NotasFiscaisPage() {
     etapasEdicao.map((e) => e.id),
     edicaoAberta
   );
+  // Etapa 7: etapas também na criação (conferência), com ids
+  // próprios para não colidir com os da edição.
+  const etapasConferencia = useMemo<EtapaNota[]>(() => {
+    if (!conferencia) return [];
+    const dest = conferencia.nota.destinatario;
+    const end = dest.endereco;
+    const destinatarioOk = Boolean(
+      dest.nome?.trim() &&
+        dest.documento?.trim() &&
+        end.logradouro?.trim() &&
+        end.numero?.trim() &&
+        end.bairro?.trim() &&
+        end.cidade?.trim() &&
+        end.uf?.trim() &&
+        end.cep?.trim()
+    );
+    const itensOk = conferencia.nota.itens.length > 0;
+    return [
+      { id: 'conf-dados', rotulo: 'Dados da nota', ok: true },
+      { id: 'conf-destinatario', rotulo: 'Destinatário', ok: destinatarioOk },
+      { id: 'conf-itens', rotulo: 'Itens da NF-e', ok: itensOk },
+      {
+        id: 'conf-totais',
+        rotulo: 'Totais e frete',
+        ok: itensOk && conferencia.nota.totalCentavos > 0,
+      },
+      { id: 'conf-adicionais', rotulo: 'Informações adicionais', ok: true },
+    ];
+  }, [conferencia]);
+  const { ativa: etapaConfAtiva, irPara: irParaEtapaConf } = useEtapaAtiva(
+    etapasConferencia.map((e) => e.id),
+    Boolean(conferencia)
+  );
+
   const totaisEdicao = useMemo(() => {
     if (!formEdicao) return { qtdItens: 0, subtotal: 0, total: 0 };
     const subtotal = formEdicao.itens.reduce(
@@ -759,6 +887,10 @@ export default function NotasFiscaisPage() {
       {conferencia && (
         <section className="bg-white border border-zinc-200 rounded-2xl p-4 sm:p-5 space-y-4 shadow-sm">
           <div className="flex flex-wrap items-center gap-3">
+            <BotaoHamburguerEtapas
+              aberto={menuConfAberto}
+              aoAlternar={() => setMenuConfAberto((v) => !v)}
+            />
             <h2 className="text-base font-black text-zinc-900">
               Conferência — pedido {conferencia.pedido.numero || conferencia.pedido.id}
             </h2>
@@ -773,6 +905,25 @@ export default function NotasFiscaisPage() {
             </span>
           </div>
 
+          <div
+            className={`grid gap-4 ${menuConfAberto ? 'lg:grid-cols-[1fr_210px]' : ''}`}
+          >
+            <div className="space-y-6 min-w-0">
+              <SecaoEtapa id="conf-dados" titulo="Dados da nota" ok={etapasConferencia[0]?.ok ?? true}>
+                <p className="text-sm text-zinc-700">
+                  Natureza:{' '}
+                  <strong>
+                    {conferencia.nota.naturezaTipo === 'VENDA_CONTRIBUINTE'
+                      ? 'Venda — contribuinte do ICMS'
+                      : 'Venda — usuário final'}
+                  </strong>{' '}
+                  · Ambiente:{' '}
+                  {conferencia.nota.ambiente === 'producao' ? 'Produção' : 'Homologação (teste)'}{' '}
+                  · Série {conferencia.nota.serie}
+                </p>
+              </SecaoEtapa>
+
+              <SecaoEtapa id="conf-destinatario" titulo="Destinatário" ok={etapasConferencia[1]?.ok ?? true}>
           <div className="text-sm text-zinc-700 space-y-1">
             <p>
               <strong>Destinatário:</strong> {conferencia.nota.destinatario.nome} ·{' '}
@@ -788,7 +939,9 @@ export default function NotasFiscaisPage() {
               {conferencia.nota.destinatario.endereco.cep}
             </p>
           </div>
+              </SecaoEtapa>
 
+              <SecaoEtapa id="conf-itens" titulo="Itens da NF-e" ok={etapasConferencia[2]?.ok ?? true}>
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
@@ -816,6 +969,9 @@ export default function NotasFiscaisPage() {
             </table>
           </div>
 
+              </SecaoEtapa>
+
+              <SecaoEtapa id="conf-totais" titulo="Totais e frete" ok={etapasConferencia[3]?.ok ?? true}>
           <p className="text-sm text-zinc-700">
             Subtotal {reais(conferencia.nota.subtotalCentavos)}
             {conferencia.nota.descontoCentavos > 0 && <> · Desconto {reais(conferencia.nota.descontoCentavos)}</>}
@@ -858,6 +1014,24 @@ export default function NotasFiscaisPage() {
               Há uma transmissão em andamento para este pedido. Consulte o status na lista abaixo antes de tentar de novo.
             </p>
           )}
+              </SecaoEtapa>
+
+              <SecaoEtapa id="conf-adicionais" titulo="Informações adicionais" ok>
+                <p className="text-sm text-zinc-500">
+                  Nenhuma informação adicional nesta nota. Para adicionar, salve o
+                  rascunho com o botão Testar e edite a nota na lista abaixo.
+                </p>
+              </SecaoEtapa>
+            </div>
+
+            <PainelEtapas
+              aberto={menuConfAberto}
+              aoFechar={() => setMenuConfAberto(false)}
+              etapas={etapasConferencia}
+              ativa={etapaConfAtiva}
+              aoIr={irParaEtapaConf}
+            />
+          </div>
 
           <div className="sticky bottom-0 -mx-4 sm:-mx-5 -mb-4 sm:-mb-5 px-4 sm:px-5 py-3 bg-white/95 backdrop-blur border-t border-zinc-200 rounded-b-2xl flex flex-wrap gap-2">
             <button type="button" onClick={testar} disabled={acaoEmCurso !== null} className={botaoSecundario}>
@@ -1086,6 +1260,10 @@ export default function NotasFiscaisPage() {
                       <div className="bg-zinc-50 border border-zinc-200 rounded-2xl p-4">
                         {/* Indicadores no topo (padrão SG) */}
                         <div className="flex flex-wrap items-center gap-x-5 gap-y-1 pb-3 border-b border-zinc-200">
+                          <BotaoHamburguerEtapas
+                            aberto={menuEdicaoAberto}
+                            aoAlternar={() => setMenuEdicaoAberto((v) => !v)}
+                          />
                           <p className="text-sm font-black text-zinc-900">Editar rascunho da nota</p>
                           <p className="text-xs font-bold text-zinc-500">
                             Qtd. itens: <strong className="text-zinc-900">{totaisEdicao.qtdItens}</strong>
@@ -1102,8 +1280,10 @@ export default function NotasFiscaisPage() {
                           Vale só para esta nota, antes de transmitir. Ao salvar, o teste roda de novo e mostra erros e avisos.
                         </p>
 
-                        <div className="grid lg:grid-cols-[1fr_190px] gap-4 items-start">
-                          <div className="space-y-6 min-w-0 order-2 lg:order-1">
+                        <div
+                          className={`grid gap-4 ${menuEdicaoAberto ? 'lg:grid-cols-[1fr_210px]' : ''}`}
+                        >
+                          <div className="space-y-6 min-w-0">
                             <SecaoEtapa id="nf-dados" titulo="Dados da nota" ok={etapasEdicao[0]?.ok ?? true}>
                               <div className="grid sm:grid-cols-2 gap-2">
                                 <label className="text-xs font-bold text-zinc-600">Natureza
@@ -1259,11 +1439,15 @@ export default function NotasFiscaisPage() {
                             </SecaoEtapa>
                           </div>
 
-                          {/* Menu lateral de etapas (padrão SG);
-                              no mobile vira faixa no topo */}
-                          <div className="order-1 lg:order-2">
-                            <MenuEtapas etapas={etapasEdicao} ativa={etapaAtiva} aoIr={irParaEtapa} />
-                          </div>
+                          {/* Menu de etapas (padrão SG): gaveta
+                              no celular, coluna fixa no desktop */}
+                          <PainelEtapas
+                            aberto={menuEdicaoAberto}
+                            aoFechar={() => setMenuEdicaoAberto(false)}
+                            etapas={etapasEdicao}
+                            ativa={etapaAtiva}
+                            aoIr={irParaEtapa}
+                          />
                         </div>
 
                         {/* Barra inferior fixa de ações (padrão SG) */}
