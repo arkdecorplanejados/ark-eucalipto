@@ -17,7 +17,7 @@ import { db } from '../lib/firebase.js';
 import { STATUS_PAGO } from '../lib/estoque.js';
 import { statusCalculadoCotacao } from '../lib/frete.js';
 // 👥 Módulo Comercial — Etapa 1 (cadastro de clientes)
-import { somenteDigitos, tipoPorDocumento } from '../lib/documento.js';
+import { cnpjValido, somenteDigitos, tipoPorDocumento } from '../lib/documento.js';
 import { normalizarOrigemVenda } from '../lib/origem.js';
 import { registrarAuditoria } from '../lib/auditoria.js';
 
@@ -644,4 +644,95 @@ export async function getFichaClienteCadastro(req: Request, res: Response, next:
   } catch (error) {
     next(error);
   }
+}
+
+// ============================================================
+// 🏢 Consulta de empresa pelo CNPJ (18/12/2026)
+// ============================================================
+// GET /api/clientes/consulta-cnpj/:cnpj  (somente admin)
+//
+// Busca os dados cadastrais públicos da empresa na BrasilAPI
+// (fonte gratuita, dados da Receita Federal) para pré-preencher
+// o cadastro de cliente PJ. A consulta passa pelo servidor para
+// tratar erro/limite num lugar só e não depender do navegador
+// do painel. Nada é gravado: quem salva é o cadastro, depois
+// que o dono confere os campos preenchidos.
+//
+// A inscrição estadual NÃO vem dessa fonte: continua manual.
+// Resposta enxuta, só os campos do formulário + situação
+// cadastral (ATIVA/BAIXADA...) para o painel avisar o dono.
+
+export async function consultarCnpjEmpresa(req: Request, res: Response) {
+  const cnpj = somenteDigitos(req.params.cnpj);
+  if (!cnpjValido(cnpj)) {
+    res.status(400).json({ error: 'CNPJ inválido. Confira os números digitados.' });
+    return;
+  }
+
+  let resposta: any;
+  try {
+    resposta = await fetch(`https://brasilapi.com.br/api/cnpj/v1/${cnpj}`, {
+      headers: { Accept: 'application/json' },
+      signal: AbortSignal.timeout(10000),
+    });
+  } catch {
+    res.status(502).json({
+      error: 'Não foi possível consultar o CNPJ agora. Preencha os dados na mão ou tente de novo em instantes.',
+    });
+    return;
+  }
+
+  if (resposta.status === 404) {
+    res.status(404).json({
+      error: 'CNPJ não encontrado na Receita Federal. Confira o número ou preencha os dados na mão.',
+    });
+    return;
+  }
+  if (resposta.status === 429) {
+    res.status(429).json({
+      error: 'Muitas consultas seguidas ao serviço de CNPJ. Aguarde um pouco ou preencha os dados na mão.',
+    });
+    return;
+  }
+  if (!resposta.ok) {
+    res.status(502).json({
+      error: 'O serviço de consulta de CNPJ não respondeu. Preencha os dados na mão ou tente de novo em instantes.',
+    });
+    return;
+  }
+
+  const dados: any = await resposta.json().catch(() => null);
+  if (!dados || typeof dados !== 'object') {
+    res.status(502).json({
+      error: 'O serviço de consulta de CNPJ devolveu uma resposta inesperada. Preencha os dados na mão.',
+    });
+    return;
+  }
+
+  const telefoneBruto = somenteDigitos(dados.ddd_telefone_1 || dados.ddd_telefone_2 || '');
+  const logradouro = [textoCurto(dados.descricao_tipo_de_logradouro, 40), textoCurto(dados.logradouro, 160)]
+    .filter(Boolean)
+    .join(' ');
+
+  res.status(200).json({
+    cnpj,
+    razaoSocial: textoCurto(dados.razao_social, 160),
+    nomeFantasia: textoCurto(dados.nome_fantasia, 160),
+    email: textoCurto(dados.email, 160),
+    telefone: telefoneBruto.length === 10 || telefoneBruto.length === 11 ? telefoneBruto : null,
+    situacaoCadastral: textoCurto(dados.descricao_situacao_cadastral, 40),
+    endereco: {
+      cep: somenteDigitos(dados.cep).length === 8 ? somenteDigitos(dados.cep) : null,
+      logradouro: logradouro || null,
+      numero: textoCurto(dados.numero, 20),
+      complemento: textoCurto(dados.complemento, 120),
+      bairro: textoCurto(dados.bairro, 120),
+      cidade: textoCurto(dados.municipio, 120),
+      uf: textoCurto(dados.uf, 2),
+      codigoIbge:
+        somenteDigitos(dados.codigo_municipio_ibge).length === 7
+          ? somenteDigitos(dados.codigo_municipio_ibge)
+          : null,
+    },
+  });
 }
