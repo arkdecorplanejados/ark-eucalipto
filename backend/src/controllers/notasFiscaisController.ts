@@ -898,7 +898,14 @@ export const documentoNota = async (req: Request, res: Response): Promise<void> 
       return;
     }
     const nomeArquivo = `NFe-${atual.chaveAcesso || atual.numero || id}.${tipo === 'danfe' ? 'pdf' : 'xml'}`;
-    const linkSalvo = tipo === 'danfe' ? atual.linkDanfe : atual.linkXml;
+    // Etapa 28: link salvo no host morto cdn.notaas.com.br
+    // (ENOTFOUND ao vivo) é ignorado e o documento é
+    // buscado de novo pelas rotas documentadas.
+    const linkBruto = tipo === 'danfe' ? atual.linkDanfe : atual.linkXml;
+    const linkSalvo =
+      linkBruto && !/^https?:\/\/cdn\.notaas\.com\.br\//i.test(String(linkBruto))
+        ? linkBruto
+        : null;
     if (linkSalvo) {
       res.status(200).json({ url: linkSalvo, nomeArquivo });
       return;
