@@ -871,42 +871,83 @@ export function payloadNotaas(nota: NotaMontada, referencia: string): PayloadEmi
     ...(nota.dadosCadastrais?.documentoReferenciado?.chave
       ? { documentoReferenciado: nota.dadosCadastrais.documentoReferenciado }
       : {}),
-    destinatario: {
-      cpfCnpj: dest.documento,
-      // Em homologação a SEFAZ exige esse texto exato no nome do
-      // destinatário (rejeição 598 sem ele). Em produção vai o
-      // nome real do cliente.
-      razaoSocial:
+    // Etapa 18: a Notaas exige `dest` e `items` na raiz
+    // (HTTP 400 em 18/12/2026 com destinatario/itens).
+    // Dentro, nomes amigáveis + aliases canônicos SEFAZ.
+    dest: (() => {
+      const nomeDest =
         nota.ambiente === 'homologacao'
           ? 'NF-E EMITIDA EM AMBIENTE DE HOMOLOGACAO - SEM VALOR FISCAL'
-          : dest.nome,
-      indicadorIe: dest.indicadorIe,
-      ...(dest.inscricaoEstadual ? { inscricaoEstadual: dest.inscricaoEstadual } : {}),
-      ...(dest.email ? { email: dest.email } : {}),
-      endereco: {
-        logradouro: dest.endereco.logradouro,
-        numero: dest.endereco.numero,
-        ...(dest.endereco.complemento ? { complemento: dest.endereco.complemento } : {}),
-        bairro: dest.endereco.bairro,
-        ...(dest.endereco.codigoIbge ? { codigoMunicipio: dest.endereco.codigoIbge } : {}),
-        cidade: dest.endereco.cidade,
-        uf: dest.endereco.uf,
-        cep: dest.endereco.cep,
-      },
-    },
-    itens: nota.itens.map((item) => ({
+          : dest.nome;
+      return {
+        cpfCnpj: dest.documento,
+        ...(dest.documento.length === 14
+          ? { CNPJ: dest.documento }
+          : dest.documento.length === 11
+            ? { CPF: dest.documento }
+            : {}),
+        // Em homologação a SEFAZ exige esse texto exato no
+        // nome do destinatário (rejeição 598 sem ele). Em
+        // produção vai o nome real do cliente.
+        razaoSocial: nomeDest,
+        nome: nomeDest,
+        xNome: nomeDest,
+        indicadorIe: dest.indicadorIe,
+        indIEDest: dest.indicadorIe,
+        ...(dest.inscricaoEstadual
+          ? { inscricaoEstadual: dest.inscricaoEstadual, IE: dest.inscricaoEstadual }
+          : {}),
+        ...(dest.email ? { email: dest.email } : {}),
+        endereco: {
+          logradouro: dest.endereco.logradouro,
+          numero: dest.endereco.numero,
+          ...(dest.endereco.complemento ? { complemento: dest.endereco.complemento } : {}),
+          bairro: dest.endereco.bairro,
+          ...(dest.endereco.codigoIbge ? { codigoMunicipio: dest.endereco.codigoIbge } : {}),
+          cidade: dest.endereco.cidade,
+          uf: dest.endereco.uf,
+          cep: dest.endereco.cep,
+        },
+        enderDest: {
+          xLgr: dest.endereco.logradouro,
+          nro: dest.endereco.numero,
+          ...(dest.endereco.complemento ? { xCpl: dest.endereco.complemento } : {}),
+          xBairro: dest.endereco.bairro,
+          ...(dest.endereco.codigoIbge ? { cMun: dest.endereco.codigoIbge } : {}),
+          xMun: dest.endereco.cidade,
+          UF: dest.endereco.uf,
+          CEP: dest.endereco.cep,
+        },
+      };
+    })(),
+    items: nota.itens.map((item) => ({
       codigo: item.codigo,
+      cProd: item.codigo,
       descricao: item.descricao,
+      xProd: item.descricao,
       ncm: item.ncm,
+      NCM: item.ncm,
       cfop: item.cfop,
+      CFOP: item.cfop,
       unidade: item.unidade,
+      uCom: item.unidade,
       quantidade: item.quantidade,
+      qCom: item.quantidade,
       valorUnitario: reais(item.precoCentavos),
+      vUnCom: reais(item.precoCentavos),
       valorTotal: reais(item.subtotalCentavos),
-      ...(item.descontoCentavos > 0 ? { desconto: reais(item.descontoCentavos) } : {}),
-      icms: { origem: item.origem, csosn: item.csosn },
-      pis: { cst: item.pisCst },
-      cofins: { cst: item.cofinsCst },
+      vProd: reais(item.subtotalCentavos),
+      ...(item.descontoCentavos > 0
+        ? { desconto: reais(item.descontoCentavos), vDesc: reais(item.descontoCentavos) }
+        : {}),
+      icms: { origem: item.origem, orig: item.origem, csosn: item.csosn, CSOSN: item.csosn },
+      pis: { cst: item.pisCst, CST: item.pisCst },
+      cofins: { cst: item.cofinsCst, CST: item.cofinsCst },
+      imposto: {
+        ICMS: { orig: item.origem, CSOSN: item.csosn },
+        PIS: { CST: item.pisCst },
+        COFINS: { CST: item.cofinsCst },
+      },
     })),
     frete: {
       modalidade:
