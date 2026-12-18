@@ -5,9 +5,9 @@
 // ------------------------------------------------------------
 // Cadastro fiscal da empresa e dos produtos do catálogo,
 // pré-preenchido com a configuração lida do SG Master Web
-// (17/12/2026). NENHUMA nota é emitida nesta tela: a emissão
-// é a Etapa 4, depois de contratar a API fiscal e o contador
-// confirmar os valores.
+// (17/12/2026). A emissão mora na tela Notas Fiscais
+// (Etapa 4, via Notaas); aqui fica a configuração, incluindo
+// o ambiente homologação/produção.
 //
 // Contrato da API (base /api/fiscal, via apiFetch, só admin):
 //  GET /                  → { empresa, empresaConfigurada, produtos }
@@ -39,6 +39,7 @@ interface EmpresaFiscal {
   crt: number;
   endereco: EnderecoFiscal;
   serieNfe: number;
+  ambienteNfe: 'homologacao' | 'producao';
   naturezaPadrao: 'VENDA_CONTRIBUINTE' | 'VENDA_USUARIO_FINAL';
   informacoesAdicionaisPadrao: string;
   atualizadoEm: string | null;
@@ -276,6 +277,20 @@ export default function FiscalPage() {
                 <input className={inputClasse} inputMode="numeric" value={empresa.serieNfe} onChange={(e) => mudarEmpresa('serieNfe', Number(somenteDigitos(e.target.value) || 0))} />
                 <p className="text-[11px] text-zinc-500 font-medium mt-1">
                   Série própria do pátio, diferente da série 3 que o SG usa na sociedade.
+                </p>
+              </div>
+              <div>
+                <label className={rotuloClasse}>Ambiente de emissão</label>
+                <select className={inputClasse} value={empresa.ambienteNfe || 'homologacao'} onChange={(e) => mudarEmpresa('ambienteNfe', e.target.value)}>
+                  <option value="homologacao">Homologação (teste, sem valor fiscal)</option>
+                  <option value="producao">Produção (nota valendo)</option>
+                </select>
+                <p className="text-[11px] font-medium mt-1">
+                  {(empresa.ambienteNfe || 'homologacao') === 'producao' ? (
+                    <span className="text-red-700 font-black">PRODUÇÃO: as notas emitidas valem fiscalmente.</span>
+                  ) : (
+                    <span className="text-amber-700 font-black">HOMOLOGAÇÃO: notas de teste, sem valor fiscal. Só vire para produção depois da nota de teste e da conferência do contador — e promova o projeto na Notaas para o mesmo ambiente.</span>
+                  )}
                 </p>
               </div>
               <div>
