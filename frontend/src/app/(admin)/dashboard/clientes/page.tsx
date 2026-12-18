@@ -105,6 +105,15 @@ interface Ficha {
     vinculado: boolean;
     criadoEm: string | null;
   }>;
+  orcamentos: Array<{
+    id: string;
+    numero: string | null;
+    status: string | null;
+    totalCentavos: number;
+    vinculado: boolean;
+    criadoEm: string | null;
+    validoAte: string | null;
+  }>;
   leads: Array<{
     id: string;
     nome: string | null;
@@ -1049,6 +1058,13 @@ export default function ClientesPage() {
                         <MessageCircle className="w-3.5 h-3.5" /> WhatsApp
                       </a>
                     )}
+                    {/* 🧾 Novo orçamento para este cliente (Etapa 2) */}
+                    <a
+                      href={`/dashboard/orcamentos?novo=1&clienteId=${ficha.cliente.id}`}
+                      className="min-h-11 inline-flex items-center gap-1.5 bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 text-emerald-800 text-xs font-bold px-3.5 rounded-xl transition-all"
+                    >
+                      Novo orçamento
+                    </a>
                     <a
                       href={`/dashboard/site?aba=frete&nome=${encodeURIComponent(ficha.cliente.nome)}&telefone=${encodeURIComponent(ficha.cliente.telefone || '')}`}
                       className="min-h-11 inline-flex items-center gap-1.5 bg-amber-50 border border-amber-200 hover:bg-amber-100 text-amber-800 text-xs font-bold px-3.5 rounded-xl transition-all"
