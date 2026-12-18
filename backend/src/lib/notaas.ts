@@ -1,3 +1,19 @@
+// CORREÇÃO Etapa 18 (18/12/2026): o schema real de
+// POST /nfe/emitir espera `dest` e `items` na raiz — a
+// retransmissão em homologação respondeu HTTP 400 "Campos
+// inválidos ou ausentes: dest, items: deve conter pelo menos
+// 1 ite..." ao payload com `destinatario`/`itens`. Os demais
+// campos da raiz (ambiente, referencia, serie,
+// naturezaOperacao, finalidade, consumidorFinal,
+// presencaComprador, frete, pagamento) NÃO foram apontados
+// pelo validador e foram mantidos. Dentro de dest/items
+// mantemos os nomes amigáveis em português e acrescentamos
+// os aliases canônicos do layout SEFAZ (xNome, enderDest,
+// cProd, xProd, vUnCom...) com os mesmos valores: o contrato
+// público da Notaas aceita propriedades descritivas em
+// português e compatibilidade com os nomes canônicos da
+// SEFAZ (blog oficial, guia de ICMS do CT-e). RTC e agro
+// continuam fora (sem campo confirmado).
 // CORREÇÃO Etapa 17 (18/12/2026): a BASE URL oficial é
 // https://platform.notaas.com.br/api/v1 (docs.notaas.com.br).
 // O host api.notaas.com.br usado até a Etapa 16 não responde
@@ -12,15 +28,12 @@
 // trabalha com os tipos próprios abaixo.
 //
 // O que a documentação pública confirma (17/12/2026):
-//  - Emissão NF-e: POST https://api.notaas.com.br/api/v1/nfe/emitir
-//    com payload JSON (ambiente "homologacao"|"producao",
-//    referencia, naturezaOperacao, finalidade, consumidorFinal,
-//    presencaComprador, destinatario{cpfCnpj, razaoSocial,
-//    indicadorIe, inscricaoEstadual, endereco{...}}, itens[]
-//    {codigo, descricao, ncm, cfop, unidade, quantidade,
-//    valorUnitario, valorTotal, icms{origem,...}, pis{cst},
-//    cofins{cst}}, pagamento{formas[{meio, valor}]}).
-//    Fonte: notaas.com.br/blog (exemplo completo de payload).
+//  - Emissão NF-e: POST /api/v1/nfe/emitir (dryRun unificado
+//    confirmado em docs.notaas.com.br/endpoints). Raiz com
+//    `dest` e `items` confirmados pela resposta HTTP 400 da
+//    própria API em 18/12/2026 (ver Etapa 18 acima); o
+//    exemplo antigo do blog com destinatario/itens estava
+//    desatualizado.
 //  - Consulta consolidada: GET /api/v1/emitidas/nfe/invoices/{id}
 //    aceita invoiceId (UUID) OU a referencia externa; devolve
 //    invoiceId, referencia, ambiente, serie, numero,
@@ -131,14 +144,24 @@ async function chamarNotaas(
       dados = { bruto: texto.slice(0, 2000) };
     }
     if (!resposta.ok) {
-      const mensagem =
+      const base =
         dados?.message || dados?.erro || dados?.error || dados?.xMotivo ||
         'sem detalhe no corpo da resposta';
+      // Etapa 18: o 400 de validação lista os campos em
+      // details/errors/campos — sem isso a mensagem truncada
+      // ("dest, items: deve conter pelo menos 1 ite...") não
+      // diz o que corrigir na próxima tentativa.
+      const detalheBruto =
+        dados?.details ?? dados?.errors ?? dados?.campos ?? dados?.issues ?? null;
+      const detalhe = detalheBruto
+        ? ` | ${typeof detalheBruto === 'string' ? detalheBruto : JSON.stringify(detalheBruto)}`
+        : '';
+      const mensagem = `${base}${detalhe}`;
       return {
         ok: false,
         httpStatus: resposta.status,
         dados,
-        erro: `A Notaas respondeu HTTP ${resposta.status}: ${String(mensagem).slice(0, 400)}`,
+        erro: `A Notaas respondeu HTTP ${resposta.status}: ${String(mensagem).slice(0, 900)}`,
       };
     }
     return { ok: true, httpStatus: resposta.status, dados };
@@ -172,11 +195,20 @@ export interface PayloadEmissaoNfe {
   finalidade: string;
   consumidorFinal: boolean;
   presencaComprador: string;
-  destinatario: {
+  // Etapa 18: `dest`/`items` são os nomes que o validador
+  // da Notaas exige (HTTP 400 em 18/12/2026). Dentro deles,
+  // nomes amigáveis + aliases canônicos SEFAZ, mesmos valores.
+  dest: {
     cpfCnpj: string;
+    CNPJ?: string;
+    CPF?: string;
     razaoSocial: string;
+    nome: string;
+    xNome: string;
     indicadorIe: string; // '1' contribuinte, '2' isento, '9' não contribuinte
+    indIEDest: string;
     inscricaoEstadual?: string;
+    IE?: string;
     email?: string;
     endereco: {
       logradouro: string;
@@ -188,20 +220,44 @@ export interface PayloadEmissaoNfe {
       uf: string;
       cep: string;
     };
+    enderDest: {
+      xLgr: string;
+      nro: string;
+      xCpl?: string;
+      xBairro: string;
+      cMun?: string;
+      xMun: string;
+      UF: string;
+      CEP: string;
+    };
   };
-  itens: Array<{
+  items: Array<{
     codigo: string;
+    cProd: string;
     descricao: string;
+    xProd: string;
     ncm: string;
+    NCM: string;
     cfop: string;
+    CFOP: string;
     unidade: string;
+    uCom: string;
     quantidade: number;
+    qCom: number;
     valorUnitario: number;
+    vUnCom: number;
     valorTotal: number;
+    vProd: number;
     desconto?: number; // AJUSTE-3
-    icms: { origem: string; csosn: string }; // AJUSTE-1
-    pis: { cst: string };
-    cofins: { cst: string };
+    vDesc?: number;
+    icms: { origem: string; orig: string; csosn: string; CSOSN: string }; // AJUSTE-1
+    pis: { cst: string; CST: string };
+    cofins: { cst: string; CST: string };
+    imposto: {
+      ICMS: { orig: string; CSOSN: string };
+      PIS: { CST: string };
+      COFINS: { CST: string };
+    };
   }>;
   frete?: { modalidade: string; valor: number }; // AJUSTE-3
   pagamento: { formas: Array<{ meio: string; valor: number }> };
@@ -339,7 +395,7 @@ export function lerEstadoNota(dados: any): EstadoNotaNotaas {
     serie: textoOuNull(d.serie),
     numero: textoOuNull(d.numero),
     chaveAcesso: textoOuNull(d.chaveAcesso || d.chave),
-    protocolo: textoOuNull(d.protocolo || d.nProt),
+    protocolo: textoOuNull(d.protocolo || d.nProt || d.protocoloAutorizacao),
     cStat: textoOuNull(fiscal.cStat || d.cStat),
     xMotivo: textoOuNull(fiscal.xMotivo || d.xMotivo),
     xmlUrl: textoOuNull(d.xmlUrl || d.urlXml || d.linkXml || d.xml_url),
