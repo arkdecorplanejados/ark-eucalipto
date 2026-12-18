@@ -65,7 +65,9 @@ export interface DadosCadastraisNota {
   indicadorPresenca?: string; // indPres 0..5,9
   consumidorFinal?: boolean;
   processoEmissao?: string; // procEmi 0..3
-  intermediador?: string; // indIntermed 0/1
+  intermediador?: string; // indIntermed 0/1 (indicador da tela)
+  intermediadorCnpj?: string; // CNPJ do intermediador (só se houver)
+  intermediadorIdCadastro?: string; // idCadIntTran (só se houver)
   contingencia?: string; // tpEmis 1 normal, 4/5/6/7 contingência
   documentoReferenciado?: { tipo?: string; chave?: string; numero?: string };
 }
@@ -468,6 +470,21 @@ export function testarNotaMontada(
   if (dc?.finalidade && !['1', '2', '3', '4'].includes(dc.finalidade)) {
     erros.push('Dados cadastrais: finalidade inválida (1 normal, 2 complementar, 3 ajuste, 4 devolução).');
   }
+  // Etapa 21: intermediador só vai ao payload como objeto
+  // {cnpj, idCadIntTran} (HTTP 400 com o indicador '0'/'1'
+  // em texto). Marcou "com intermediador" sem os dados =
+  // erro no Testar, antes de transmitir.
+  if (dc?.intermediador === '1') {
+    if (!dc.intermediadorCnpj || !cnpjValido(dc.intermediadorCnpj)) {
+      erros.push('Dados cadastrais: intermediador marcado, mas o CNPJ do intermediador está vazio ou inválido. Informe o CNPJ ou troque para "sem intermediador".');
+    }
+    if (!dc.intermediadorIdCadastro) {
+      erros.push('Dados cadastrais: intermediador marcado, mas falta o identificador de cadastro no intermediador (idCadIntTran).');
+    }
+  }
+  if (dc?.indicadorPresenca && !['0','1','2','3','4','5','9'].includes(dc.indicadorPresenca)) {
+    erros.push('Dados cadastrais: indicador de presença inválido (0 a 5 ou 9).');
+  }
   if (dc?.documentoReferenciado?.chave && dc.documentoReferenciado.chave.length !== 44) {
     erros.push('Documento referenciado: a chave de acesso deve ter 44 dígitos.');
   }
@@ -502,6 +519,12 @@ export function testarNotaMontada(
     avisos.push('Transporte: RNTRC deve ter só números.');
   }
   const fin = nota.financeiro;
+  // Etapa 21: pagamentos[] é obrigatório na Notaas (HTTP 400
+  // sem ele); a forma precisa ser um tPag conhecido.
+  const tPagValidos = ['01','02','03','04','05','10','11','12','13','14','15','16','17','18','19','20','21','22','23','24','90','91','99'];
+  if (fin?.formaPagamento && !tPagValidos.includes(fin.formaPagamento.padStart(2, '0'))) {
+    erros.push('Financeiro: forma de pagamento inválida. Escolha uma das formas da lista (Pix, dinheiro, cartão, boleto...).');
+  }
   if (fin?.parcelas?.length) {
     const somaParcelas = fin.parcelas.reduce((soma, parcela) => soma + (parcela.valorCentavos || 0), 0);
     if (somaParcelas !== nota.totalCentavos) {
@@ -717,7 +740,8 @@ export function aplicarAjustesNota(
     const dc = grupoTexto<DadosCadastraisNota>(ajustes.dadosCadastrais, [
       ['naturezaOperacao', 60], ['dataSaidaEntrada', 30], ['tipoOperacao', 1],
       ['finalidade', 1], ['tipoImpressaoDanfe', 1], ['indicadorPresenca', 1],
-      ['processoEmissao', 1], ['intermediador', 1], ['contingencia', 1],
+      ['processoEmissao', 1], ['intermediador', 1], ['intermediadorCnpj', 18],
+      ['intermediadorIdCadastro', 60], ['contingencia', 1],
     ]) || {};
     if (typeof ajustes.dadosCadastrais.consumidorFinal === 'boolean') {
       dc.consumidorFinal = ajustes.dadosCadastrais.consumidorFinal;
@@ -728,6 +752,7 @@ export function aplicarAjustesNota(
       [['tipo', 30], ['chave', 60], ['numero', 30]]
     );
     if (docRef) dc.documentoReferenciado = { ...docRef, chave: somenteDigitos(docRef.chave) };
+    if (dc.intermediadorCnpj) dc.intermediadorCnpj = somenteDigitos(dc.intermediadorCnpj);
     if (dc.naturezaOperacao) resultado.naturezaOperacao = dc.naturezaOperacao.toUpperCase();
     resultado.dadosCadastrais = dc;
   }
@@ -873,7 +898,10 @@ export function montarNotaAvulsa(
     descontoCentavos: 0,
     freteCentavos: 0,
     totalCentavos: 0,
-    meioPagamento: '99',
+    // Etapa 21: sem forma escolhida, padrão seguro à vista
+    // no Pix (tPag 17), como a Ark vende; o Financeiro da
+    // nota pode trocar. ('99' exigiria descrição xPag.)
+    meioPagamento: '17',
     informacoesAdicionais: empresa.informacoesAdicionaisPadrao || '',
   };
   const nota = aplicarAjustesNota(base, ajustes, fiscais);
@@ -910,7 +938,20 @@ export function payloadNotaas(nota: NotaMontada, referencia: string): PayloadEmi
     ...(nota.dadosCadastrais?.dataSaidaEntrada ? { dataSaidaEntrada: nota.dadosCadastrais.dataSaidaEntrada } : {}),
     ...(nota.dadosCadastrais?.tipoImpressaoDanfe ? { tipoImpressaoDanfe: nota.dadosCadastrais.tipoImpressaoDanfe } : {}),
     ...(nota.dadosCadastrais?.processoEmissao ? { processoEmissao: nota.dadosCadastrais.processoEmissao } : {}),
-    ...(nota.dadosCadastrais?.intermediador ? { intermediador: nota.dadosCadastrais.intermediador } : {}),
+    // Etapa 21: intermediador (infIntermed) só como objeto
+    // {cnpj, idCadIntTran} e só quando há intermediador de
+    // verdade; sem intermediador o campo é OMITIDO (enviar o
+    // indicador '0' em texto gerou HTTP 400 em 18/12/2026).
+    ...(nota.dadosCadastrais?.intermediador === '1' &&
+    somenteDigitos(nota.dadosCadastrais?.intermediadorCnpj).length === 14 &&
+    nota.dadosCadastrais?.intermediadorIdCadastro
+      ? {
+          intermediador: {
+            cnpj: somenteDigitos(nota.dadosCadastrais.intermediadorCnpj),
+            idCadIntTran: nota.dadosCadastrais.intermediadorIdCadastro,
+          },
+        }
+      : {}),
     ...(nota.dadosCadastrais?.contingencia ? { contingencia: nota.dadosCadastrais.contingencia } : {}),
     ...(nota.dadosCadastrais?.documentoReferenciado?.chave
       ? { documentoReferenciado: nota.dadosCadastrais.documentoReferenciado }
@@ -1035,7 +1076,40 @@ export function payloadNotaas(nota: NotaMontada, referencia: string): PayloadEmi
           ],
         }
       : {}),
-    pagamento: { formas: [{ meio: nota.meioPagamento, valor: reais(nota.totalCentavos) }] },
+    // Etapa 21: a Notaas exige `pagamentos` (array com pelo
+    // menos 1 forma) — o antigo `pagamento.formas` era
+    // ignorado e gerou HTTP 400 em 18/12/2026. Uma entrada
+    // por meio de pagamento (detPag da SEFAZ), valor = total
+    // da NF-e; parcelado muda só o indPag (1 = a prazo), as
+    // parcelas em si vão em cobranca.duplicatas. Nomes
+    // amigáveis + canônicos (tPag/vPag/indPag/xPag), padrão
+    // das Etapas 18/19 — campo extra é ignorado pelo
+    // validador, campo que falta é 400.
+    pagamentos: (() => {
+      const meioBruto = somenteDigitos(
+        nota.financeiro?.formaPagamento || nota.meioPagamento || '17'
+      );
+      const meio = (meioBruto || '17').padStart(2, '0');
+      const aPrazo =
+        (nota.financeiro?.parcelas?.length || 0) > 1 ||
+        (nota.financeiro?.parcelamentoQuantidade || 0) > 1;
+      const valor = reais(nota.totalCentavos);
+      return [
+        {
+          indPag: aPrazo ? '1' : '0',
+          indicadorPagamento: aPrazo ? '1' : '0',
+          tPag: meio,
+          meioPagamento: meio,
+          formaPagamento: meio,
+          valor,
+          vPag: valor,
+          // tPag 99 (outros/combinado) exige a descrição xPag.
+          ...(meio === '99'
+            ? { xPag: 'Combinado', descricao: 'Combinado' }
+            : {}),
+        },
+      ];
+    })(),
     ...(nota.financeiro?.parcelas?.length
       ? {
           cobranca: {
