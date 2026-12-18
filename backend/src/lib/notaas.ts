@@ -1,0 +1,298 @@
+// ============================================================
+// 🧾 NOTAAS — cliente da API fiscal (Módulo Comercial,
+// Etapa 4: emissão de NF-e modelo 55, plano grátis)
+// ------------------------------------------------------------
+// TODA a conversa com a Notaas mora neste arquivo. Se algum
+// campo/endpoint divergir da documentação na primeira chamada
+// real (homologação), o ajuste é aqui — o resto do sistema
+// trabalha com os tipos próprios abaixo.
+//
+// O que a documentação pública confirma (17/12/2026):
+//  - Emissão NF-e: POST https://api.notaas.com.br/api/v1/nfe/emitir
+//    com payload JSON (ambiente "homologacao"|"producao",
+//    referencia, naturezaOperacao, finalidade, consumidorFinal,
+//    presencaComprador, destinatario{cpfCnpj, razaoSocial,
+//    indicadorIe, inscricaoEstadual, endereco{...}}, itens[]
+//    {codigo, descricao, ncm, cfop, unidade, quantidade,
+//    valorUnitario, valorTotal, icms{origem,...}, pis{cst},
+//    cofins{cst}}, pagamento{formas[{meio, valor}]}).
+//    Fonte: notaas.com.br/blog (exemplo completo de payload).
+//  - Consulta consolidada: GET /api/v1/emitidas/nfe/invoices/{id}
+//    aceita invoiceId (UUID) OU a referencia externa; devolve
+//    invoiceId, referencia, ambiente, serie, numero,
+//    chaveAcesso, protocolo, dhAutorizacao,
+//    fiscal{cStat, xMotivo} e eventos[].
+//  - Eventos: POST /api/v1/emitidas/nfe/invoices/{id}/eventos
+//    { tpEvento, detEvento } — CC-e 110110 com
+//    detEvento{xCorrecao} (15–1000 chars) confirmado.
+//  - Projeto (empresa) na Notaas tem ambiente 1=Produção /
+//    2=Homologação e serieNfe própria; numeração isolada por
+//    (projeto, série, ambiente). Certificado A1 próprio do
+//    emitente é obrigatório para NF-e. Plano Free: 1 CNPJ em
+//    produção, 5 em homologação, 20 notas/mês em produção.
+//    Fonte: docs.notaas.com.br/org-api.
+//  - Webhooks assinados com HMAC-SHA256; em nota emitida o
+//    webhook é um "ping" (invoiceId, referencia, chaveAcesso)
+//    para consultar o estado consolidado.
+//
+// O que a doc pública NÃO confirma (pontos AJUSTE abaixo,
+// conferir na primeira chamada de homologação):
+//  AJUSTE-1: nome do campo CSOSN dentro de icms (o exemplo
+//    público usa icms.cst do regime normal). Enviamos
+//    icms.csosn — se a Notaas recusar, trocar aqui.
+//  AJUSTE-2: campo `serie` no payload de emissão (a série
+//    também é configurada no projeto Notaas; enviamos as
+//    duas iguais — série 4 — para não divergir).
+//  AJUSTE-3: blocos `frete` e desconto por item
+//    (`desconto` no item) não aparecem no exemplo público.
+//  AJUSTE-4: cancelamento via eventos com tpEvento 110111 e
+//    detEvento{xJust, nProt} (a tabela pública de eventos
+//    lista a CC-e; o cancelamento segue o mesmo contrato).
+//  AJUSTE-5: nomes dos campos de link XML/DANFE na resposta
+//    da emissão/consulta — lemos vários apelidos conhecidos.
+//  AJUSTE-6: header da assinatura do webhook — aceitamos os
+//    nomes mais comuns; sem NOTAAS_WEBHOOK_SECRET o webhook
+//    é tratado só como ping e o estado é reconsultado aqui
+//    (payload nunca é fonte de verdade).
+//  AJUSTE-7: header de autenticação — a doc cita tanto
+//    `Authorization: Bearer` quanto `x-api-key`; enviamos os
+//    dois com a mesma chave de projeto (ntaas_...).
+//
+// Segredo: a chave vive SÓ em NOTAAS_API_KEY (Render). Sem a
+// variável, toda chamada devolve erro claro e nada é emitido
+// (o botão Testar continua funcionando, pois é validação
+// local, sem rede).
+// ============================================================
+
+import crypto from 'crypto';
+
+const BASE_URL = (process.env.NOTAAS_API_URL || 'https://api.notaas.com.br/api/v1').replace(/\/+$/, '');
+
+export type AmbienteNfe = 'homologacao' | 'producao';
+
+export interface ResultadoNotaas {
+  ok: boolean;
+  httpStatus: number;
+  dados: any;
+  erro?: string;
+}
+
+export function notaasConfigurada(): boolean {
+  return Boolean(process.env.NOTAAS_API_KEY);
+}
+
+async function chamarNotaas(
+  metodo: 'GET' | 'POST',
+  caminho: string,
+  corpo?: unknown
+): Promise<ResultadoNotaas> {
+  const chave = process.env.NOTAAS_API_KEY;
+  if (!chave) {
+    return {
+      ok: false,
+      httpStatus: 0,
+      dados: null,
+      erro: 'API fiscal não configurada: falta a variável NOTAAS_API_KEY no servidor (Render).',
+    };
+  }
+  try {
+    const resposta = await fetch(`${BASE_URL}${caminho}`, {
+      method: metodo,
+      headers: {
+        // AJUSTE-7: os dois headers, mesma chave de projeto.
+        Authorization: `Bearer ${chave}`,
+        'x-api-key': chave,
+        'Content-Type': 'application/json',
+        'User-Agent': 'ark-eucalipto-backend/1.0',
+      },
+      body: corpo === undefined ? undefined : JSON.stringify(corpo),
+      signal: AbortSignal.timeout(45000),
+    });
+    const texto = await resposta.text().catch(() => '');
+    let dados: any = null;
+    try {
+      dados = texto ? JSON.parse(texto) : null;
+    } catch {
+      dados = { bruto: texto.slice(0, 2000) };
+    }
+    if (!resposta.ok) {
+      const mensagem =
+        dados?.message || dados?.erro || dados?.error || dados?.xMotivo ||
+        `A Notaas respondeu ${resposta.status}.`;
+      return { ok: false, httpStatus: resposta.status, dados, erro: String(mensagem).slice(0, 500) };
+    }
+    return { ok: true, httpStatus: resposta.status, dados };
+  } catch (erro: any) {
+    // Timeout/rede: a nota PODE ter sido transmitida. Quem
+    // chama trata como "transmitindo" e resolve consultando
+    // pela referencia — nunca reemite às cegas.
+    return {
+      ok: false,
+      httpStatus: 0,
+      dados: null,
+      erro: `Sem resposta da Notaas (${erro?.name === 'TimeoutError' ? 'tempo esgotado' : 'falha de rede'}). Consulte o status antes de tentar de novo.`,
+    };
+  }
+}
+
+// ---------- Emissão ----------
+
+export interface PayloadEmissaoNfe {
+  ambiente: AmbienteNfe;
+  referencia: string;
+  serie: number; // AJUSTE-2
+  naturezaOperacao: string;
+  finalidade: string;
+  consumidorFinal: boolean;
+  presencaComprador: string;
+  destinatario: {
+    cpfCnpj: string;
+    razaoSocial: string;
+    indicadorIe: string; // '1' contribuinte, '2' isento, '9' não contribuinte
+    inscricaoEstadual?: string;
+    email?: string;
+    endereco: {
+      logradouro: string;
+      numero: string;
+      complemento?: string;
+      bairro: string;
+      codigoMunicipio?: string;
+      cidade?: string;
+      uf: string;
+      cep: string;
+    };
+  };
+  itens: Array<{
+    codigo: string;
+    descricao: string;
+    ncm: string;
+    cfop: string;
+    unidade: string;
+    quantidade: number;
+    valorUnitario: number;
+    valorTotal: number;
+    desconto?: number; // AJUSTE-3
+    icms: { origem: string; csosn: string }; // AJUSTE-1
+    pis: { cst: string };
+    cofins: { cst: string };
+  }>;
+  frete?: { modalidade: string; valor: number }; // AJUSTE-3
+  pagamento: { formas: Array<{ meio: string; valor: number }> };
+  informacoesAdicionais?: string;
+}
+
+export function emitirNfeNotaas(payload: PayloadEmissaoNfe): Promise<ResultadoNotaas> {
+  return chamarNotaas('POST', '/nfe/emitir', payload);
+}
+
+// ---------- Consulta consolidada ----------
+
+export function consultarNfeNotaas(invoiceIdOuReferencia: string): Promise<ResultadoNotaas> {
+  return chamarNotaas(
+    'GET',
+    `/emitidas/nfe/invoices/${encodeURIComponent(invoiceIdOuReferencia)}`
+  );
+}
+
+// ---------- Eventos (CC-e confirmada; cancelamento AJUSTE-4) ----------
+
+export function registrarEventoNotaas(
+  invoiceIdOuReferencia: string,
+  tpEvento: string,
+  detEvento: Record<string, unknown>
+): Promise<ResultadoNotaas> {
+  return chamarNotaas(
+    'POST',
+    `/emitidas/nfe/invoices/${encodeURIComponent(invoiceIdOuReferencia)}/eventos`,
+    { tpEvento, detEvento }
+  );
+}
+
+export function cancelarNfeNotaas(
+  invoiceIdOuReferencia: string,
+  justificativa: string,
+  protocolo: string | null
+): Promise<ResultadoNotaas> {
+  // AJUSTE-4: mesmo contrato de eventos da CC-e.
+  return registrarEventoNotaas(invoiceIdOuReferencia, '110111', {
+    xJust: justificativa,
+    ...(protocolo ? { nProt: protocolo } : {}),
+  });
+}
+
+export function cartaCorrecaoNotaas(
+  invoiceIdOuReferencia: string,
+  correcao: string
+): Promise<ResultadoNotaas> {
+  return registrarEventoNotaas(invoiceIdOuReferencia, '110110', { xCorrecao: correcao });
+}
+
+// ---------- Leitura defensiva da resposta (AJUSTE-5) ----------
+
+export interface EstadoNotaNotaas {
+  invoiceId: string | null;
+  serie: string | null;
+  numero: string | null;
+  chaveAcesso: string | null;
+  protocolo: string | null;
+  cStat: string | null;
+  xMotivo: string | null;
+  xmlUrl: string | null;
+  danfeUrl: string | null;
+  xml: string | null;
+}
+
+const textoOuNull = (v: unknown): string | null => {
+  const t = String(v ?? '').trim();
+  return t ? t : null;
+};
+
+export function lerEstadoNota(dados: any): EstadoNotaNotaas {
+  const d = dados && typeof dados === 'object' ? dados : {};
+  const fiscal = d.fiscal && typeof d.fiscal === 'object' ? d.fiscal : {};
+  return {
+    invoiceId: textoOuNull(d.invoiceId || d.id),
+    serie: textoOuNull(d.serie),
+    numero: textoOuNull(d.numero),
+    chaveAcesso: textoOuNull(d.chaveAcesso || d.chave),
+    protocolo: textoOuNull(d.protocolo || d.nProt),
+    cStat: textoOuNull(fiscal.cStat || d.cStat),
+    xMotivo: textoOuNull(fiscal.xMotivo || d.xMotivo),
+    xmlUrl: textoOuNull(d.xmlUrl || d.urlXml || d.linkXml || d.xml_url),
+    danfeUrl: textoOuNull(d.danfeUrl || d.pdfUrl || d.urlPdf || d.linkPdf || d.danfe_url),
+    xml: typeof d.xml === 'string' && d.xml.includes('<') ? d.xml : null,
+  };
+}
+
+// cStat que significam nota autorizada / cancelada na SEFAZ.
+export function cStatAutorizada(cStat: string | null): boolean {
+  return cStat === '100' || cStat === '150';
+}
+export function cStatCancelada(cStat: string | null): boolean {
+  return cStat === '101' || cStat === '151' || cStat === '155';
+}
+
+// ---------- Webhook (AJUSTE-6) ----------
+
+// Confere a assinatura HMAC-SHA256 do corpo bruto quando
+// NOTAAS_WEBHOOK_SECRET está configurado. Sem segredo,
+// devolve 'sem-segredo': o chamador aceita o ping mas
+// reconsulta o estado na Notaas antes de gravar qualquer
+// coisa (payload de webhook nunca é fonte de verdade).
+export function conferirAssinaturaWebhook(
+  corpoBruto: Buffer | undefined,
+  headers: Record<string, unknown>
+): 'valida' | 'invalida' | 'sem-segredo' {
+  const segredo = process.env.NOTAAS_WEBHOOK_SECRET;
+  if (!segredo) return 'sem-segredo';
+  if (!corpoBruto || corpoBruto.length === 0) return 'invalida';
+  const assinatura = String(
+    headers['x-notaas-signature'] || headers['x-signature'] || headers['x-webhook-signature'] || ''
+  ).replace(/^sha256=/i, '');
+  if (!assinatura) return 'invalida';
+  const esperado = crypto.createHmac('sha256', segredo).update(corpoBruto).digest('hex');
+  const a = Buffer.from(assinatura.toLowerCase());
+  const b = Buffer.from(esperado.toLowerCase());
+  if (a.length !== b.length) return 'invalida';
+  return crypto.timingSafeEqual(a, b) ? 'valida' : 'invalida';
+}

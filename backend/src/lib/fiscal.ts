@@ -39,6 +39,11 @@ export interface ConfigFiscalEmpresa {
     codigoIbge: string; // 7 dígitos ou ''
   };
   serieNfe: number;
+  // Etapa 4: ambiente de emissão. Nasce em homologação; só
+  // vira produção depois da nota de teste aprovada e da
+  // conferência do contador (e de promover o projeto na
+  // Notaas para ambiente 1 com a mesma série).
+  ambienteNfe: 'homologacao' | 'producao';
   naturezaPadrao: NaturezaPadrao;
   informacoesAdicionaisPadrao: string;
   atualizadoEm: string | null;
@@ -83,6 +88,7 @@ export const CONFIG_FISCAL_PADRAO: ConfigFiscalEmpresa = {
     codigoIbge: '2933307',
   },
   serieNfe: 4,
+  ambienteNfe: 'homologacao',
   naturezaPadrao: 'VENDA_USUARIO_FINAL',
   informacoesAdicionaisPadrao: '',
   atualizadoEm: null,
@@ -140,6 +146,9 @@ export function validarConfigFiscalEmpresa(
     return { erro: 'Série da NF-e inválida (número de 1 a 999).' };
   }
 
+  const ambienteNfe: 'homologacao' | 'producao' =
+    e.ambienteNfe === 'producao' ? 'producao' : 'homologacao';
+
   const naturezaPadrao: NaturezaPadrao =
     e.naturezaPadrao === 'VENDA_CONTRIBUINTE' ? 'VENDA_CONTRIBUINTE' : 'VENDA_USUARIO_FINAL';
 
@@ -177,6 +186,7 @@ export function validarConfigFiscalEmpresa(
         codigoIbge,
       },
       serieNfe,
+      ambienteNfe,
       naturezaPadrao,
       informacoesAdicionaisPadrao: String(e.informacoesAdicionaisPadrao ?? '').trim().slice(0, 500),
       atualizadoEm: new Date().toISOString(),

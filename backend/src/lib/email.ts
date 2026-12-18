@@ -283,3 +283,86 @@ ${dados.linkPublico ? `<p><a href="${dados.linkPublico}" style="color:#14532d;fo
     return { enviado: false, motivo: 'Falha ao enviar o e-mail. Tente de novo em instantes.' };
   }
 }
+
+// ============================================================
+// 🧾 NF-e autorizada — envio ao cliente (Etapa 4)
+// XML e DANFE (PDF) vão anexos quando o servidor conseguiu
+// baixar; sem anexo, vão os links no corpo. Nunca lança.
+// ============================================================
+export async function enviarNotaFiscalEmail(dados: {
+  para: string;
+  nomeCliente: string;
+  numero: number | string | null;
+  serie: number | string | null;
+  chaveAcesso: string | null;
+  totalCentavos: number;
+  pedidoNumero: string | null;
+  linkDanfe: string | null;
+  linkXml: string | null;
+  xmlBase64?: string | null;
+  danfeBase64?: string | null;
+}): Promise<{ enviado: boolean; motivo?: string; emailId?: string }> {
+  try {
+    const apiKey = process.env.RESEND_API_KEY;
+    if (!apiKey) {
+      return { enviado: false, motivo: 'Envio de e-mail não configurado no servidor (RESEND_API_KEY).' };
+    }
+    const rotulo = dados.numero ? `NF-e ${dados.numero}${dados.serie ? ` (série ${dados.serie})` : ''}` : 'NF-e';
+    const assunto = `${rotulo} — Ark Eucalipto`;
+    const anexos: { filename: string; content: string }[] = [];
+    if (dados.xmlBase64) anexos.push({ filename: `nfe-${dados.chaveAcesso || dados.numero || 'ark'}.xml`, content: dados.xmlBase64 });
+    if (dados.danfeBase64) anexos.push({ filename: `danfe-${dados.numero || 'ark'}.pdf`, content: dados.danfeBase64 });
+    const texto = [
+      `Olá, ${primeiroNome(dados.nomeCliente)}!`,
+      '',
+      `Segue a ${rotulo} da Ark Eucalipto, no valor de ${formatarReais(dados.totalCentavos)}${dados.pedidoNumero ? `, referente ao pedido ${dados.pedidoNumero}` : ''}.`,
+      dados.chaveAcesso ? `Chave de acesso: ${dados.chaveAcesso}` : '',
+      anexos.length ? 'O XML e o DANFE estão anexos a este e-mail.' : '',
+      dados.linkDanfe ? `DANFE (PDF): ${dados.linkDanfe}` : '',
+      dados.linkXml ? `XML: ${dados.linkXml}` : '',
+      '',
+      'Qualquer dúvida, responda este e-mail ou chame no WhatsApp (77) 99806-0448.',
+      '',
+      'Ark Eucalipto — Vitória da Conquista/BA',
+    ].filter(Boolean).join('\n');
+    const html = `<div style="font-family:Arial,sans-serif;color:#1c1917;max-width:560px;margin:0 auto;padding:24px">
+<h2 style="color:#14532d;margin:0 0 12px">${escaparHtml(rotulo)}</h2>
+<p>Olá, ${escaparHtml(primeiroNome(dados.nomeCliente))}!</p>
+<p>Segue a nota fiscal da <strong>Ark Eucalipto</strong>, no valor de <strong>${formatarReais(dados.totalCentavos)}</strong>${dados.pedidoNumero ? `, referente ao pedido ${escaparHtml(dados.pedidoNumero)}` : ''}.</p>
+${dados.chaveAcesso ? `<p style="font-size:13px;word-break:break-all">Chave de acesso: ${escaparHtml(dados.chaveAcesso)}</p>` : ''}
+${anexos.length ? '<p>O XML e o DANFE estão anexos a este e-mail.</p>' : ''}
+${dados.linkDanfe ? `<p><a href="${dados.linkDanfe}" style="color:#14532d;font-weight:bold">Abrir o DANFE (PDF)</a></p>` : ''}
+${dados.linkXml ? `<p><a href="${dados.linkXml}" style="color:#14532d;font-weight:bold">Baixar o XML</a></p>` : ''}
+<p>Qualquer dúvida, responda este e-mail ou chame no <a href="https://wa.me/${WHATSAPP_NUMERO}" style="color:#14532d">WhatsApp (77) 99806-0448</a>.</p>
+<p style="color:#57534e;font-size:13px">${PATIO_ENDERECO}<br>${PATIO_HORARIO}</p>
+</div>`;
+    const resposta = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        'Content-Type': 'application/json',
+        'User-Agent': 'ark-eucalipto-backend/1.0',
+      },
+      body: JSON.stringify({
+        from: process.env.EMAIL_REMETENTE || REMETENTE_PADRAO,
+        to: [dados.para],
+        reply_to: RESPOSTA_PARA,
+        subject: assunto,
+        html,
+        text: texto,
+        ...(anexos.length ? { attachments: anexos } : {}),
+      }),
+      signal: AbortSignal.timeout(20000),
+    });
+    if (!resposta.ok) {
+      const detalhe = (await resposta.text().catch(() => '')).slice(0, 300);
+      console.error(`🧾 ${rotulo}: Resend devolveu ${resposta.status}: ${detalhe}`);
+      return { enviado: false, motivo: 'O serviço de e-mail recusou o envio. Tente de novo em instantes.' };
+    }
+    const corpo: any = await resposta.json().catch(() => ({}));
+    return { enviado: true, emailId: corpo?.id ? String(corpo.id) : undefined };
+  } catch (erro: any) {
+    console.error('🧾 NF-e: falha ao enviar e-mail:', erro?.message || erro);
+    return { enviado: false, motivo: 'Falha ao enviar o e-mail. Tente de novo em instantes.' };
+  }
+}

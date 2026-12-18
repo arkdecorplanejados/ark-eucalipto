@@ -30,7 +30,13 @@ export type TipoAuditoria =
   | 'CONVERSAO_ORCAMENTO'
   // 🧾 Módulo Comercial — Etapa 3 (preparação fiscal NF-e)
   | 'EDICAO_CONFIG_FISCAL'
-  | 'EDICAO_FISCAL_PRODUTO';
+  | 'EDICAO_FISCAL_PRODUTO'
+  // 🧾 Módulo Comercial — Etapa 4 (emissão NF-e via Notaas)
+  | 'TESTE_NFE'
+  | 'EMISSAO_NFE'
+  | 'CANCELAMENTO_NFE'
+  | 'CARTA_CORRECAO_NFE'
+  | 'ENVIO_NFE_CLIENTE';
 
 export interface EventoAuditoria {
   tipo: TipoAuditoria;
