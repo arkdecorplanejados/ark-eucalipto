@@ -137,7 +137,7 @@ async function montarContexto(pedidoId: string): Promise<ContextoNota | null> {
         typeof n.ajustes === 'object'
     );
   const ajustes: AjustesNota | null = comAjustes?.ajustes || null;
-  const nota = aplicarAjustesNota(montada, ajustes);
+  const nota = aplicarAjustesNota(montada, ajustes, fiscais);
   const teste = testarNotaMontada(nota, pedido, empresa);
   if (ajustes) {
     teste.avisos.push(
@@ -821,6 +821,7 @@ function sanitizarAjustes(bruto: any): AjustesNota {
   }
   if (Array.isArray(fonte.itens)) {
     ajustes.itens = fonte.itens.slice(0, 100).map((item: any) => ({
+      produtoId: item?.produtoId ? String(item.produtoId).slice(0, 80) : undefined,
       descricao: item?.descricao !== undefined ? String(item.descricao || '').slice(0, 120) : undefined,
       cfop: item?.cfop !== undefined ? String(item.cfop || '').slice(0, 4) : undefined,
       quantidade: item?.quantidade !== undefined ? Number(item.quantidade) || 0 : undefined,
