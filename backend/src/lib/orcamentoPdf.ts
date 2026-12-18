@@ -106,7 +106,7 @@ export async function gerarPdfOrcamento(orcamento: any): Promise<Buffer> {
   add('Mourões de eucalipto in natura e tratado', xTexto, 11, false, cinza, 15);
   add('Rua B, quadra A, lote 06 — Ibirapuera, Vitória da Conquista - BA, CEP 45075-375', xTexto, 10, false, cinza, 14);
   add('WhatsApp: (77) 99806-0448 · www.arkeucalipto.com.br', xTexto, 10, false, cinza, 14);
-  add('CNPJ: 41.959.345/0001-54', xTexto, 10, false, cinza, 26);
+  add('CNPJ: 41.959.345/0001-54 · arkeucalipto@gmail.com', xTexto, 10, false, cinza, 26);
 
   add(`ORÇAMENTO ${orcamento.numero || ''}`, 50, 16, true, verde, 20);
   add(`Emitido em ${dataBR(orcamento.criadoEm)} · Válido até ${dataBR(orcamento.validoAte)}`, 50, 11, false, cinza, 22);
