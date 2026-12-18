@@ -45,6 +45,83 @@ export interface ItemNotaMontado {
   fiscalConfigurado: boolean;
 }
 
+// ------------------------------------------------------------
+// Etapa 13 — as 8 etapas do SG no modal da NF-e. Grupos novos
+// dos ajustes: dados cadastrais (com transporte/financeiro),
+// volume/peso, RTC, agro e autorizados ao XML. Transporte,
+// volume, financeiro, autorizados e infos do Fisco vão ao
+// payload; RTC e agro ficam salvos aguardando campo confirmado
+// na Notaas (não fingimos envio).
+// ------------------------------------------------------------
+export interface DadosCadastraisNota {
+  naturezaOperacao?: string;
+  dataSaidaEntrada?: string; // ISO local (datetime-local)
+  tipoOperacao?: string; // 0 entrada, 1 saída
+  finalidade?: string; // 1 normal, 2 complementar, 3 ajuste, 4 devolução
+  tipoImpressaoDanfe?: string; // 1 retrato, 2 paisagem, 4 NFC-e...
+  indicadorPresenca?: string; // indPres 0..5,9
+  consumidorFinal?: boolean;
+  processoEmissao?: string; // procEmi 0..3
+  intermediador?: string; // indIntermed 0/1
+  contingencia?: string; // tpEmis 1 normal, 4/5/6/7 contingência
+  documentoReferenciado?: { tipo?: string; chave?: string; numero?: string };
+}
+export interface VolumePesoNota {
+  quantidade?: number;
+  especie?: string;
+  marca?: string;
+  numeracao?: string;
+  pesoBrutoKg?: number;
+  pesoLiquidoKg?: number;
+}
+export interface TransporteNota {
+  modalidadeFrete?: string; // modFrete 0,1,2,3,4,9
+  transportadoraNome?: string;
+  transportadoraDocumento?: string;
+  transportadoraIe?: string;
+  transportadoraEndereco?: string;
+  transportadoraCidade?: string;
+  transportadoraUf?: string;
+  rntrc?: string;
+  placa?: string;
+  ufPlaca?: string;
+  valorServicoCentavos?: number;
+  valorPedagioCentavos?: number;
+}
+export interface FinanceiroNota {
+  formaPagamento?: string; // tPag
+  parcelamentoQuantidade?: number;
+  faturaNumero?: string;
+  faturaValorOriginalCentavos?: number;
+  faturaDescontoCentavos?: number;
+  parcelas?: { numero?: string; vencimento?: string; valorCentavos?: number }[];
+}
+export interface RtcNota {
+  cst?: string;
+  classificacaoTributaria?: string;
+  aliquotaIbs?: string;
+  aliquotaCbs?: string;
+  observacao?: string;
+}
+export interface AgroNota {
+  guiaTransito?: string;
+  defensivo?: string;
+  pedidoCompra?: string;
+  observacao?: string;
+}
+export interface LocalEntregaNota {
+  documento?: string;
+  nome?: string;
+  logradouro?: string;
+  numero?: string;
+  complemento?: string;
+  bairro?: string;
+  cidade?: string;
+  uf?: string;
+  cep?: string;
+  codigoIbge?: string;
+}
+
 export interface NotaMontada {
   ambiente: 'homologacao' | 'producao';
   serie: number;
@@ -77,6 +154,16 @@ export interface NotaMontada {
   totalCentavos: number;
   meioPagamento: string; // tPag: 17 Pix, 99 outros/combinado
   informacoesAdicionais: string;
+  // Etapa 13 (8 etapas do SG) — opcionais, notas antigas sem eles.
+  dadosCadastrais?: DadosCadastraisNota;
+  volumePeso?: VolumePesoNota;
+  transporte?: TransporteNota;
+  financeiro?: FinanceiroNota;
+  informacoesFisco?: string;
+  rtc?: RtcNota;
+  agro?: AgroNota;
+  autorizadosXml?: string[];
+  localEntrega?: LocalEntregaNota;
 }
 
 export interface ResultadoTesteNota {
@@ -335,6 +422,72 @@ export function testarNotaMontada(
     avisos.push('Cliente sem e-mail: a nota não poderá ser enviada por e-mail (o link do DANFE pode ir pelo WhatsApp).');
   }
 
+  // Etapa 13 — validações das 8 etapas do SG.
+  const dc = nota.dadosCadastrais;
+  if (dc?.finalidade && !['1', '2', '3', '4'].includes(dc.finalidade)) {
+    erros.push('Dados cadastrais: finalidade inválida (1 normal, 2 complementar, 3 ajuste, 4 devolução).');
+  }
+  if (dc?.documentoReferenciado?.chave && dc.documentoReferenciado.chave.length !== 44) {
+    erros.push('Documento referenciado: a chave de acesso deve ter 44 dígitos.');
+  }
+  if (dc?.dataSaidaEntrada) {
+    const saida = new Date(dc.dataSaidaEntrada);
+    if (Number.isNaN(saida.getTime())) erros.push('Dados cadastrais: data/hora de saída/entrada inválida.');
+    else if (saida.getTime() < Date.now() - 24 * 60 * 60 * 1000) {
+      avisos.push('Data de saída/entrada no passado: confira antes de transmitir (a SEFAZ pode rejeitar).');
+    }
+  }
+  const vp = nota.volumePeso;
+  if (vp && (vp.pesoLiquidoKg || 0) > (vp.pesoBrutoKg || 0) && (vp.pesoBrutoKg || 0) > 0) {
+    avisos.push('Volume/Peso: peso líquido maior que o peso bruto. Confira.');
+  }
+  const tr = nota.transporte;
+  if (tr?.modalidadeFrete && !['0', '1', '2', '3', '4', '9'].includes(tr.modalidadeFrete)) {
+    erros.push('Transporte: modalidade do frete inválida.');
+  }
+  if (tr?.modalidadeFrete === '9' && nota.freteCentavos > 0) {
+    erros.push('Transporte: modalidade 9 (sem frete) com valor de frete na nota. Zere o frete ou troque a modalidade.');
+  }
+  if (tr?.transportadoraDocumento) {
+    const doc = tr.transportadoraDocumento;
+    if ((doc.length === 11 && !cpfValido(doc)) || (doc.length === 14 && !cnpjValido(doc)) || (doc.length !== 11 && doc.length !== 14)) {
+      erros.push('Transporte: CPF/CNPJ da transportadora inválido.');
+    }
+  }
+  if (tr?.placa && !/^[A-Z]{3}[0-9][A-Z0-9][0-9]{2}$/.test(tr.placa)) {
+    avisos.push('Transporte: placa fora do padrão (ABC1234 ou ABC1D23). Confira.');
+  }
+  if (tr?.rntrc && !/^[0-9]+$/.test(tr.rntrc)) {
+    avisos.push('Transporte: RNTRC deve ter só números.');
+  }
+  const fin = nota.financeiro;
+  if (fin?.parcelas?.length) {
+    const somaParcelas = fin.parcelas.reduce((soma, parcela) => soma + (parcela.valorCentavos || 0), 0);
+    if (somaParcelas !== nota.totalCentavos) {
+      avisos.push('Financeiro: a soma das parcelas não bate com o total da NF-e. Confira a fatura/parcelamento.');
+    }
+    if (fin.parcelas.some((parcela) => !parcela.vencimento)) {
+      avisos.push('Financeiro: parcela sem vencimento — a duplicata sai sem data.');
+    }
+  }
+  for (const doc of nota.autorizadosXml || []) {
+    if ((doc.length === 11 && !cpfValido(doc)) || (doc.length === 14 && !cnpjValido(doc)) || (doc.length !== 11 && doc.length !== 14)) {
+      erros.push(`Autorizados a baixar o XML: documento inválido (${doc}).`);
+    }
+  }
+  const le = nota.localEntrega;
+  if (le) {
+    if (!le.logradouro || !le.cidade || !/^[A-Z]{2}$/.test(le.uf || '')) {
+      erros.push('Local de entrega incompleto (logradouro, cidade e UF). Complete ou apague o local de entrega.');
+    }
+    if (le.cep && le.cep.length !== 8) erros.push('Local de entrega: CEP deve ter 8 dígitos.');
+  }
+  const rtcPreenchido = nota.rtc && Object.values(nota.rtc).some(Boolean);
+  const agroPreenchido = nota.agro && Object.values(nota.agro).some(Boolean);
+  if (rtcPreenchido || agroPreenchido) {
+    avisos.push('RTC/Agro preenchidos ficam salvos no rascunho, mas ainda não são enviados à Notaas/SEFAZ (sem campo confirmado na API).');
+  }
+
   return { erros, avisos };
 }
 
@@ -356,6 +509,7 @@ export interface AjustesNota {
     email?: string | null;
     telefone?: string | null;
     endereco?: Partial<NotaMontada['destinatario']['endereco']>;
+    localEntrega?: LocalEntregaNota;
   };
   itens?: {
     // Etapa 6: produtoId presente = item escolhido no modal de
@@ -370,6 +524,15 @@ export interface AjustesNota {
   descontoCentavos?: number;
   freteCentavos?: number;
   informacoesAdicionais?: string;
+  // Etapa 13 — grupos das 8 etapas do SG.
+  dadosCadastrais?: DadosCadastraisNota;
+  volumePeso?: VolumePesoNota;
+  transporte?: TransporteNota;
+  financeiro?: FinanceiroNota;
+  informacoesFisco?: string;
+  rtc?: RtcNota;
+  agro?: AgroNota;
+  autorizadosXml?: string[];
 }
 
 const textoLimpo = (v: unknown, max: number): string =>
@@ -495,6 +658,107 @@ export function aplicarAjustesNota(
     resultado.informacoesAdicionais = textoLimpo(ajustes.informacoesAdicionais, 500);
   }
 
+  // Etapa 13 — grupos das 8 etapas do SG (limpos e com teto).
+  const numeroLimpo = (v: unknown, max: number): number =>
+    Math.min(max, Math.max(0, Number(String(v ?? '').replace(',', '.')) || 0));
+  const grupoTexto = <T extends object>(bruto: any, campos: [string, number][]): T | undefined => {
+    if (!bruto || typeof bruto !== 'object') return undefined;
+    const limpo: any = {};
+    for (const [campo, max] of campos) {
+      if (bruto[campo] !== undefined) limpo[campo] = textoLimpo(bruto[campo], max);
+    }
+    return Object.keys(limpo).length ? (limpo as T) : undefined;
+  };
+  if (ajustes.dadosCadastrais) {
+    const dc = grupoTexto<DadosCadastraisNota>(ajustes.dadosCadastrais, [
+      ['naturezaOperacao', 60], ['dataSaidaEntrada', 30], ['tipoOperacao', 1],
+      ['finalidade', 1], ['tipoImpressaoDanfe', 1], ['indicadorPresenca', 1],
+      ['processoEmissao', 1], ['intermediador', 1], ['contingencia', 1],
+    ]) || {};
+    if (typeof ajustes.dadosCadastrais.consumidorFinal === 'boolean') {
+      dc.consumidorFinal = ajustes.dadosCadastrais.consumidorFinal;
+      resultado.consumidorFinal = dc.consumidorFinal;
+    }
+    const docRef = grupoTexto<NonNullable<DadosCadastraisNota['documentoReferenciado']>>(
+      ajustes.dadosCadastrais.documentoReferenciado,
+      [['tipo', 30], ['chave', 60], ['numero', 30]]
+    );
+    if (docRef) dc.documentoReferenciado = { ...docRef, chave: somenteDigitos(docRef.chave) };
+    if (dc.naturezaOperacao) resultado.naturezaOperacao = dc.naturezaOperacao.toUpperCase();
+    resultado.dadosCadastrais = dc;
+  }
+  if (ajustes.volumePeso) {
+    const vp = grupoTexto<VolumePesoNota>(ajustes.volumePeso, [
+      ['especie', 60], ['marca', 60], ['numeracao', 60],
+    ]) || {};
+    if (ajustes.volumePeso.quantidade !== undefined) vp.quantidade = Math.round(numeroLimpo(ajustes.volumePeso.quantidade, 100000));
+    if (ajustes.volumePeso.pesoBrutoKg !== undefined) vp.pesoBrutoKg = numeroLimpo(ajustes.volumePeso.pesoBrutoKg, 1000000);
+    if (ajustes.volumePeso.pesoLiquidoKg !== undefined) vp.pesoLiquidoKg = numeroLimpo(ajustes.volumePeso.pesoLiquidoKg, 1000000);
+    resultado.volumePeso = vp;
+  }
+  if (ajustes.transporte) {
+    const tr = grupoTexto<TransporteNota>(ajustes.transporte, [
+      ['modalidadeFrete', 1], ['transportadoraNome', 120], ['transportadoraIe', 20],
+      ['transportadoraEndereco', 120], ['transportadoraCidade', 60],
+      ['transportadoraUf', 2], ['rntrc', 20], ['placa', 10], ['ufPlaca', 2],
+    ]) || {};
+    tr.transportadoraDocumento = somenteDigitos(ajustes.transporte.transportadoraDocumento);
+    tr.placa = (tr.placa || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+    tr.transportadoraUf = (tr.transportadoraUf || '').toUpperCase();
+    tr.ufPlaca = (tr.ufPlaca || '').toUpperCase();
+    if (ajustes.transporte.valorServicoCentavos !== undefined) tr.valorServicoCentavos = centavosLimpos(ajustes.transporte.valorServicoCentavos);
+    if (ajustes.transporte.valorPedagioCentavos !== undefined) tr.valorPedagioCentavos = centavosLimpos(ajustes.transporte.valorPedagioCentavos);
+    resultado.transporte = tr;
+  }
+  if (ajustes.financeiro) {
+    const fin = grupoTexto<FinanceiroNota>(ajustes.financeiro, [
+      ['formaPagamento', 2], ['faturaNumero', 60],
+    ]) || {};
+    if (ajustes.financeiro.parcelamentoQuantidade !== undefined) {
+      fin.parcelamentoQuantidade = Math.min(60, Math.round(numeroLimpo(ajustes.financeiro.parcelamentoQuantidade, 60)));
+    }
+    if (ajustes.financeiro.faturaValorOriginalCentavos !== undefined) fin.faturaValorOriginalCentavos = centavosLimpos(ajustes.financeiro.faturaValorOriginalCentavos);
+    if (ajustes.financeiro.faturaDescontoCentavos !== undefined) fin.faturaDescontoCentavos = centavosLimpos(ajustes.financeiro.faturaDescontoCentavos);
+    if (Array.isArray(ajustes.financeiro.parcelas)) {
+      fin.parcelas = ajustes.financeiro.parcelas.slice(0, 60).map((parcela, i) => ({
+        numero: textoLimpo(parcela?.numero, 60) || String(i + 1).padStart(3, '0'),
+        vencimento: textoLimpo(parcela?.vencimento, 10),
+        valorCentavos: centavosLimpos(parcela?.valorCentavos),
+      })).filter((parcela) => parcela.valorCentavos > 0);
+    }
+    if (fin.formaPagamento) resultado.meioPagamento = fin.formaPagamento;
+    resultado.financeiro = fin;
+  }
+  if (ajustes.informacoesFisco !== undefined) {
+    resultado.informacoesFisco = textoLimpo(ajustes.informacoesFisco, 500);
+  }
+  // RTC e agro: salvos nos ajustes; sem campo confirmado na
+  // Notaas, NÃO entram no payload (ver payloadNotaas).
+  resultado.rtc = grupoTexto<RtcNota>(ajustes.rtc, [
+    ['cst', 10], ['classificacaoTributaria', 10], ['aliquotaIbs', 10],
+    ['aliquotaCbs', 10], ['observacao', 500],
+  ]);
+  resultado.agro = grupoTexto<AgroNota>(ajustes.agro, [
+    ['guiaTransito', 60], ['defensivo', 120], ['pedidoCompra', 60], ['observacao', 500],
+  ]);
+  if (Array.isArray(ajustes.autorizadosXml)) {
+    resultado.autorizadosXml = ajustes.autorizadosXml
+      .map((doc) => somenteDigitos(doc))
+      .filter(Boolean)
+      .slice(0, 10);
+  }
+  if (ajustes.destinatario?.localEntrega) {
+    const le = grupoTexto<LocalEntregaNota>(ajustes.destinatario.localEntrega, [
+      ['nome', 120], ['logradouro', 120], ['numero', 20], ['complemento', 60],
+      ['bairro', 60], ['cidade', 60], ['uf', 2], ['cep', 12], ['codigoIbge', 10],
+    ]) || {};
+    le.documento = somenteDigitos(ajustes.destinatario.localEntrega.documento);
+    le.uf = (le.uf || '').toUpperCase();
+    le.cep = somenteDigitos(le.cep);
+    le.codigoIbge = somenteDigitos(le.codigoIbge);
+    if (le.logradouro || le.cidade || le.documento) resultado.localEntrega = le;
+  }
+
   // Recalcula subtotal, rateio do desconto e total para a
   // nota editada fechar (o teste confere essas somas).
   resultado.subtotalCentavos = resultado.itens.reduce((soma, i) => soma + i.subtotalCentavos, 0);
@@ -586,12 +850,23 @@ export function payloadNotaas(nota: NotaMontada, referencia: string): PayloadEmi
     referencia,
     serie: nota.serie,
     naturezaOperacao: nota.naturezaOperacao,
-    finalidade: '1',
+    finalidade: nota.dadosCadastrais?.finalidade || '1',
     consumidorFinal: nota.consumidorFinal,
     // 2 = operação não presencial (internet/telefone/WhatsApp),
     // que é como a Ark vende; venda presencial no pátio também
     // é aceita com 2, sem mudar imposto.
-    presencaComprador: '2',
+    presencaComprador: nota.dadosCadastrais?.indicadorPresenca || '2',
+    // Etapa 13 — dados cadastrais/transporte/volume/financeiro/
+    // autorizados/infos do Fisco (AJUSTE-8 em lib/notaas.ts).
+    ...(nota.dadosCadastrais?.tipoOperacao ? { tipoOperacao: nota.dadosCadastrais.tipoOperacao } : {}),
+    ...(nota.dadosCadastrais?.dataSaidaEntrada ? { dataSaidaEntrada: nota.dadosCadastrais.dataSaidaEntrada } : {}),
+    ...(nota.dadosCadastrais?.tipoImpressaoDanfe ? { tipoImpressaoDanfe: nota.dadosCadastrais.tipoImpressaoDanfe } : {}),
+    ...(nota.dadosCadastrais?.processoEmissao ? { processoEmissao: nota.dadosCadastrais.processoEmissao } : {}),
+    ...(nota.dadosCadastrais?.intermediador ? { intermediador: nota.dadosCadastrais.intermediador } : {}),
+    ...(nota.dadosCadastrais?.contingencia ? { contingencia: nota.dadosCadastrais.contingencia } : {}),
+    ...(nota.dadosCadastrais?.documentoReferenciado?.chave
+      ? { documentoReferenciado: nota.dadosCadastrais.documentoReferenciado }
+      : {}),
     destinatario: {
       cpfCnpj: dest.documento,
       // Em homologação a SEFAZ exige esse texto exato no nome do
@@ -629,13 +904,117 @@ export function payloadNotaas(nota: NotaMontada, referencia: string): PayloadEmi
       pis: { cst: item.pisCst },
       cofins: { cst: item.cofinsCst },
     })),
-    ...(nota.freteCentavos > 0
-      ? { frete: { modalidade: '0', valor: reais(nota.freteCentavos) } }
-      : { frete: { modalidade: '9', valor: 0 } }),
+    frete: {
+      modalidade:
+        nota.transporte?.modalidadeFrete || (nota.freteCentavos > 0 ? '0' : '9'),
+      valor: reais(nota.freteCentavos),
+    },
+    ...(nota.transporte &&
+    (nota.transporte.transportadoraNome || nota.transporte.placa || nota.transporte.rntrc)
+      ? {
+          transporte: {
+            ...(nota.transporte.transportadoraNome
+              ? {
+                  transportadora: {
+                    nome: nota.transporte.transportadoraNome,
+                    ...(nota.transporte.transportadoraDocumento
+                      ? { cpfCnpj: nota.transporte.transportadoraDocumento }
+                      : {}),
+                    ...(nota.transporte.transportadoraIe
+                      ? { inscricaoEstadual: nota.transporte.transportadoraIe }
+                      : {}),
+                    ...(nota.transporte.transportadoraEndereco
+                      ? { endereco: nota.transporte.transportadoraEndereco }
+                      : {}),
+                    ...(nota.transporte.transportadoraCidade
+                      ? { cidade: nota.transporte.transportadoraCidade }
+                      : {}),
+                    ...(nota.transporte.transportadoraUf
+                      ? { uf: nota.transporte.transportadoraUf }
+                      : {}),
+                  },
+                }
+              : {}),
+            ...(nota.transporte.rntrc ? { rntrc: nota.transporte.rntrc } : {}),
+            ...(nota.transporte.placa ? { placa: nota.transporte.placa } : {}),
+            ...(nota.transporte.ufPlaca ? { ufPlaca: nota.transporte.ufPlaca } : {}),
+            ...((nota.transporte.valorServicoCentavos || 0) > 0
+              ? { valorServico: reais(nota.transporte.valorServicoCentavos || 0) }
+              : {}),
+            ...((nota.transporte.valorPedagioCentavos || 0) > 0
+              ? { valorPedagio: reais(nota.transporte.valorPedagioCentavos || 0) }
+              : {}),
+          },
+        }
+      : {}),
+    ...(nota.volumePeso &&
+    ((nota.volumePeso.quantidade || 0) > 0 || (nota.volumePeso.pesoBrutoKg || 0) > 0)
+      ? {
+          volumes: [
+            {
+              ...(nota.volumePeso.quantidade ? { quantidade: nota.volumePeso.quantidade } : {}),
+              ...(nota.volumePeso.especie ? { especie: nota.volumePeso.especie } : {}),
+              ...(nota.volumePeso.marca ? { marca: nota.volumePeso.marca } : {}),
+              ...(nota.volumePeso.numeracao ? { numeracao: nota.volumePeso.numeracao } : {}),
+              ...(nota.volumePeso.pesoBrutoKg ? { pesoBruto: nota.volumePeso.pesoBrutoKg } : {}),
+              ...(nota.volumePeso.pesoLiquidoKg ? { pesoLiquido: nota.volumePeso.pesoLiquidoKg } : {}),
+            },
+          ],
+        }
+      : {}),
     pagamento: { formas: [{ meio: nota.meioPagamento, valor: reais(nota.totalCentavos) }] },
+    ...(nota.financeiro?.parcelas?.length
+      ? {
+          cobranca: {
+            ...(nota.financeiro.faturaNumero ||
+            (nota.financeiro.faturaValorOriginalCentavos || 0) > 0
+              ? {
+                  fatura: {
+                    ...(nota.financeiro.faturaNumero ? { numero: nota.financeiro.faturaNumero } : {}),
+                    valorOriginal: reais(
+                      nota.financeiro.faturaValorOriginalCentavos || nota.totalCentavos
+                    ),
+                    ...((nota.financeiro.faturaDescontoCentavos || 0) > 0
+                      ? { desconto: reais(nota.financeiro.faturaDescontoCentavos || 0) }
+                      : {}),
+                    valorLiquido: reais(
+                      (nota.financeiro.faturaValorOriginalCentavos || nota.totalCentavos) -
+                        (nota.financeiro.faturaDescontoCentavos || 0)
+                    ),
+                  },
+                }
+              : {}),
+            duplicatas: nota.financeiro.parcelas.map((parcela) => ({
+              numero: parcela.numero || '',
+              ...(parcela.vencimento ? { vencimento: parcela.vencimento } : {}),
+              valor: reais(parcela.valorCentavos || 0),
+            })),
+          },
+        }
+      : {}),
+    ...(nota.localEntrega
+      ? {
+          localEntrega: {
+            ...(nota.localEntrega.documento ? { cpfCnpj: nota.localEntrega.documento } : {}),
+            ...(nota.localEntrega.nome ? { nome: nota.localEntrega.nome } : {}),
+            logradouro: nota.localEntrega.logradouro || '',
+            numero: nota.localEntrega.numero || '',
+            ...(nota.localEntrega.complemento ? { complemento: nota.localEntrega.complemento } : {}),
+            bairro: nota.localEntrega.bairro || '',
+            ...(nota.localEntrega.codigoIbge ? { codigoMunicipio: nota.localEntrega.codigoIbge } : {}),
+            cidade: nota.localEntrega.cidade || '',
+            uf: nota.localEntrega.uf || '',
+            cep: nota.localEntrega.cep || '',
+          },
+        }
+      : {}),
+    ...(nota.autorizadosXml?.length ? { autorizadosXml: nota.autorizadosXml } : {}),
     ...(nota.informacoesAdicionais
       ? { informacoesAdicionais: nota.informacoesAdicionais }
       : {}),
+    ...(nota.informacoesFisco ? { informacoesFisco: nota.informacoesFisco } : {}),
+    // RTC e agro NÃO entram: sem campo confirmado na Notaas,
+    // ficam salvos nos ajustes do rascunho (aviso no Testar).
   };
 }
 
