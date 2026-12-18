@@ -10,7 +10,6 @@ import { formatarCentavos } from '@/lib/precos';
 // 🏷️ G3 (Pacote Admin 10): preço efetivo e "de/por" da promoção.
 import { infoPrecoProduto, formatarDataCurta } from '@/lib/promocao';
 import EtiquetaPromocao from '@/components/EtiquetaPromocao';
-import { mapearEtiqueta } from '@/lib/produtos-padrao';
 
 interface Produto {
   id: string;
@@ -34,13 +33,13 @@ const CONFIG_FALLBACK = {
       id: 'slide-1',
       imagem: 'https://images.unsplash.com/photo-1542601906990-b4d3fb778b09',
       titulo: 'Ark Eucalipto In Natura',
-      subtitulo: 'Alta qualidade, rigidez estrutural e sustentabilidade com faturamento direto de Vitória da Conquista para toda a Bahia.',
+      subtitulo: 'Alta qualidade, rigidez estrutural e sustentabilidade, de Vitória da Conquista para todo o Brasil.',
     },
   ],
   parallax: {
     logistica: {
       titulo: 'Logística Pesada e Entrega Programada',
-      subtitulo: 'Abastecemos canteiros de obras, estruturas rurais e indústrias com faturamento direto da fonte em qualquer região do estado.',
+      subtitulo: 'Abastecemos canteiros de obras, estruturas rurais e indústrias em todo o Brasil, com o frete combinado no WhatsApp antes de comprar.',
       imagemUrl: 'https://images.unsplash.com/photo-1601584115197-04ecc0da31d7?auto=format&fit=crop&q=80&w=1600',
     },
     catalogo: {
@@ -245,7 +244,7 @@ export default function PublicPage() {
 
         <div className="relative max-w-5xl mx-auto text-center space-y-6 z-20">
           <span className="bg-emerald-800/80 text-emerald-200 border border-emerald-600 px-5 py-2 rounded-full text-xs font-black uppercase tracking-widest shadow-sm inline-block">
-            Direto do Produtor • Faturamento Direto
+            Direto do Produtor • Entrega para todo o Brasil
           </span>
 
           <div className="min-h-[150px] flex flex-col justify-center">
@@ -258,7 +257,7 @@ export default function PublicPage() {
             </h1>
             <p className="text-base md:text-xl text-stone-200 max-w-2xl mx-auto font-normal leading-relaxed mt-4 transition-all duration-700">
               {config?.slides?.[slideAtivo]?.subtitulo ||
-                'Alta qualidade, rigidez estrutural e sustentabilidade com faturamento direto de Vitória da Conquista para toda a Bahia.'}
+                'Alta qualidade, rigidez estrutural e sustentabilidade, de Vitória da Conquista para todo o Brasil.'}
             </p>
           </div>
 
@@ -318,7 +317,7 @@ export default function PublicPage() {
           </h2>
           <p className="text-sm md:text-base text-stone-300 max-w-2xl mx-auto font-light leading-relaxed">
             {config?.parallax?.logistica?.subtitulo ||
-              'Abastecemos canteiros de obras, estruturas rurais e indústrias com faturamento direto da fonte em qualquer região do estado.'}
+              'Abastecemos canteiros de obras, estruturas rurais e indústrias em todo o Brasil, com o frete combinado no WhatsApp antes de comprar.'}
           </p>
         </div>
       </section>
@@ -399,7 +398,7 @@ export default function PublicPage() {
                   key={prod.id}
                   className="bg-zinc-900/90 backdrop-blur-sm border border-zinc-800/80 rounded-3xl p-8 flex flex-col justify-between shadow-2xl hover:border-emerald-600/40 hover:-translate-y-2 transition-all duration-500 group"
                 >
-                  <div className="space-y-4">{prod.imagemUrl && (<div className="relative h-44 w-full overflow-hidden rounded-2xl"><EtiquetaPromocao etiqueta={infoPrecoProduto(prod).emPromocao ? 'promocao' : mapearEtiqueta(prod.etiqueta)} /><img src={otimizarImagemUrl(prod.imagemUrl)} alt={prod.nome} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" /></div>)}
+                  <div className="space-y-4">{prod.imagemUrl && (<div className="relative h-44 w-full overflow-hidden rounded-2xl"><EtiquetaPromocao etiqueta={infoPrecoProduto(prod).emPromocao ? 'promocao' : undefined} /><img src={otimizarImagemUrl(prod.imagemUrl)} alt={prod.nome} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" /></div>)}
                     <span className="inline-block bg-zinc-950 text-emerald-400 text-[10px] font-black uppercase tracking-wider px-3 py-1 rounded-md border border-zinc-800">
                       {prod.categoria === 'rural' && 'Linha Rural'}
                       {prod.categoria === 'innatura' && 'In Natura'} {prod.categoria === 'tratado' && 'Tratado Autoclave'}

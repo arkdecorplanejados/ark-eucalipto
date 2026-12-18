@@ -256,22 +256,22 @@ export const FAQ_ITENS = [
   {
     pergunta: 'Qual a durabilidade média do eucalipto tratado em autoclave?',
     resposta:
-      'O eucalipto tratado em autoclave com composto CCA possui uma vida útil estimada superior a 20 anos, mesmo quando em contato direto com o solo, umidade e intempéries. O processo vácuo-pressão imuniza a madeira contra fungos, cupins e brocas.',
+      'O tratamento em autoclave (vácuo-pressão) com composto CCA protege a madeira contra fungos, cupins e brocas, e é a opção indicada para uso permanente em contato com o solo. A durabilidade na prática depende da aplicação e das condições do local — fale com a gente no WhatsApp (77) 99806-0448 para avaliar o seu caso.',
   },
   {
     pergunta: 'Vocês trabalham com entrega direta no pátio ou na obra?',
     resposta:
-      'Sim! Gerenciamos toda a logística de carregamento e transporte estruturado. Realizamos entregas programadas de lotes fechados diretamente na sua propriedade rural, fazenda ou canteiro de obras na região, garantindo o alinhamento seguro da carga.',
+      'Sim. A retirada é gratuita no pátio em Vitória da Conquista (BA), em qualquer quantidade. Para entrega, combine o frete no WhatsApp (77) 99806-0448 antes de comprar: entregamos para todo o Brasil a partir de uma carga de caminhão truck, e a descarga é por conta do comprador.',
   },
   {
     pergunta: 'Qual a diferença entre a madeira In Natura e a Tratada?',
     resposta:
-      'A madeira In Natura é o eucalipto bruto, excelente para uso temporário e rápido na construção civil, como escoramentos de laje de curto prazo. A madeira Tratada passa pelo tratamento industrial na autoclave, sendo indicada para estruturas permanentes (mourões de cerca, postes, galpões e fundações) devido à sua altíssima resistência e imunidade.',
+      'A madeira in natura é o eucalipto bruto, sem tratamento químico, indicada para usos temporários e rápidos na construção civil, como escoramentos de laje. A madeira tratada passa pelo tratamento industrial em autoclave com CCA, que protege contra fungos, cupins e brocas, e é a indicada para estruturas permanentes, como mourões de cerca, postes e fundações.',
   },
   {
-    pergunta: 'Como funcionam as formas de pagamento e faturamento de lotes?',
+    pergunta: 'Como funcionam as formas de pagamento?',
     resposta:
-      'Trabalhamos com opções flexíveis via PIX, transferências bancárias seguras e cartões de crédito/débito. Para empresas de engenharia, construtoras e produtores rurais, oferecemos condições de faturamento direto mediante análise de crédito integrada pelo nosso painel de gestão administrativa.',
+      'No site, o pagamento é por Pix, gerado no fechamento do pedido. Se for entrega, combine o frete no WhatsApp (77) 99806-0448 antes de comprar: o código de frete entra no checkout e o Pix já sai com produtos + frete.',
   },
 ];
 

@@ -10,6 +10,68 @@ import { erroCamposPromocao, normalizarCamposPromocao } from '../lib/promocao.js
 // 🛡️ J2: mudança de preço de produto entra na auditoria.
 import { registrarAuditoria, mudancasDePreco } from '../lib/auditoria.js';
 
+// ✏️ Textos do site (varredura 18/12/2026): os textos exibidos
+// moram na config do Firestore (descricaoSite e descrições dos
+// produtos), então corrigir só o fallback do código não mudava o
+// site. Esta normalização troca APENAS frases exatas já aprovadas
+// pelo Fabiano, na leitura e na gravação — o próximo salvar pelo
+// painel grava o texto corrigido e a troca vira definitiva.
+// Idempotente: texto já corrigido não muda de novo.
+const DESCRICAO_SITE_CORRIGIDA =
+  "Soluções sustentáveis em madeira bruta, escoramentos e biomassa, com entrega para todo o Brasil, direto do produtor em Vitória da Conquista (BA).";
+
+export function corrigirTextosSite(config: any): any {
+  if (!config || typeof config !== 'object') return config;
+
+  // Rodapé: "in madeira bruta" / "para toda a Bahia" (qualquer
+  // variante salva) vira a descrição aprovada.
+  if (
+    typeof config.descricaoSite === 'string' &&
+    (/in madeira bruta/i.test(config.descricaoSite) ||
+      /para toda a Bahia/i.test(config.descricaoSite))
+  ) {
+    config.descricaoSite = DESCRICAO_SITE_CORRIGIDA;
+  }
+
+  if (Array.isArray(config.produtosVitrine)) {
+    for (const produto of config.produtosVitrine) {
+      if (typeof produto?.descricao === 'string') {
+        produto.descricao = produto.descricao
+          // Frete-primeiro: combinar ANTES de comprar, não após o pedido.
+          .replace(
+            /frete cotado no WhatsApp([^.]*?)após o pedido/gi,
+            'frete combinado no WhatsApp$1antes de comprar'
+          )
+          // Alegação absoluta removida (decisão de durabilidade é do Fabiano).
+          .replace(
+            'Madeira tratada em autoclave com CCA, garantindo imunidade contra cupins, brocas e apodrecimento por umidade.',
+            'Madeira tratada em autoclave com CCA, indicada para cercas e estruturas permanentes em contato com o solo.'
+          );
+      }
+      // Selo "Promoção"/"Baixou preço" legado sem promoção cadastrada
+      // (preço promocional + período) não pode aparecer: limpa a
+      // etiqueta. Com promoção cadastrada, quem manda é a regra de
+      // preço (lib/promocao) e o selo volta com de/por + prazo.
+      const temPromocaoCadastrada =
+        String(produto?.precoPromocional || '').trim() !== '';
+      if (!temPromocaoCadastrada && produto?.etiqueta) {
+        produto.etiqueta = '';
+      }
+    }
+  }
+
+  // CTA que prometia faturamento (o site vende no Pix).
+  if (Array.isArray(config.setores)) {
+    for (const setor of config.setores) {
+      if (setor?.linkTexto === 'Faturamento para Obras') {
+        setor.linkTexto = 'Cotar para minha obra';
+      }
+    }
+  }
+
+  return config;
+}
+
 // 🌐 1. Busca as configurações com o Firestore e entrega o Fallback de Segurança
 export const getConfig = async (req: Request, res: Response): Promise<void> => {
   try {
@@ -24,7 +86,7 @@ export const getConfig = async (req: Request, res: Response): Promise<void> => {
         whatsapp: "77999999999", 
         email: "contato@arkdecor.com.br",
         endereco: "Vitória da Conquista - BA\nAtendimento a Canteiros de Obra e Indústrias",
-        descricaoSite: "Soluções sustentáveis in madeira bruta, escoramentos e biomassa para toda a Bahia. Faturamento direto do produtor.",
+        descricaoSite: "Soluções sustentáveis em madeira bruta, escoramentos e biomassa, com entrega para todo o Brasil, direto do produtor em Vitória da Conquista (BA).",
         menu: [
           { id: "1", label: "Início", href: "/" },
           { id: "2", label: "Produtos", href: "/produtos" },
@@ -34,7 +96,7 @@ export const getConfig = async (req: Request, res: Response): Promise<void> => {
         slides: [
           {
             titulo: "Ark Eucalipto In Natura",
-            subtitulo: "Alta qualidade, rigidez estrutural e sustentabilidade com faturamento direto de Vitória da Conquista.",
+            subtitulo: "Alta qualidade, rigidez estrutural e sustentabilidade, de Vitória da Conquista para todo o Brasil.",
             imagem: "https://images.unsplash.com/photo-1542601906990-b4d3fb778b09?q=80&w=2013&auto=format&fit=crop"
           }
         ],
@@ -46,7 +108,7 @@ export const getConfig = async (req: Request, res: Response): Promise<void> => {
         ],
         setores: [
           { icone: "🌾", titulo: "Agronegócio", subtitulo: "Uso Rural", texto: "Abastecimento para cercamentos, estacas de demarcação e balancins rurais direto do produtor.", linkTexto: "Falar com Especialista Rural" },
-          { icone: "🏗️", titulo: "Construção Civil", subtitulo: "Infraestrutura e Obras", texto: "Suporte robusto para escoramento de lajes, pilares temporários e pontaletes com alta resistência.", linkTexto: "Faturamento para Obras" },
+          { icone: "🏗️", titulo: "Construção Civil", subtitulo: "Infraestrutura e Obras", texto: "Suporte robusto para escoramento de lajes, pilares temporários e pontaletes com alta resistência.", linkTexto: "Cotar para minha obra" },
           { icone: "🔥", titulo: "Setor Industrial", subtitulo: "Biomassa", texto: "Fornecimento contínuo de lenha de eucalipto selecionada para caldeiras industriais e fornos.", linkTexto: "Contratos de Fornecimento" }
         ],
         parallax: {
@@ -65,7 +127,7 @@ export const getConfig = async (req: Request, res: Response): Promise<void> => {
       };
     }
 
-    res.status(200).json(configData);
+    res.status(200).json(corrigirTextosSite(configData));
   } catch (error) {
     console.error("Erro ao buscar configurações do site:", error);
     res.status(500).json({ error: "Erro interno no servidor ao carregar o layout." });
@@ -124,6 +186,7 @@ export const updateConfig = async (req: Request, res: Response): Promise<void | 
       }
     }
 
+    corrigirTextosSite(novosDados);
     await db.collection('site').doc('config').set(novosDados, { merge: true });
 
     for (const m of mudancas) {

@@ -33,7 +33,7 @@ export interface ProdutoVitrine {
 // frontend/public/images/produtos/
 export const DADOS_INICIAIS: ProdutoVitrine[] = [
   { id: 'p1', titulo: 'Escora de Eucalipto In Natura 3m', categoria: 'INNATURA', descricao: 'Material selecionado de alta resistência, ideal para escoramento de lajes e estruturas de concreto na construção civil.', imagemUrl: '/images/produtos/escora-in-natura.jpg', preco: 'R$ 12,50' },
-  { id: 'p2', titulo: 'Mourão de Eucalipto Autoclavado 2,20m', categoria: 'TRATADO', descricao: 'Madeira tratada in autoclave com CCA, garantindo imunidade contra cupins, brocas e apodrecimento por umidade.', imagemUrl: '/images/produtos/mourao-autoclavado.jpg', preco: 'R$ 35,00' },
+  { id: 'p2', titulo: 'Mourão de Eucalipto Autoclavado 2,20m', categoria: 'TRATADO', descricao: 'Madeira tratada em autoclave com CCA, indicada para cercas e estruturas permanentes em contato com o solo.', imagemUrl: '/images/produtos/mourao-autoclavado.jpg', preco: 'R$ 35,00' },
   { id: 'p3', titulo: 'Poste de Eucalipto Duplo B Rural', categoria: 'RURAL', descricao: 'Postes robustos para eletrificação rural, estruturação de galpões e cercamentos de grande porte.', imagemUrl: '/images/produtos/poste-duplo-b-rural.jpg', preco: 'R$ 150,00' },
 ];
 

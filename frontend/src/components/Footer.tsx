@@ -23,7 +23,7 @@ export default function Footer({ dados }: FooterProps) {
   const [statusNews, setStatusNews] = useState<'ocioso' | 'carregando' | 'sucesso' | 'erro'>('ocioso');
   const [erroNews, setErroNews] = useState('');
 
-  const descricao = dados?.descricaoSite || "Soluções sustentáveis in madeira bruta, escoramentos estruturais e biomassa para toda a Bahia. Faturamento direto do produtor com garantia de procedência legal.";
+  const descricao = dados?.descricaoSite || "Soluções sustentáveis em madeira bruta, escoramentos e biomassa, com entrega para todo o Brasil, direto do produtor em Vitória da Conquista (BA).";
   // 🔧 CORREÇÃO TELEFONE (2026-12-06): normaliza para o formato nacional
   // (DDD + número, 11 dígitos) antes de montar o link. O valor da
   // configuração pode vir com o DDI 55 ("5577998060448"); como o link

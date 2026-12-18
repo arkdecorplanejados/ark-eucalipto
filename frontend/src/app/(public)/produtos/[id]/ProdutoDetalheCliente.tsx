@@ -188,7 +188,7 @@ export default function ProdutoDetalheCliente({ id, produtoInicial, outrosInicia
             onMouseLeave={() => setZoom(null)}
             onClick={() => setZoom((z) => (z ? null : { x: 50, y: 50 }))}
           >
-            <EtiquetaPromocao etiqueta={infoPreco.emPromocao ? 'promocao' : produto.etiqueta} className="top-10 left-4" />
+            <EtiquetaPromocao etiqueta={infoPreco.emPromocao ? 'promocao' : undefined} className="top-10 left-4" />
             {produto.imagemUrl ? (
               <img
                 src={otimizarImagemUrl(produto.imagemUrl)}
@@ -329,7 +329,7 @@ export default function ProdutoDetalheCliente({ id, produtoInicial, outrosInicia
             </p>
 
             <p className="text-xs text-zinc-400 leading-relaxed">
-              Retirada imediata em Vitória da Conquista (BA), com entrega para todo o Brasil. Chama no WhatsApp (77) 99806-0448 e faz sua cotação.
+              Retirada gratuita no pátio em Vitória da Conquista (BA), em qualquer quantidade. Para entrega, combine o frete no WhatsApp (77) 99806-0448 antes de comprar — entrega para todo o Brasil a partir de uma carga de caminhão truck.
             </p>
           </div>
         </div>
@@ -346,7 +346,7 @@ export default function ProdutoDetalheCliente({ id, produtoInicial, outrosInicia
                   className="bg-white border border-zinc-200 rounded-2xl overflow-hidden shadow-sm hover:shadow-md hover:-translate-y-1 transition-all duration-300 group"
                 >
                   <div className="relative h-44 w-full bg-zinc-50 overflow-hidden">
-                    <EtiquetaPromocao etiqueta={infoPrecoProduto(outro).emPromocao ? 'promocao' : outro.etiqueta} />
+                    <EtiquetaPromocao etiqueta={infoPrecoProduto(outro).emPromocao ? 'promocao' : undefined} />
                     {outro.imagemUrl ? (
                       <img
                         src={otimizarImagemUrl(outro.imagemUrl)}

@@ -211,7 +211,7 @@ export default function ProdutosCliente({ produtosIniciais, origemServidor }: Pr
             >
               {/* 🖼️ Espaço para Foto com Compressão Ativa — abre a página do produto */}
               <Link href={`/produtos/${prod.id}`} className="h-52 w-full bg-zinc-50 overflow-hidden relative border-b border-zinc-100 flex items-center justify-center text-zinc-300 select-none">
-                <EtiquetaPromocao etiqueta={infoPrecoProduto(prod).emPromocao ? 'promocao' : prod.etiqueta} />
+                <EtiquetaPromocao etiqueta={infoPrecoProduto(prod).emPromocao ? 'promocao' : undefined} />
                 {prod.imagemUrl ? (
                   <img
                     src={otimizarImagemUrl(prod.imagemUrl)}

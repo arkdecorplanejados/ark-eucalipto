@@ -13,10 +13,7 @@ interface ParallaxConfig {
 
 export default function DiferenciaisPage() {
   const [configParallax, setConfigParallax] = useState<ParallaxConfig>({
-    // 🟢 SEO (A9): o H1 já existia aqui (a auditoria não o viu), mas
-    // era genérico. Padrão agora com palavra-chave; o título salvo
-    // no painel continua valendo quando existir.
-    titulo: 'Diferenciais do eucalipto tratado em Vitória da Conquista (BA)',
+    titulo: "NOSSOS DIFERENCIAIS",
     subtitulo: "A robustez e a tecnologia por trás da nossa madeira tratada",
     imagemUrl: "https://images.unsplash.com/photo-1542601906990-b4d3fb778b09?w=1600&auto=format&fit=crop&q=80",
     whatsappCTA: "" 
@@ -40,7 +37,7 @@ export default function DiferenciaisPage() {
 
       if (logisticaCms) {
         setConfigParallax({
-          titulo: logisticaCms.titulo?.toUpperCase() || 'Diferenciais do eucalipto tratado em Vitória da Conquista (BA)',
+          titulo: logisticaCms.titulo?.toUpperCase() || "NOSSOS DIFERENCIAIS",
           subtitulo: logisticaCms.subtitulo || "A robustez e a tecnologia por trás da nossa madeira tratada",
           imagemUrl: logisticaCms.imagemUrl || "https://images.unsplash.com/photo-1542601906990-b4d3fb778b09?w=1600&auto=format&fit=crop&q=80",
           whatsappCTA: logisticaCms.whatsappCTA || "" 
@@ -54,7 +51,7 @@ export default function DiferenciaisPage() {
     const ctaSalvo = configParallax.whatsappCTA?.trim();
 
     if (!ctaSalvo) {
-      window.open(`https://wa.me/5577998060448?text=${mensagem}`, '_blank');
+      window.open(`https://wa.me/5577992365475?text=${mensagem}`, '_blank');
       return;
     }
 
@@ -69,7 +66,7 @@ export default function DiferenciaisPage() {
     {
       icon: <ShieldCheck className="w-6 h-6 text-emerald-700" />,
       titulo: "Tratamento em Autoclave (vácuo-pressão)",
-      descricao: "Nossa madeira passa pelo processo industrial de autoclave com composto CCA. Isso penetra profundamente nas camadas da madeira, blindando-a contra cupins, brocas, fungos e o apodrecimento precoce causado pela umidade constante do solo."
+      descricao: "Nossa madeira passa pelo processo industrial de autoclave com composto CCA. Isso penetra profundamente nas camadas da madeira, protegendo a madeira contra cupins, brocas, fungos e o apodrecimento causado pela umidade do solo."
     },
     {
       icon: <Trees className="w-6 h-6 text-teal-700" />,
@@ -79,19 +76,19 @@ export default function DiferenciaisPage() {
     {
       icon: <Recycle className="w-6 h-6 text-amber-700" />,
       titulo: "Sustentabilidade Homologada",
-      descricao: "Toda a nossa matéria-prima é oriunda de florestas plantadas e de reflorestamento 100% legalizado. Oferecemos uma alternativa ecológica de altíssima durabilidade, evitando a pressão sobre matas nativas."
+      descricao: "Toda a nossa matéria-prima é oriunda de florestas plantadas e de reflorestamento 100% legalizado. É uma alternativa ecológica que evita a pressão sobre matas nativas."
     },
     {
       icon: <Compass className="w-6 h-6 text-zinc-700" />,
       titulo: "Custo-Benefício de Longo Prazo",
-      descricao: "Investir em eucalipto tratado reduz drasticamente o custo de manutenção da sua obra ou propriedade rural. Enquanto madeiras comuns apodrecem em poucos anos, nossa madeira tratada resiste por décadas exposta ao sol e chuva."
+      descricao: "Investir em eucalipto tratado reduz drasticamente o custo de manutenção da sua obra ou propriedade rural. O tratamento em autoclave protege a madeira exposta ao sol e à chuva e em contato com o solo, reduzindo trocas e manutenção ao longo do tempo."
     }
   ];
 
   return (
     <div className="bg-white min-h-screen text-zinc-800 antialiased selection:bg-emerald-50 selection:text-emerald-800">
       
-      {/* 🌲 BANNER PARALLAX PREMIUM OTIMIZADO COM SUPORTE A IMAGENS LEVES E AGILIDADE DE RENDERIZAÇÃO */}
+      {/* 🌲 BANNER PARALLAX OTIMIZADO COM SUPORTE A IMAGENS LEVES E AGILIDADE DE RENDERIZAÇÃO */}
       <div 
         className="relative h-[280px] md:h-[340px] bg-fixed bg-cover bg-center flex items-center justify-center overflow-hidden transition-all duration-500"
         style={{ backgroundImage: `url('${otimizarImagemUrl(configParallax.imagemUrl)}')` }}
@@ -163,7 +160,7 @@ export default function DiferenciaisPage() {
             aria-label="Iniciar cotação de madeira tratada via WhatsApp" // 🟢 Acessibilidade garantida
             className="w-full md:w-auto whitespace-nowrap bg-emerald-700 hover:bg-emerald-800 text-white px-6 py-3 rounded-xl text-xs font-black uppercase tracking-wider transition-colors flex items-center justify-center gap-2 shadow-sm"
           >
-            <Phone className="w-4 h-4" /> Cotar no WhatsApp
+            <Phone className="w-4 h-4" /> Alinhar Carga
           </button>
         </div>
       </div>

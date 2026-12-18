@@ -153,7 +153,7 @@ const FAQ = [
   {
     pergunta: 'Quantos mourões para 100 metros de cerca?',
     resposta:
-      'Com espaçamento de 2,5 m entre mourões, são cerca de 40 peças para 100 m; a cada 3 m, cerca de 34 peças. Some os cantos reforçados e as escoras. Na calculadora do site você faz a conta exata da sua cerca.',
+      'Com espaçamento de 2,5 m entre mourões, são 41 postes para 100 m (40 vãos + 1 poste da ponta); a cada 3 m, são 35 postes. Some os cantos reforçados e as escoras. Na calculadora do site você faz a conta exata da sua cerca.',
   },
   {
     pergunta: 'Mourão in natura ou tratado: qual escolher?',
@@ -313,8 +313,10 @@ export default async function GuiaDeBitolasPage() {
         <p className="text-sm text-zinc-600 leading-relaxed">
           O espaçamento usual entre mourões fica entre <strong>2,5 m</strong> e{' '}
           <strong>3 m</strong>. Para 100 m de cerca, a conta pronta é: a cada
-          2,5 m, cerca de <strong>40 peças</strong>; a cada 3 m, cerca de{' '}
-          <strong>34 peças</strong> — mais os cantos reforçados e as escoras.
+          2,5 m, são <strong>41 postes</strong> (40 vãos + 1 poste da ponta); a
+          cada 3 m, <strong>35 postes</strong> — mais os cantos reforçados e as
+          escoras. É a mesma conta da calculadora: metragem ÷ espaçamento,
+          arredondando para cima, + 1.
           Espaçamento menor deixa a cerca mais reforçada, mas usa mais mourões.
         </p>
         <Link
