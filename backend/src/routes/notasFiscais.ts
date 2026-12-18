@@ -9,6 +9,7 @@ import {
   conferirPedido,
   consultarNota,
   detalheNota,
+  documentoNota,
   emitirNota,
   listarNotas,
   origensNota,
@@ -35,6 +36,7 @@ router.post('/testar', testarNota);
 router.post('/emitir', emitirNota);
 router.get('/:id', detalheNota);
 router.post('/:id/consultar', consultarNota);
+router.get('/:id/documento/:tipo', documentoNota); // Etapa 26: DANFE/XML
 router.post('/:id/cancelar', cancelarNota);
 router.post('/:id/carta-correcao', cartaCorrecaoNota);
 router.post('/:id/reenviar', reenviarNota);
