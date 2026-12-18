@@ -919,8 +919,28 @@ export function montarNotaAvulsa(
 // Converte a nota montada no payload da Notaas (centavos ->
 // reais com 2 casas). Campos AJUSTE estão em lib/notaas.ts.
 export function payloadNotaas(nota: NotaMontada, referencia: string): PayloadEmissaoNfe {
-  const reais = (centavos: number) => Math.round(centavos) / 100;
+  // Etapa 22: nenhum valor monetário pode sair como NaN/
+  // undefined/string — centavos inválidos viram 0 e o
+  // resultado é sempre number com 2 casas.
+  const reais = (centavos: number) => {
+    const n = Number(centavos);
+    return Number.isFinite(n) ? Math.round(n) / 100 : 0;
+  };
+  const numero = (valor: number) => {
+    const n = Number(valor);
+    return Number.isFinite(n) ? n : 0;
+  };
   const dest = nota.destinatario;
+  // Etapa 22: a Notaas calcula o troco a partir do total da
+  // nota (vNF) e dos pagamentos; sem vNF no payload ela
+  // respondeu HTTP 400 "...Total da nota (vNF) inválido para
+  // cálculo de troco: NaN" (18/12/2026). Totais vão na raiz
+  // (canônico SEFAZ + amigáveis) e no bloco `totais`
+  // (ICMSTot), todos number.
+  const totalProdutos = reais(nota.subtotalCentavos);
+  const valorFrete = reais(nota.freteCentavos);
+  const valorDesconto = reais(nota.descontoCentavos);
+  const totalNota = reais(nota.totalCentavos);
   return {
     ambiente: nota.ambiente,
     referencia,
@@ -1008,9 +1028,11 @@ export function payloadNotaas(nota: NotaMontada, referencia: string): PayloadEmi
       ncm: somenteDigitos(item.ncm),
       cfop: somenteDigitos(item.cfop),
       unidade: item.unidade,
-      quantidade: item.quantidade,
+      quantidade: numero(item.quantidade),
       valorUnitario: reais(item.precoCentavos),
+      vUnCom: reais(item.precoCentavos),
       valorTotal: reais(item.subtotalCentavos),
+      vProd: reais(item.subtotalCentavos),
       ...(item.descontoCentavos > 0 ? { desconto: reais(item.descontoCentavos) } : {}),
       icms: { origem: item.origem, csosn: item.csosn },
       pis: { cst: item.pisCst },
@@ -1076,6 +1098,51 @@ export function payloadNotaas(nota: NotaMontada, referencia: string): PayloadEmi
           ],
         }
       : {}),
+    // Etapa 22: totais da nota (ver comentário no início da
+    // função). Simples Nacional CSOSN 102: sem destaque de
+    // ICMS/PIS/COFINS/IPI, bases e impostos zerados.
+    vProd: totalProdutos,
+    totalProdutos,
+    valorTotalProdutos: totalProdutos,
+    vFrete: valorFrete,
+    valorFrete,
+    vDesc: valorDesconto,
+    valorDesconto,
+    desconto: valorDesconto,
+    vNF: totalNota,
+    valorTotalNota: totalNota,
+    totalNota,
+    valorTotal: totalNota,
+    vTroco: 0,
+    troco: 0,
+    totais: {
+      vBC: 0,
+      vICMS: 0,
+      vICMSDeson: 0,
+      vFCP: 0,
+      vBCST: 0,
+      vST: 0,
+      vFCPST: 0,
+      vFCPSTRet: 0,
+      vProd: totalProdutos,
+      totalProdutos,
+      vFrete: valorFrete,
+      valorFrete,
+      vSeg: 0,
+      vDesc: valorDesconto,
+      valorDesconto,
+      vII: 0,
+      vIPI: 0,
+      vIPIDevol: 0,
+      vPIS: 0,
+      vCOFINS: 0,
+      vOutro: 0,
+      vNF: totalNota,
+      valorTotalNota: totalNota,
+      totalNota,
+      vTotTrib: 0,
+      vTroco: 0,
+    },
     // Etapa 21: a Notaas exige `pagamentos` (array com pelo
     // menos 1 forma) — o antigo `pagamento.formas` era
     // ignorado e gerou HTTP 400 em 18/12/2026. Uma entrada
