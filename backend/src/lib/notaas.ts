@@ -1,5 +1,9 @@
-// ============================================================
-// 🧾 NOTAAS — cliente da API fiscal (Módulo Comercial,
+// CORREÇÃO Etapa 17 (18/12/2026): a BASE URL oficial é
+// https://platform.notaas.com.br/api/v1 (docs.notaas.com.br).
+// O host api.notaas.com.br usado até a Etapa 16 não responde
+// (falha de rede em emissão e consulta — a nota de homologação
+// ficou "transmitindo" sem nunca chegar à Notaas). Auth é só
+// x-api-key (a doc diz que não usa Bearer).
 // Etapa 4: emissão de NF-e modelo 55, plano grátis)
 // ------------------------------------------------------------
 // TODA a conversa com a Notaas mora neste arquivo. Se algum
@@ -76,7 +80,7 @@
 
 import crypto from 'crypto';
 
-const BASE_URL = (process.env.NOTAAS_API_URL || 'https://api.notaas.com.br/api/v1').replace(/\/+$/, '');
+const BASE_URL = (process.env.NOTAAS_API_URL || 'https://platform.notaas.com.br/api/v1').replace(/\/+$/, '');
 
 export type AmbienteNfe = 'homologacao' | 'producao';
 
@@ -94,7 +98,8 @@ export function notaasConfigurada(): boolean {
 async function chamarNotaas(
   metodo: 'GET' | 'POST',
   caminho: string,
-  corpo?: unknown
+  corpo?: unknown,
+  idempotencyKey?: string
 ): Promise<ResultadoNotaas> {
   const chave = process.env.NOTAAS_API_KEY;
   if (!chave) {
@@ -109,11 +114,11 @@ async function chamarNotaas(
     const resposta = await fetch(`${BASE_URL}${caminho}`, {
       method: metodo,
       headers: {
-        // AJUSTE-7: os dois headers, mesma chave de projeto.
-        Authorization: `Bearer ${chave}`,
+        // Auth oficial: só x-api-key (docs.notaas.com.br/authentication).
         'x-api-key': chave,
         'Content-Type': 'application/json',
         'User-Agent': 'ark-eucalipto-backend/1.0',
+        ...(idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {}),
       },
       body: corpo === undefined ? undefined : JSON.stringify(corpo),
       signal: AbortSignal.timeout(45000),
@@ -128,19 +133,31 @@ async function chamarNotaas(
     if (!resposta.ok) {
       const mensagem =
         dados?.message || dados?.erro || dados?.error || dados?.xMotivo ||
-        `A Notaas respondeu ${resposta.status}.`;
-      return { ok: false, httpStatus: resposta.status, dados, erro: String(mensagem).slice(0, 500) };
+        'sem detalhe no corpo da resposta';
+      return {
+        ok: false,
+        httpStatus: resposta.status,
+        dados,
+        erro: `A Notaas respondeu HTTP ${resposta.status}: ${String(mensagem).slice(0, 400)}`,
+      };
     }
     return { ok: true, httpStatus: resposta.status, dados };
   } catch (erro: any) {
     // Timeout/rede: a nota PODE ter sido transmitida. Quem
     // chama trata como "transmitindo" e resolve consultando
     // pela referencia — nunca reemite às cegas.
+    // Etapa 17: mostra a causa real (ex.: ENOTFOUND,
+    // ECONNREFUSED, TimeoutError) e o host chamado, sem
+    // vazar a chave — "falha de rede" genérica escondeu o
+    // host errado por uma transmissão inteira.
+    const causa = erro?.cause?.code || erro?.code || erro?.name || 'desconhecida';
+    let host = BASE_URL;
+    try { host = new URL(BASE_URL).host; } catch { /* mantém */ }
     return {
       ok: false,
       httpStatus: 0,
       dados: null,
-      erro: `Sem resposta da Notaas (${erro?.name === 'TimeoutError' ? 'tempo esgotado' : 'falha de rede'}). Consulte o status antes de tentar de novo.`,
+      erro: `Sem resposta da Notaas (${causa} ao chamar ${host}). Consulte o status antes de tentar de novo.`,
     };
   }
 }
@@ -246,7 +263,10 @@ export interface PayloadEmissaoNfe {
 }
 
 export function emitirNfeNotaas(payload: PayloadEmissaoNfe): Promise<ResultadoNotaas> {
-  return chamarNotaas('POST', '/nfe/emitir', payload);
+  // Idempotency-Key = referencia: a doc diz que a referencia
+  // sozinha NÃO desduplica; com a chave, retry da mesma nota
+  // devolve o invoiceId original sem emitir de novo.
+  return chamarNotaas('POST', '/nfe/emitir', payload, payload.referencia);
 }
 
 // ---------- Consulta consolidada ----------
