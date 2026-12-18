@@ -66,7 +66,6 @@ export async function getFichaCliente(req: Request, res: Response, next: NextFun
       db.collection('cotacoes_frete').orderBy('criadoEm', 'desc').limit(1000).get(),
       db.collection('leads').orderBy('createdAt', 'desc').limit(1000).get(),
     ]);
-
     const pedidosBrutos = pedidosSnap.docs
       .map((d) => ({ id: d.id, ...(d.data() as any) }))
       .filter((p) => normalizarTelefoneChave(p.comprador?.telefone) === telefone);
@@ -555,10 +554,13 @@ export async function getFichaClienteCadastro(req: Request, res: Response, next:
     const cliente = clientePublico(doc);
     const telefone = cliente.telefone;
 
-    const [pedidosSnap, cotacoesSnap, leadsSnap] = await Promise.all([
+    const [pedidosSnap, cotacoesSnap, leadsSnap, orcamentosSnap] = await Promise.all([
       db.collection('pedidos').orderBy('criadoEm', 'desc').limit(1000).get(),
       db.collection('cotacoes_frete').orderBy('criadoEm', 'desc').limit(1000).get(),
       db.collection('leads').orderBy('createdAt', 'desc').limit(1000).get(),
+      // 🧾 Etapa 2: orçamentos do cliente (coleção nova; vazia
+      // até o primeiro orçamento — a consulta não quebra).
+      db.collection('orcamentos').orderBy('criadoEm', 'desc').limit(1000).get(),
     ]);
 
     const doCliente = (registro: any, telefoneRegistro: unknown) =>
@@ -603,6 +605,19 @@ export async function getFichaClienteCadastro(req: Request, res: Response, next:
         criadoEm: paraISO(l.createdAt),
       }));
 
+    const orcamentos = orcamentosSnap.docs
+      .map((d: any) => ({ id: d.id, ...(d.data() as any) }))
+      .filter((o: any) => doCliente(o, o.cliente?.telefone))
+      .map((o: any) => ({
+        id: o.id,
+        numero: o.numero || null,
+        status: o.status || null,
+        totalCentavos: Number(o.totalCentavos) || 0,
+        vinculado: o.clienteId === id,
+        criadoEm: paraISO(o.criadoEm),
+        validoAte: paraISO(o.validoAte),
+      }));
+
     const pedidosPagos = pedidos.filter((p: any) => STATUS_PAGO.includes(p.status));
     const ultimaCompraMs = pedidosPagos.reduce(
       (maior: number, p: any) => Math.max(maior, paraMillis(p.pagoEm) || paraMillis(p.criadoEm)),
@@ -622,8 +637,8 @@ export async function getFichaClienteCadastro(req: Request, res: Response, next:
       pedidos,
       cotacoes,
       leads,
-      // Orçamentos e notas chegam nas Etapas 2 e 4 do módulo.
-      orcamentos: [],
+      orcamentos,
+      // Notas fiscais chegam na Etapa 4 do módulo.
       notasFiscais: [],
     });
   } catch (error) {
