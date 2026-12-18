@@ -69,6 +69,24 @@ export function corrigirTextosSite(config: any): any {
     }
   }
 
+  // Pagamento (Fabiano, 18/12/2026): no site é Pix; no pátio,
+  // Pix, cartão de crédito e cartão de débito. Se o FAQ salvo no
+  // Firestore tiver a pergunta de pagamento sem o cartão do pátio,
+  // a resposta vira o texto aprovado (sem parcelamento/bandeiras).
+  if (Array.isArray(config.faq)) {
+    for (const item of config.faq) {
+      if (
+        typeof item?.pergunta === 'string' &&
+        /formas de pagamento/i.test(item.pergunta) &&
+        typeof item?.resposta === 'string' &&
+        !/cart[aã]o de cr[eé]dito/i.test(item.resposta)
+      ) {
+        item.resposta =
+          'No site, o pagamento é por Pix, gerado no fechamento do pedido. No pátio, aceitamos Pix, cartão de crédito e cartão de débito. Se for entrega, combine o frete no WhatsApp (77) 99806-0448 antes de comprar: o código de frete entra no checkout e o Pix já sai com produtos + frete.';
+      }
+    }
+  }
+
   return config;
 }
 

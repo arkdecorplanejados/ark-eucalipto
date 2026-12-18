@@ -271,7 +271,7 @@ export const FAQ_ITENS = [
   {
     pergunta: 'Como funcionam as formas de pagamento?',
     resposta:
-      'No site, o pagamento é por Pix, gerado no fechamento do pedido. Se for entrega, combine o frete no WhatsApp (77) 99806-0448 antes de comprar: o código de frete entra no checkout e o Pix já sai com produtos + frete.',
+      'No site, o pagamento é por Pix, gerado no fechamento do pedido. No pátio, aceitamos Pix, cartão de crédito e cartão de débito. Se for entrega, combine o frete no WhatsApp (77) 99806-0448 antes de comprar: o código de frete entra no checkout e o Pix já sai com produtos + frete.',
   },
 ];
 
