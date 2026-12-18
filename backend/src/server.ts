@@ -59,6 +59,7 @@ import clientesRoutes from './routes/clientes.js';
 import orcamentosRoutes from './routes/orcamentos.js';
 // 🧾 Módulo Comercial — Etapa 3: preparação fiscal da NF-e
 import fiscalRoutes from './routes/fiscal.js';
+import notasFiscaisRoutes from './routes/notasFiscais.js';
 // 🛡️ Pacote Admin 11: auditoria de alterações (só admin, leitura)
 import auditoriaRoutes from './routes/auditoria.js';
 // ✉️ E-mail marketing: captura, campanhas, descadastro e
@@ -128,7 +129,10 @@ app.use(
   express.json({
     limit: '10mb',
     verify: (req: any, _res: any, buf: Buffer) => {
-      if (String(req.url || '').startsWith('/api/email-marketing/webhook/resend')) {
+      if (
+        String(req.url || '').startsWith('/api/email-marketing/webhook/resend') ||
+        String(req.url || '').startsWith('/api/notas-fiscais/webhook/notaas')
+      ) {
         req.rawBody = buf;
       }
     },
@@ -148,6 +152,7 @@ app.use('/api/resumo', resumoRoutes);
 app.use('/api/clientes', clientesRoutes);
 app.use('/api/orcamentos', orcamentosRoutes);
 app.use('/api/fiscal', fiscalRoutes);
+app.use('/api/notas-fiscais', notasFiscaisRoutes);
 app.use('/api/auditoria', auditoriaRoutes);
 app.use('/api/email-marketing', emailMarketingRoutes);
 
