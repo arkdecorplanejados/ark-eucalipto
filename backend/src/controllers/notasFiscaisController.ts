@@ -401,7 +401,7 @@ async function aplicarEstado(
   const atual: any = snap.data();
   let status = atual.status;
   if (cStatAutorizada(estado.cStat)) status = 'autorizada';
-  else if (cStatCancelada(estado.cStat)) status = 'cancelada';
+  else if (cStatCancelada(estado.cStat) || estado.statusNotaas === 'cancelled') status = 'cancelada';
   else if (estado.cStat && atual.status === 'transmitindo') status = 'rejeitada';
 
   const motivo = traduzirMotivoSefaz(estado.cStat, estado.xMotivo);
@@ -417,6 +417,10 @@ async function aplicarEstado(
     xMotivo: estado.xMotivo || atual.xMotivo || null,
     motivoSefaz: motivo || atual.motivoSefaz || null,
     autorizadaEm: atual.autorizadaEm || (status === 'autorizada' ? agora() : null),
+    // Etapa 25: registro do cancelamento; DANFE/XML preservados
+    canceladaEm: atual.canceladaEm || (status === 'cancelada' ? estado.canceladaEm || agora() : null),
+    protocoloCancelamento:
+      estado.protocoloCancelamento || atual.protocoloCancelamento || null,
     linkXml: estado.xmlUrl || atual.linkXml || null,
     linkDanfe: estado.danfeUrl || atual.linkDanfe || null,
     xml: estado.xml || atual.xml || null,
@@ -745,8 +749,17 @@ export const cancelarNota = async (req: Request, res: Response): Promise<void> =
       return;
     }
     const atual: any = snap.data();
+    // Etapa 25: idempotente — já cancelada devolve a nota
+    // como está, sem novo evento na SEFAZ.
+    if (atual.status === 'cancelada') {
+      res.status(200).json({ nota: resumoNota({ id, ...atual }), jaCancelada: true });
+      return;
+    }
     if (atual.status !== 'autorizada') {
-      res.status(422).json({ error: 'Só cancela NF-e autorizada.' });
+      res.status(422).json({
+        error:
+          'Só cancela NF-e autorizada. Rascunho/testada se exclui; rejeitada se corrige e retransmite.',
+      });
       return;
     }
     const resultado = await cancelarNfeNotaas(
@@ -755,7 +768,11 @@ export const cancelarNota = async (req: Request, res: Response): Promise<void> =
       atual.protocolo || null
     );
     if (!resultado.ok) {
-      res.status(502).json({ error: resultado.erro || 'A Notaas recusou a operação.' });
+      // Erro com status HTTP real da Notaas/SEFAZ (Etapa 17/18).
+      res.status(502).json({
+        error: resultado.erro || 'A Notaas recusou o cancelamento.',
+        httpStatus: resultado.httpStatus || null,
+      });
       return;
     }
     // Confirma pelo consolidado; se a consulta falhar, marca
@@ -783,6 +800,18 @@ export const cancelarNota = async (req: Request, res: Response): Promise<void> =
         req
       );
     }
+    // Etapa 25: justificativa e protocolo do evento gravados
+    // na nota (histórico + campos próprios), links preservados.
+    const estadoEvento = lerEstadoNota(resultado.dados);
+    const registroCancelamento = {
+      justificativaCancelamento: justificativa,
+      protocoloCancelamento:
+        nota.protocoloCancelamento || estadoEvento.protocoloCancelamento || null,
+      canceladaEm: nota.status === 'cancelada' ? nota.canceladaEm || agora() : nota.canceladaEm || null,
+      atualizadoEm: agora(),
+    };
+    await db.collection(COLECAO).doc(id).set(semUndefined(registroCancelamento), { merge: true });
+    nota = { ...nota, ...registroCancelamento };
     await registrarAuditoria(
       'CANCELAMENTO_NFE',
       `Cancelamento da NF-e ${atual.numero || id} (série ${atual.serie || '-'}): ${justificativa}`,
@@ -819,7 +848,11 @@ export const cartaCorrecaoNota = async (req: Request, res: Response): Promise<vo
     }
     const resultado = await cartaCorrecaoNotaas(atual.notaasInvoiceId || id, texto);
     if (!resultado.ok) {
-      res.status(502).json({ error: resultado.erro || 'A Notaas recusou a operação.' });
+      // Erro com status HTTP real da Notaas/SEFAZ (Etapa 17/18).
+      res.status(502).json({
+        error: resultado.erro || 'A Notaas recusou o cancelamento.',
+        httpStatus: resultado.httpStatus || null,
+      });
       return;
     }
     const historico = [
