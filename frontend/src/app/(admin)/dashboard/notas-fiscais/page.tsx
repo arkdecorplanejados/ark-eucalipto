@@ -39,6 +39,9 @@
 // status; filtro por status/período/busca com relatório
 // rápido do resultado. Tudo no frontend sobre a lista que o
 // servidor já devolve (até 200 notas); sem backend novo.
+// Etapa 11: "+ Cadastrar NF-e" abre MODAL sobreposto (antes
+// abria um painel embutido abaixo da dobra e parecia que
+// nada tinha acontecido). Mesma lógica, só apresentação.
 // ============================================================
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -479,7 +482,17 @@ export default function NotasFiscaisPage() {
   // Etapa 9 (modelo SG): uma área só — abas Notas e
   // Configuração fiscal dentro de Notas Fiscais.
   const [aba, setAba] = useState<'notas' | 'configuracao'>('notas');
-  const [painelEmitir, setPainelEmitir] = useState(false);
+  const [modalCadastrar, setModalCadastrar] = useState(false);
+
+  // Esc fecha o modal de cadastrar NF-e.
+  useEffect(() => {
+    if (!modalCadastrar) return;
+    const aoTeclar = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setModalCadastrar(false);
+    };
+    window.addEventListener('keydown', aoTeclar);
+    return () => window.removeEventListener('keydown', aoTeclar);
+  }, [modalCadastrar]);
   // Etapa 10: topo modelo SG.
   const [dataInicial, setDataInicial] = useState('');
   const [dataFinal, setDataFinal] = useState('');
@@ -1240,7 +1253,7 @@ export default function NotasFiscaisPage() {
           type="button"
           onClick={() => {
             setAba('notas');
-            setPainelEmitir((v) => !v);
+            setModalCadastrar(true);
           }}
           className="min-h-11 inline-flex items-center gap-1.5 bg-emerald-800 hover:bg-emerald-900 text-white text-xs font-black uppercase tracking-wider px-4 rounded-xl transition-all shadow-sm sm:ml-auto"
         >
@@ -1508,26 +1521,6 @@ export default function NotasFiscaisPage() {
               ))}
             </div>
           </section>
-
-          {painelEmitir && (
-            <section className="bg-white border border-zinc-200 rounded-2xl p-5 shadow-sm space-y-3">
-              <h2 className={tituloSecaoClasse}>Cadastrar NF-e</h2>
-              <p className="text-sm text-zinc-600 font-medium">
-                A nota nasce de um <strong>pedido pago</strong> ou de um{' '}
-                <strong>orçamento aprovado</strong> convertido em pedido — os dados do cliente e
-                dos itens já vêm preenchidos, igual ao DAV do SG. Abra o pedido e toque em
-                “Emitir NF-e”: a conferência abre aqui, com Testar antes de transmitir.
-              </p>
-              <div className="flex flex-wrap gap-2">
-                <a href="/dashboard/orcamentos" className={botaoSecundario}>
-                  Ir para Orçamentos
-                </a>
-                <a href="/dashboard/site" className={botaoSecundario}>
-                  Ir para Pedidos (Gerenciar Site)
-                </a>
-              </div>
-            </section>
-          )}
 
 
       {!notaasConfigurada && (
@@ -2277,6 +2270,79 @@ export default function NotasFiscaisPage() {
         aoAdicionarLivre={adicionarItemLivreNota}
       />
         </>
+      )}
+
+      {/* Modal Cadastrar NF-e (Etapa 11): sobreposto, fecha no
+          X, clicando fora ou com Esc. */}
+      {modalCadastrar && (
+        <div
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-emerald-950/60 p-0 sm:p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Cadastrar NF-e"
+          onClick={() => setModalCadastrar(false)}
+        >
+          <div
+            className="w-full sm:max-w-lg bg-white rounded-t-3xl sm:rounded-3xl shadow-xl p-5 sm:p-6 space-y-4 max-h-[92dvh] overflow-y-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h2 className={tituloSecaoClasse}>Cadastrar NF-e</h2>
+                <p className="text-xs text-zinc-500 font-medium mt-0.5">
+                  Série {serie || '—'} · {ambiente === 'producao' ? 'Produção' : 'Homologação (teste, sem valor fiscal)'}
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-label="Fechar"
+                onClick={() => setModalCadastrar(false)}
+                className="min-h-11 min-w-11 inline-flex items-center justify-center rounded-xl border border-zinc-200 text-zinc-600 hover:bg-emerald-50 hover:text-emerald-900 transition-all shrink-0"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <p className="text-sm text-zinc-600 font-medium">
+              A nota nasce de um <strong>pedido pago</strong> ou de um{' '}
+              <strong>orçamento aprovado</strong> convertido em pedido — os dados do cliente e
+              dos itens já vêm preenchidos, igual ao DAV do SG. Abra o pedido e toque em
+              “Emitir NF-e”: a conferência abre aqui, com Testar antes de transmitir.
+            </p>
+            <div className="grid gap-2.5">
+              <a
+                href="/dashboard/orcamentos"
+                className="flex items-center justify-between gap-3 border border-zinc-200 rounded-2xl px-4 py-3.5 hover:border-emerald-300 hover:bg-emerald-50/60 transition-all"
+              >
+                <span>
+                  <span className="block text-sm font-black text-emerald-950">A partir de um orçamento</span>
+                  <span className="block text-xs text-zinc-500 font-medium mt-0.5">
+                    Orçamento aprovado, convertido em pedido, com cliente e itens preenchidos.
+                  </span>
+                </span>
+                <ChevronDown className="w-4 h-4 -rotate-90 text-zinc-400 shrink-0" />
+              </a>
+              <a
+                href="/dashboard/site"
+                className="flex items-center justify-between gap-3 border border-zinc-200 rounded-2xl px-4 py-3.5 hover:border-emerald-300 hover:bg-emerald-50/60 transition-all"
+              >
+                <span>
+                  <span className="block text-sm font-black text-emerald-950">A partir de um pedido pago</span>
+                  <span className="block text-xs text-zinc-500 font-medium mt-0.5">
+                    Pedidos em Gerenciar Site: abra o pedido e toque em “Emitir NF-e”.
+                  </span>
+                </span>
+                <ChevronDown className="w-4 h-4 -rotate-90 text-zinc-400 shrink-0" />
+              </a>
+            </div>
+            <button
+              type="button"
+              onClick={() => setModalCadastrar(false)}
+              className={`${botaoSecundario} w-full justify-center`}
+            >
+              Fechar
+            </button>
+          </div>
+        </div>
       )}
     </div>
   );
