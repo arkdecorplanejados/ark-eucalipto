@@ -1033,7 +1033,8 @@ function sanitizarAjustes(bruto: any): AjustesNota {
   const dc = grupo(fonte.dadosCadastrais, [
     ['naturezaOperacao', 60], ['dataSaidaEntrada', 30], ['tipoOperacao', 1],
     ['finalidade', 1], ['tipoImpressaoDanfe', 1], ['indicadorPresenca', 1],
-    ['processoEmissao', 1], ['intermediador', 1], ['contingencia', 1],
+    ['processoEmissao', 1], ['intermediador', 1], ['intermediadorCnpj', 18],
+    ['intermediadorIdCadastro', 60], ['contingencia', 1],
   ]);
   if (dc || fonte.dadosCadastrais?.consumidorFinal !== undefined || fonte.dadosCadastrais?.documentoReferenciado) {
     ajustes.dadosCadastrais = {
