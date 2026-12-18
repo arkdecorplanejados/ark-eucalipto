@@ -961,6 +961,90 @@ function sanitizarAjustes(bruto: any): AjustesNota {
   if (fonte.informacoesAdicionais !== undefined) {
     ajustes.informacoesAdicionais = String(fonte.informacoesAdicionais || '').slice(0, 500);
   }
+  // Etapa 13 — grupos das 8 etapas do SG: só campos conhecidos,
+  // com tetos; a limpeza fina/validação é de aplicarAjustesNota
+  // + testarNotaMontada (lib/notaFiscal.ts).
+  const texto = (v: any, max: number) => String(v ?? '').slice(0, max);
+  const grupo = (bruto: any, campos: [string, number][]) => {
+    if (!bruto || typeof bruto !== 'object') return undefined;
+    const limpo: any = {};
+    for (const [campo, max] of campos) {
+      if (bruto[campo] !== undefined) limpo[campo] = texto(bruto[campo], max);
+    }
+    return Object.keys(limpo).length ? limpo : undefined;
+  };
+  const dc = grupo(fonte.dadosCadastrais, [
+    ['naturezaOperacao', 60], ['dataSaidaEntrada', 30], ['tipoOperacao', 1],
+    ['finalidade', 1], ['tipoImpressaoDanfe', 1], ['indicadorPresenca', 1],
+    ['processoEmissao', 1], ['intermediador', 1], ['contingencia', 1],
+  ]);
+  if (dc || fonte.dadosCadastrais?.consumidorFinal !== undefined || fonte.dadosCadastrais?.documentoReferenciado) {
+    ajustes.dadosCadastrais = {
+      ...(dc || {}),
+      ...(typeof fonte.dadosCadastrais?.consumidorFinal === 'boolean'
+        ? { consumidorFinal: fonte.dadosCadastrais.consumidorFinal }
+        : {}),
+      ...(grupo(fonte.dadosCadastrais?.documentoReferenciado, [['tipo', 30], ['chave', 60], ['numero', 30]])
+        ? { documentoReferenciado: grupo(fonte.dadosCadastrais.documentoReferenciado, [['tipo', 30], ['chave', 60], ['numero', 30]]) }
+        : {}),
+    };
+  }
+  const vp = grupo(fonte.volumePeso, [['especie', 60], ['marca', 60], ['numeracao', 60]]);
+  if (vp || fonte.volumePeso?.quantidade !== undefined || fonte.volumePeso?.pesoBrutoKg !== undefined) {
+    ajustes.volumePeso = {
+      ...(vp || {}),
+      quantidade: Number(fonte.volumePeso?.quantidade) || 0,
+      pesoBrutoKg: Number(String(fonte.volumePeso?.pesoBrutoKg ?? '').replace(',', '.')) || 0,
+      pesoLiquidoKg: Number(String(fonte.volumePeso?.pesoLiquidoKg ?? '').replace(',', '.')) || 0,
+    };
+  }
+  const tr = grupo(fonte.transporte, [
+    ['modalidadeFrete', 1], ['transportadoraNome', 120], ['transportadoraDocumento', 20],
+    ['transportadoraIe', 20], ['transportadoraEndereco', 120], ['transportadoraCidade', 60],
+    ['transportadoraUf', 2], ['rntrc', 20], ['placa', 10], ['ufPlaca', 2],
+  ]);
+  if (tr || fonte.transporte?.valorServicoCentavos !== undefined) {
+    ajustes.transporte = {
+      ...(tr || {}),
+      valorServicoCentavos: Math.max(0, Math.round(Number(fonte.transporte?.valorServicoCentavos) || 0)),
+      valorPedagioCentavos: Math.max(0, Math.round(Number(fonte.transporte?.valorPedagioCentavos) || 0)),
+    };
+  }
+  const fin = grupo(fonte.financeiro, [['formaPagamento', 2], ['faturaNumero', 60]]);
+  if (fin || Array.isArray(fonte.financeiro?.parcelas)) {
+    ajustes.financeiro = {
+      ...(fin || {}),
+      parcelamentoQuantidade: Math.min(60, Math.max(0, Math.round(Number(fonte.financeiro?.parcelamentoQuantidade) || 0))),
+      faturaValorOriginalCentavos: Math.max(0, Math.round(Number(fonte.financeiro?.faturaValorOriginalCentavos) || 0)),
+      faturaDescontoCentavos: Math.max(0, Math.round(Number(fonte.financeiro?.faturaDescontoCentavos) || 0)),
+      parcelas: Array.isArray(fonte.financeiro?.parcelas)
+        ? fonte.financeiro.parcelas.slice(0, 60).map((parcela: any) => ({
+            numero: texto(parcela?.numero, 60),
+            vencimento: texto(parcela?.vencimento, 10),
+            valorCentavos: Math.max(0, Math.round(Number(parcela?.valorCentavos) || 0)),
+          }))
+        : [],
+    };
+  }
+  if (fonte.informacoesFisco !== undefined) {
+    ajustes.informacoesFisco = texto(fonte.informacoesFisco, 500);
+  }
+  ajustes.rtc = grupo(fonte.rtc, [
+    ['cst', 10], ['classificacaoTributaria', 10], ['aliquotaIbs', 10],
+    ['aliquotaCbs', 10], ['observacao', 500],
+  ]);
+  ajustes.agro = grupo(fonte.agro, [
+    ['guiaTransito', 60], ['defensivo', 120], ['pedidoCompra', 60], ['observacao', 500],
+  ]);
+  if (Array.isArray(fonte.autorizadosXml)) {
+    ajustes.autorizadosXml = fonte.autorizadosXml.slice(0, 10).map((doc: any) => texto(doc, 20));
+  }
+  const le = grupo(fonte.destinatario?.localEntrega, [
+    ['documento', 20], ['nome', 120], ['logradouro', 120], ['numero', 20],
+    ['complemento', 60], ['bairro', 60], ['cidade', 60], ['uf', 2],
+    ['cep', 12], ['codigoIbge', 10],
+  ]);
+  if (le && ajustes.destinatario) ajustes.destinatario.localEntrega = le;
   return ajustes;
 }
 
