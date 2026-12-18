@@ -573,6 +573,18 @@ export default function Pedidos() {
                       >
                         Cadastrar cliente
                       </a>
+                      {/* 🧾 Módulo Comercial — Etapa 4: emitir NF-e
+                          (só pedido pago ou de orçamento aprovado;
+                          abre a conferência com o botão Testar). */}
+                      {(['PAGAMENTO_CONFIRMADO', 'EM_PREPARO', 'PRONTO_RETIRADA', 'EM_ENTREGA', 'ENTREGUE'].includes(pedido.status) ||
+                        Boolean((pedido as any).orcamentoId)) && (
+                        <a
+                          href={`/dashboard/notas-fiscais?pedidoId=${pedido.id}`}
+                          className="inline-flex items-center gap-1.5 bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold min-h-11 px-4 py-2.5 rounded-xl transition-all shadow-sm"
+                        >
+                          Emitir NF-e
+                        </a>
+                      )}
                       <a
                         href={`/dashboard/romaneio/${pedido.id}`}
                         target="_blank"
