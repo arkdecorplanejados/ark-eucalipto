@@ -54,6 +54,10 @@
 // na cancelada (buscam o documento no backend, que guarda
 // o link da Notaas quando descoberto); aviso de consulta
 // reflete o status real (cancelada não volta "Autorizada").
+// Etapa 30: DANFE gerado no painel a partir dos dados da
+// nota autorizada/cancelada (a Notaas não expõe rota de
+// DANFE pela API — todas 404). Imprimir DANFE abre o
+// documento gerado, sem erro; XML continua da Notaas.
 // Etapa 24: botão Espelho na barra do modal (modelo SG) —
 // prévia visual da nota em formato DANFE de conferência, com
 // selo "ESPELHO — SEM VALOR FISCAL", impressão/PDF pelo
@@ -915,6 +919,415 @@ function EspelhoNota({
   );
 }
 
+// ------------------------------------------------------------
+// Etapa 30 — DANFE gerado no painel, a partir dos dados da
+// nota autorizada/cancelada (como os ERPs geram do XML).
+// A Notaas não expõe rota acessível de DANFE pela API (todas
+// 404, pdfUrl não vem no consolidado), então o botão
+// Imprimir DANFE abre este documento — sem erro para o
+// usuário. XML continua baixando da Notaas. Layout DANFE
+// retrato A4, impressão/PDF pelo navegador em área limpa.
+// ------------------------------------------------------------
+
+// Larguras dos símbolos Code 128 (0–106); o último é o stop.
+const CODE128_LARGURAS = [
+  '212222', '222122', '222221', '121223', '121322', '131222', '122213',
+  '122312', '132212', '221213', '221312', '231212', '112232', '122132',
+  '122231', '113222', '123122', '123221', '223211', '221132', '221231',
+  '213212', '223112', '312131', '311222', '321122', '321221', '312212',
+  '322112', '322211', '212123', '212321', '232121', '111323', '131123',
+  '131321', '112313', '132113', '132311', '211313', '231113', '231311',
+  '112133', '112331', '132131', '113123', '113321', '133121', '313121',
+  '211331', '231131', '213113', '213311', '213131', '311123', '311321',
+  '331121', '312113', '312311', '332111', '314111', '221411', '431111',
+  '111224', '111422', '121124', '121421', '141122', '141221', '112214',
+  '112412', '122114', '122411', '142112', '142211', '241211', '221114',
+  '413111', '241112', '134111', '111242', '121142', '121241', '114212',
+  '124112', '124211', '411212', '421112', '421211', '212141', '214121',
+  '412121', '111143', '111341', '131141', '114113', '114311', '411113',
+  '411311', '113141', '114131', '311141', '411131', '211412', '211214',
+  '211232', '2331112',
+];
+
+// Código de barras da chave de acesso em Code 128C (pares de
+// dígitos), o padrão do DANFE — SVG gerado aqui, sem lib.
+function CodigoBarrasChave({ chave }: { chave: string }) {
+  const digitos = String(chave || '').replace(/\D/g, '');
+  if (digitos.length !== 44) return null;
+  const valores: number[] = [];
+  for (let i = 0; i < 44; i += 2) valores.push(Number(digitos.slice(i, i + 2)));
+  const verificador =
+    (105 + valores.reduce((soma, valor, i) => soma + valor * (i + 1), 0)) % 103;
+  const simbolos = [105, ...valores, verificador, 106];
+  const barras: { x: number; largura: number }[] = [];
+  let x = 10; // zona de silêncio
+  for (const simbolo of simbolos) {
+    const padrao = CODE128_LARGURAS[simbolo];
+    for (let i = 0; i < padrao.length; i++) {
+      const largura = Number(padrao[i]);
+      if (i % 2 === 0) barras.push({ x, largura });
+      x += largura;
+    }
+  }
+  const larguraTotal = x + 10;
+  return (
+    <svg
+      viewBox={`0 0 ${larguraTotal} 44`}
+      className="h-11 w-full"
+      role="img"
+      aria-label={`Código de barras da chave de acesso ${digitos}`}
+      preserveAspectRatio="none"
+    >
+      <rect x={0} y={0} width={larguraTotal} height={44} fill="#fff" />
+      {barras.map((barra, i) => (
+        <rect key={i} x={barra.x} y={0} width={barra.largura} height={44} fill="#000" />
+      ))}
+    </svg>
+  );
+}
+
+function chaveFormatada(chave: string | null | undefined): string {
+  const digitos = String(chave || '').replace(/\D/g, '');
+  return digitos.replace(/(\d{4})(?=\d)/g, '$1 ') || '—';
+}
+
+function DanfeNota({ nota, aoFechar }: { nota: Nota; aoFechar: () => void }) {
+  const cancelada = nota.status === 'cancelada';
+  const homologacao = nota.ambiente !== 'producao';
+  const aj = nota.ajustes || {};
+  const dest = nota.destinatario || ({} as Nota['destinatario']);
+  const end = dest.endereco || ({} as Nota['destinatario']['endereco']);
+  const natureza =
+    aj.dadosCadastrais?.naturezaOperacao ||
+    (nota.naturezaTipo === 'VENDA_CONTRIBUINTE'
+      ? 'Venda a contribuinte'
+      : 'Venda ao usuário final');
+  const tipoOperacao = String(aj.dadosCadastrais?.tipoOperacao || '1');
+  const emissao = nota.autorizadaEm || nota.criadoEm;
+  const formaPagamento =
+    FORMA_PAGAMENTO_ROTULO[aj.financeiro?.formaPagamento || ''] ||
+    aj.financeiro?.formaPagamento ||
+    '—';
+  const parcelas: any[] = aj.financeiro?.parcelas || [];
+  const modalidadeFrete =
+    MODALIDADE_FRETE_ROTULO[aj.transporte?.modalidadeFrete || ''] ||
+    aj.transporte?.modalidadeFrete ||
+    (nota.freteCentavos > 0 ? 'Frete cobrado na nota' : '9 — Sem frete');
+
+  const caixa = 'border border-zinc-800';
+  const rotulo = 'text-[8px] font-bold uppercase tracking-wide text-zinc-600';
+  const valor = 'text-[11px] font-semibold leading-tight text-zinc-900';
+  const campo = (rot: string, conteudo: any, classe = '') => (
+    <div className={`px-1.5 py-1 ${classe}`}>
+      <p className={rotulo}>{rot}</p>
+      <p className={valor}>{conteudo || '—'}</p>
+    </div>
+  );
+  const tituloBloco = (texto: string) => (
+    <p className="border-b border-zinc-800 bg-zinc-100 px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider text-zinc-800">
+      {texto}
+    </p>
+  );
+
+  return (
+    <div className="fixed inset-0 z-[90] overflow-y-auto bg-emerald-950/70 p-3 backdrop-blur-sm sm:p-6">
+      <style>{`@media print {
+        @page { size: A4 portrait; margin: 8mm; }
+        body * { visibility: hidden !important; }
+        #danfe-nfe, #danfe-nfe * { visibility: visible !important; }
+        #danfe-nfe { position: absolute !important; inset: 0 !important; margin: 0 !important; box-shadow: none !important; width: 100% !important; }
+        .nao-imprimir { display: none !important; }
+      }`}</style>
+      <div className="mx-auto max-w-[820px]">
+        <div className="nao-imprimir mb-3 flex flex-wrap items-center gap-2">
+          <p className="min-w-40 flex-1 font-serif text-xl font-black text-white">
+            DANFE — NF-e {nota.numero || ''} · série {nota.serie || ''}
+          </p>
+          <button type="button" onClick={() => window.print()} className={botaoSecundario}>
+            <Printer className="h-4 w-4" /> Imprimir / salvar PDF
+          </button>
+          <button type="button" onClick={aoFechar} className={botaoSecundario}>
+            <X className="h-4 w-4" /> Fechar
+          </button>
+        </div>
+
+        <div id="danfe-nfe" className="relative overflow-hidden bg-white p-4 text-zinc-900 shadow-2xl sm:p-5">
+          {cancelada && (
+            <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center">
+              <p className="-rotate-[24deg] whitespace-nowrap border-4 border-red-700/50 px-6 py-2 text-4xl font-black uppercase tracking-widest text-red-700/50 sm:text-5xl">
+                Nota fiscal cancelada
+              </p>
+            </div>
+          )}
+          {homologacao && !cancelada && (
+            <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center">
+              <p className="-rotate-[24deg] whitespace-nowrap text-4xl font-black uppercase tracking-widest text-zinc-900/15 sm:text-5xl">
+                Sem valor fiscal
+              </p>
+            </div>
+          )}
+
+          <div className="relative space-y-2">
+            {/* Canhoto */}
+            <div className={`${caixa} flex flex-wrap items-center gap-x-4 gap-y-1 px-2 py-1.5 text-[10px]`}>
+              <span className="flex-1">
+                Recebemos de <strong>{EMITENTE_ARK.razaoSocial}</strong> os produtos
+                constantes da Nota Fiscal Eletrônica indicada ao lado.
+              </span>
+              <span>
+                NF-e nº <strong>{nota.numero || '—'}</strong> · Série{' '}
+                <strong>{nota.serie || '—'}</strong>
+              </span>
+            </div>
+
+            {/* Cabeçalho DANFE */}
+            <div className={`${caixa} grid sm:grid-cols-[1.4fr_0.7fr_1.4fr]`}>
+              <div className="border-b border-zinc-800 px-2 py-1.5 sm:border-b-0 sm:border-r">
+                <p className="text-base font-black leading-tight">{EMITENTE_ARK.nomeFantasia}</p>
+                <p className="text-[11px] font-semibold">{EMITENTE_ARK.razaoSocial}</p>
+                <p className="text-[10px] leading-snug text-zinc-700">
+                  {EMITENTE_ARK.endereco} · {EMITENTE_ARK.cidadeUf} · CEP {EMITENTE_ARK.cep}
+                </p>
+                <p className="text-[10px] text-zinc-700">
+                  CNPJ {EMITENTE_ARK.cnpj} · IE {EMITENTE_ARK.ie}
+                </p>
+              </div>
+              <div className="border-b border-zinc-800 px-2 py-1.5 text-center sm:border-b-0 sm:border-r">
+                <p className="text-xl font-black tracking-widest">DANFE</p>
+                <p className="text-[9px] leading-snug text-zinc-700">
+                  Documento Auxiliar da Nota Fiscal Eletrônica
+                </p>
+                <p className="mt-1 text-[10px]">
+                  {tipoOperacao === '0' ? '0 — Entrada' : '1 — Saída'}
+                </p>
+                <p className="text-[11px] font-bold">
+                  Nº {nota.numero || '—'} · Série {nota.serie || '—'}
+                </p>
+                <p className="text-[10px] text-zinc-700">Folha 1 de 1</p>
+              </div>
+              <div className="px-2 py-1.5">
+                <CodigoBarrasChave chave={nota.chaveAcesso || ''} />
+                <p className={rotulo}>Chave de acesso</p>
+                <p className="break-all text-[11px] font-bold tracking-wide">
+                  {chaveFormatada(nota.chaveAcesso)}
+                </p>
+                <p className="text-[9px] leading-snug text-zinc-700">
+                  Consulta de autenticidade no portal nacional da NF-e
+                  (www.nfe.fazenda.gov.br) ou no site da SEFAZ autorizadora.
+                </p>
+              </div>
+            </div>
+
+            <div className={`${caixa} grid sm:grid-cols-3`}>
+              {campo('Natureza da operação', natureza, 'border-b border-zinc-300 sm:border-b-0 sm:border-r')}
+              {campo(
+                'Protocolo de autorização',
+                nota.protocolo
+                  ? `${nota.protocolo}${nota.autorizadaEm ? ` · ${dataHora(nota.autorizadaEm)}` : ''}`
+                  : '—',
+                'border-b border-zinc-300 sm:border-b-0 sm:border-r'
+              )}
+              {campo('Data de emissão', emissao ? dataHora(emissao) : '—')}
+            </div>
+
+            {cancelada && (
+              <div className="border-2 border-red-700 px-2 py-1.5 text-[11px] text-red-900">
+                <strong>NOTA FISCAL CANCELADA</strong>
+                {nota.protocoloCancelamento
+                  ? ` · Protocolo de cancelamento ${nota.protocoloCancelamento}`
+                  : ''}
+                {nota.canceladaEm ? ` · ${dataHora(nota.canceladaEm)}` : ''}
+                {nota.justificativaCancelamento
+                  ? ` · Justificativa: ${nota.justificativaCancelamento}`
+                  : ''}
+              </div>
+            )}
+            {homologacao && (
+              <div className="border border-zinc-800 px-2 py-1 text-center text-[11px] font-black uppercase tracking-wider">
+                Ambiente de homologação — sem valor fiscal
+              </div>
+            )}
+
+            {/* Destinatário */}
+            <div className={caixa}>
+              {tituloBloco('Destinatário / Remetente')}
+              <div className="grid sm:grid-cols-3">
+                {campo(
+                  'Nome / Razão social',
+                  homologacao
+                    ? 'NF-E EMITIDA EM AMBIENTE DE HOMOLOGACAO - SEM VALOR FISCAL'
+                    : dest.nome,
+                  'sm:col-span-2 border-b border-zinc-300 sm:border-r'
+                )}
+                {campo('CPF/CNPJ', dest.documento, 'border-b border-zinc-300')}
+                {campo(
+                  'Endereço',
+                  [end.logradouro, end.numero, end.complemento].filter(Boolean).join(', '),
+                  'sm:col-span-2 border-b border-zinc-300 sm:border-r'
+                )}
+                {campo('Bairro', end.bairro, 'border-b border-zinc-300')}
+                {campo('Município', end.cidade, 'border-b border-zinc-300 sm:border-b-0 sm:border-r')}
+                {campo('UF / CEP', [end.uf, end.cep].filter(Boolean).join(' · '), 'border-b border-zinc-300 sm:border-b-0 sm:border-r')}
+                {campo('Inscrição estadual', dest.inscricaoEstadual || '—')}
+              </div>
+            </div>
+
+            {/* Fatura / pagamento */}
+            <div className={caixa}>
+              {tituloBloco('Fatura / Duplicatas')}
+              <div className="grid sm:grid-cols-3">
+                {campo('Forma de pagamento', formaPagamento, 'border-b border-zinc-300 sm:border-b-0 sm:border-r')}
+                {campo(
+                  'Parcelas',
+                  parcelas.length > 0
+                    ? parcelas
+                        .map(
+                          (p: any) =>
+                            `${p.numero || ''} ${p.vencimento ? dataHora(p.vencimento).slice(0, 10) : ''} ${reais(p.valorCentavos)}`.trim()
+                        )
+                        .join(' · ')
+                    : Number(aj.financeiro?.parcelamentoQuantidade) > 1
+                      ? `${aj.financeiro.parcelamentoQuantidade}x`
+                      : 'À vista',
+                  'border-b border-zinc-300 sm:border-b-0 sm:border-r'
+                )}
+                {campo('Valor total', reais(nota.totalCentavos))}
+              </div>
+            </div>
+
+            {/* Cálculo do imposto */}
+            <div className={caixa}>
+              {tituloBloco('Cálculo do imposto')}
+              <div className="grid grid-cols-2 sm:grid-cols-6">
+                {campo('Base de cálculo ICMS', reais(0), 'border-b border-r border-zinc-300 sm:border-b-0')}
+                {campo('Valor do ICMS', reais(0), 'border-b border-zinc-300 sm:border-b-0 sm:border-r')}
+                {campo('Valor dos produtos', reais(nota.subtotalCentavos), 'border-b border-r border-zinc-300 sm:border-b-0')}
+                {campo('Valor do frete', reais(nota.freteCentavos), 'border-b border-zinc-300 sm:border-b-0 sm:border-r')}
+                {campo('Desconto', reais(nota.descontoCentavos), 'border-r border-zinc-300')}
+                {campo('Valor total da nota', reais(nota.totalCentavos))}
+              </div>
+            </div>
+
+            {/* Transporte */}
+            <div className={caixa}>
+              {tituloBloco('Transportador / Volumes transportados')}
+              <div className="grid sm:grid-cols-3">
+                {campo('Modalidade do frete', modalidadeFrete, 'border-b border-zinc-300 sm:border-r')}
+                {campo(
+                  'Transportadora',
+                  aj.transporte?.transportadoraNome
+                    ? `${aj.transporte.transportadoraNome}${aj.transporte.transportadoraDocumento ? ` · ${aj.transporte.transportadoraDocumento}` : ''}`
+                    : '—',
+                  'border-b border-zinc-300 sm:border-r'
+                )}
+                {campo(
+                  'Placa / UF',
+                  [aj.transporte?.placa, aj.transporte?.ufPlaca].filter(Boolean).join(' · ') || '—',
+                  'border-b border-zinc-300'
+                )}
+                {campo(
+                  'Quantidade / espécie',
+                  [aj.volumePeso?.quantidade ? `${aj.volumePeso.quantidade} vol.` : '', aj.volumePeso?.especie]
+                    .filter(Boolean)
+                    .join(' · ') || '—',
+                  'border-b border-zinc-300 sm:border-b-0 sm:border-r'
+                )}
+                {campo(
+                  'Peso bruto',
+                  aj.volumePeso?.pesoBrutoKg ? `${aj.volumePeso.pesoBrutoKg} kg` : '—',
+                  'border-b border-zinc-300 sm:border-b-0 sm:border-r'
+                )}
+                {campo(
+                  'Peso líquido',
+                  aj.volumePeso?.pesoLiquidoKg ? `${aj.volumePeso.pesoLiquidoKg} kg` : '—'
+                )}
+              </div>
+            </div>
+
+            {/* Itens */}
+            <div className={caixa}>
+              {tituloBloco('Dados dos produtos / serviços')}
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[640px] text-left text-[10px]">
+                  <thead>
+                    <tr className="border-b border-zinc-800 text-[8px] font-black uppercase tracking-wide text-zinc-600">
+                      <th className="px-1.5 py-1">Código</th>
+                      <th className="px-1.5 py-1">Descrição</th>
+                      <th className="px-1.5 py-1">NCM</th>
+                      <th className="px-1.5 py-1">CSOSN</th>
+                      <th className="px-1.5 py-1">CFOP</th>
+                      <th className="px-1.5 py-1">Un.</th>
+                      <th className="px-1.5 py-1 text-right">Qtd.</th>
+                      <th className="px-1.5 py-1 text-right">Valor un.</th>
+                      <th className="px-1.5 py-1 text-right">Desconto</th>
+                      <th className="px-1.5 py-1 text-right">Valor total</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {(nota.itens || []).map((item: any, i: number) => (
+                      <tr key={i} className="border-b border-zinc-200 align-top">
+                        <td className="px-1.5 py-1">{item.produtoId || i + 1}</td>
+                        <td className="px-1.5 py-1 font-semibold">{item.descricao}</td>
+                        <td className="px-1.5 py-1">{item.ncm}</td>
+                        <td className="px-1.5 py-1">{item.csosn}</td>
+                        <td className="px-1.5 py-1">{item.cfop}</td>
+                        <td className="px-1.5 py-1">{item.unidade}</td>
+                        <td className="px-1.5 py-1 text-right">
+                          {Number(item.quantidade || 0).toLocaleString('pt-BR')}
+                        </td>
+                        <td className="px-1.5 py-1 text-right">{reais(item.precoCentavos)}</td>
+                        <td className="px-1.5 py-1 text-right">{reais(item.descontoCentavos)}</td>
+                        <td className="px-1.5 py-1 text-right font-bold">
+                          {reais(item.subtotalCentavos - (item.descontoCentavos || 0))}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            {/* Dados adicionais */}
+            <div className={caixa}>
+              {tituloBloco('Dados adicionais')}
+              <div className="grid sm:grid-cols-2">
+                <div className="px-1.5 py-1 sm:border-r sm:border-zinc-300">
+                  <p className={rotulo}>Informações complementares</p>
+                  <p className="whitespace-pre-wrap text-[10px] leading-snug">
+                    {[
+                      aj.informacoesAdicionais,
+                      cancelada && nota.justificativaCancelamento
+                        ? `Cancelamento: ${nota.justificativaCancelamento}`
+                        : '',
+                      nota.pedidoNumero ? `Pedido ${nota.pedidoNumero}` : '',
+                      nota.orcamentoNumero ? `Orçamento ${nota.orcamentoNumero}` : '',
+                    ]
+                      .filter(Boolean)
+                      .join('\n') || '—'}
+                  </p>
+                </div>
+                <div className="px-1.5 py-1">
+                  <p className={rotulo}>Reservado ao fisco</p>
+                  <p className="whitespace-pre-wrap text-[10px] leading-snug">
+                    {aj.informacoesFisco || '—'}
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            <p className="text-[9px] leading-snug text-zinc-600">
+              DANFE gerado pelo painel Ark Eucalipto a partir dos dados da NF-e
+              autorizada{cancelada ? ' e cancelada' : ''}. O documento fiscal é o
+              XML autorizado pela SEFAZ — confira a chave de acesso no portal
+              nacional da NF-e.
+            </p>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function NotasFiscaisPage() {
   const [carregando, setCarregando] = useState(true);
   const [erroLista, setErroLista] = useState(false);
@@ -980,6 +1393,7 @@ export default function NotasFiscaisPage() {
   const [menuConfAberto, setMenuConfAberto] = useState(true);
   const [menuEdicaoAberto, setMenuEdicaoAberto] = useState(true);
   const [espelhoAberto, setEspelhoAberto] = useState(false); // Etapa 24
+  const [danfeAberta, setDanfeAberta] = useState<Nota | null>(null); // Etapa 30
   useEffect(() => {
     if (window.innerWidth < 1024) {
       setMenuConfAberto(false);
@@ -1373,11 +1787,11 @@ export default function NotasFiscaisPage() {
     }
   }
 
-  // Etapa 26: DANFE/XML pelo backend (link público salvo ou
-  // download autenticado na Notaas). O botão existe sempre
-  // na autorizada/cancelada — antes sumia quando a Notaas
-  // não devolvia link na resposta.
-  async function baixarDocumento(nota: Nota, tipo: 'danfe' | 'xml') {
+  // Etapa 26: XML pelo backend (link público salvo ou
+  // download autenticado na Notaas). Etapa 30: o DANFE é
+  // gerado no painel (DanfeNota) — a Notaas não tem rota
+  // acessível de DANFE pela API.
+  async function baixarDocumento(nota: Nota, tipo: 'xml') {
     setAcaoEmCurso(`documento-${tipo}-${nota.id}`);
     setAviso(null);
     try {
@@ -1393,13 +1807,12 @@ export default function NotasFiscaisPage() {
         const bytes = new Uint8Array(binario.length);
         for (let i = 0; i < binario.length; i++) bytes[i] = binario.charCodeAt(i);
         const blob = new Blob([bytes], {
-          type: dados.contentType || (tipo === 'danfe' ? 'application/pdf' : 'application/xml'),
+          type: dados.contentType || 'application/xml',
         });
         const url = URL.createObjectURL(blob);
         const link = document.createElement('a');
         link.href = url;
-        link.download = dados.nomeArquivo || `NFe.${tipo === 'danfe' ? 'pdf' : 'xml'}`;
-        if (tipo === 'danfe') link.target = '_blank';
+        link.download = dados.nomeArquivo || 'NFe.xml';
         link.click();
         setTimeout(() => URL.revokeObjectURL(url), 60000);
       } else {
@@ -2707,8 +3120,7 @@ export default function NotasFiscaisPage() {
                             </button>
                             <button
                               type="button"
-                              onClick={() => baixarDocumento(nota, 'danfe')}
-                              disabled={acaoEmCurso !== null}
+                              onClick={() => setDanfeAberta(nota)}
                               className={botaoSecundario}
                             >
                               <Printer className="w-4 h-4" /> DANFE
@@ -3257,16 +3669,10 @@ export default function NotasFiscaisPage() {
                         <>
                           <button
                             type="button"
-                            onClick={() => baixarDocumento(nota, 'danfe')}
-                            disabled={acaoEmCurso !== null}
+                            onClick={() => setDanfeAberta(nota)}
                             className={botaoPrimario}
                           >
-                            {acaoEmCurso === `documento-danfe-${nota.id}` ? (
-                              <Loader2 className="w-4 h-4 animate-spin" />
-                            ) : (
-                              <Printer className="w-4 h-4" />
-                            )}{' '}
-                            Imprimir DANFE
+                            <Printer className="w-4 h-4" /> Imprimir DANFE
                           </button>
                           <button
                             type="button"
@@ -3411,6 +3817,10 @@ export default function NotasFiscaisPage() {
           })
         )}
       </section>
+
+      {danfeAberta && (
+        <DanfeNota nota={danfeAberta} aoFechar={() => setDanfeAberta(null)} />
+      )}
 
       <SelecaoProdutoModal
         aberto={selecaoAberta}
