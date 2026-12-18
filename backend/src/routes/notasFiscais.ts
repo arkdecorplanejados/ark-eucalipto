@@ -1,0 +1,36 @@
+import { Router } from 'express';
+import { autenticarAdmin } from '../middleware/auth.js';
+import {
+  cancelarNota,
+  cartaCorrecaoNota,
+  conferirPedido,
+  consultarNota,
+  detalheNota,
+  emitirNota,
+  listarNotas,
+  reenviarNota,
+  testarNota,
+  webhookNotaas,
+} from '../controllers/notasFiscaisController.js';
+
+// 🧾 Notas Fiscais — emissão NF-e via Notaas (Etapa 4).
+// Tudo somente admin, exceto o webhook da Notaas (assinado
+// por HMAC quando NOTAAS_WEBHOOK_SECRET existe; sem segredo,
+// ele só dispara a reconsulta do estado na Notaas).
+const router = Router();
+
+router.post('/webhook/notaas', webhookNotaas);
+
+router.use(autenticarAdmin);
+
+router.get('/', listarNotas);
+router.get('/pedido/:pedidoId', conferirPedido);
+router.post('/testar', testarNota);
+router.post('/emitir', emitirNota);
+router.get('/:id', detalheNota);
+router.post('/:id/consultar', consultarNota);
+router.post('/:id/cancelar', cancelarNota);
+router.post('/:id/carta-correcao', cartaCorrecaoNota);
+router.post('/:id/reenviar', reenviarNota);
+
+export default router;
