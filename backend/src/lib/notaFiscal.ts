@@ -354,6 +354,10 @@ export interface AjustesNota {
     endereco?: Partial<NotaMontada['destinatario']['endereco']>;
   };
   itens?: {
+    // Etapa 6: produtoId presente = item escolhido no modal de
+    // seleção; a lista enviada é a lista FINAL da nota (dá para
+    // adicionar e remover itens antes de transmitir).
+    produtoId?: string;
     descricao?: string;
     cfop?: string;
     quantidade?: number;
@@ -372,7 +376,11 @@ const centavosLimpos = (v: unknown): number =>
 // Aplica os ajustes sobre a nota montada e recalcula os
 // totais (subtotal dos itens, desconto rateado, total).
 // Não valida: quem valida é testarNotaMontada, logo depois.
-export function aplicarAjustesNota(nota: NotaMontada, ajustes: AjustesNota | null | undefined): NotaMontada {
+export function aplicarAjustesNota(
+  nota: NotaMontada,
+  ajustes: AjustesNota | null | undefined,
+  fiscais?: Map<string, FiscalProduto>
+): NotaMontada {
   if (!ajustes || typeof ajustes !== 'object') return nota;
   const resultado: NotaMontada = {
     ...nota,
@@ -422,21 +430,55 @@ export function aplicarAjustesNota(nota: NotaMontada, ajustes: AjustesNota | nul
   }
 
   if (Array.isArray(ajustes.itens)) {
-    ajustes.itens.forEach((ajuste, indice) => {
-      const item = resultado.itens[indice];
-      if (!item || !ajuste || typeof ajuste !== 'object') return;
-      if (ajuste.descricao !== undefined) {
-        item.descricao = textoLimpo(ajuste.descricao, 120) || item.descricao;
-      }
-      if (ajuste.cfop !== undefined) item.cfop = somenteDigitos(ajuste.cfop).slice(0, 4);
-      if (ajuste.quantidade !== undefined) {
-        item.quantidade = Math.max(0, Number(ajuste.quantidade) || 0);
-      }
-      if (ajuste.precoCentavos !== undefined) {
-        item.precoCentavos = centavosLimpos(ajuste.precoCentavos);
-      }
-      item.subtotalCentavos = Math.round(item.quantidade * item.precoCentavos);
-    });
+    // Etapa 6: a lista de ajustes é a lista FINAL de itens —
+    // permite adicionar (modal de seleção) e remover itens.
+    // Item com produtoId usa o fiscal salvo do produto; sem
+    // produtoId na mesma posição, mantém o fiscal do item
+    // original; item novo livre usa o padrão de madeira.
+    const ufDest = (resultado.destinatario.endereco.uf || '').toUpperCase();
+    resultado.itens = ajustes.itens
+      .filter((ajuste) => ajuste && typeof ajuste === 'object')
+      .map((ajuste, indice) => {
+        const original = nota.itens[indice];
+        const produtoId = textoLimpo(ajuste.produtoId, 80);
+        const fiscalSalvo = produtoId ? fiscais?.get(produtoId) : undefined;
+        const fiscal = fiscalSalvo || fiscalProdutoPadrao(produtoId || 'item-livre');
+        const manterOriginal = !produtoId && original;
+        const quantidade =
+          ajuste.quantidade !== undefined
+            ? Math.max(0, Number(ajuste.quantidade) || 0)
+            : original?.quantidade || 0;
+        const precoCentavos =
+          ajuste.precoCentavos !== undefined
+            ? centavosLimpos(ajuste.precoCentavos)
+            : original?.precoCentavos || 0;
+        return {
+          produtoId: produtoId || original?.produtoId || '',
+          codigo: produtoId || original?.codigo || `ITEM-${indice + 1}`,
+          descricao:
+            textoLimpo(ajuste.descricao, 120) || original?.descricao || 'Produto',
+          ncm: manterOriginal ? original.ncm : fiscal.ncm,
+          cfop:
+            somenteDigitos(ajuste.cfop).slice(0, 4) ||
+            (manterOriginal
+              ? original.cfop
+              : ufDest && ufDest !== 'BA'
+                ? fiscal.cfopForaUf
+                : fiscal.cfopDentroUf),
+          csosn: manterOriginal ? original.csosn : fiscal.csosn,
+          origem: manterOriginal ? original.origem : fiscal.origem,
+          unidade: manterOriginal ? original.unidade : fiscal.unidade,
+          quantidade,
+          precoCentavos,
+          descontoCentavos: 0,
+          subtotalCentavos: Math.round(quantidade * precoCentavos),
+          pisCst: manterOriginal ? original.pisCst : fiscal.pisCst,
+          cofinsCst: manterOriginal ? original.cofinsCst : fiscal.cofinsCst,
+          fiscalConfigurado: manterOriginal
+            ? original.fiscalConfigurado
+            : Boolean(fiscalSalvo),
+        };
+      });
   }
 
   if (ajustes.descontoCentavos !== undefined) {
