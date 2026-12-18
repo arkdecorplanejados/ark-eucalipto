@@ -679,6 +679,35 @@ export const consultarNota = async (req: Request, res: Response): Promise<void> 
     const atual: any = snap.data();
     const consulta = await consultarNfeNotaas(atual.notaasInvoiceId || id);
     if (!consulta.ok) {
+      // Etapa 17: nota "transmitindo" que a Notaas não conhece
+      // (404 pela referência, sem invoiceId/chave) nunca chegou
+      // lá — foi o caso do host errado. Devolve para rascunho
+      // para poder testar/transmitir de novo, com histórico.
+      if (
+        consulta.httpStatus === 404 &&
+        atual.status === 'transmitindo' &&
+        !atual.notaasInvoiceId &&
+        !atual.chaveAcesso
+      ) {
+        const historico = [
+          ...(atual.historico || []),
+          entradaHistorico(
+            'CONSULTA',
+            'Nota não localizada na Notaas (HTTP 404): a transmissão anterior não chegou ao provedor. Voltou para rascunho.',
+            req
+          ),
+        ];
+        await db.collection(COLECAO).doc(id).set(
+          { status: 'rascunho', historico, atualizadoEm: agora() },
+          { merge: true }
+        );
+        res.status(200).json({
+          nota: resumoNota({ id, ...atual, status: 'rascunho', historico }),
+          aviso:
+            'A Notaas não tem esta nota (HTTP 404): a transmissão anterior não chegou lá. Ela voltou para rascunho — pode testar e transmitir de novo.',
+        });
+        return;
+      }
       res.status(502).json({ error: consulta.erro || 'A Notaas recusou a operação.', nota: resumoNota({ id, ...atual }) });
       return;
     }
