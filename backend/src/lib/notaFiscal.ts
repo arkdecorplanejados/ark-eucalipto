@@ -250,8 +250,12 @@ export function testarNotaMontada(
   const avisos: string[] = [];
   const dest = nota.destinatario;
 
-  const elegibilidade = pedidoPodeEmitirNfe(pedido);
-  if (!elegibilidade.pode) erros.push(elegibilidade.motivo || 'Pedido não pode emitir NF-e.');
+  // Etapa 12: nota avulsa (sem pedido) não passa pela
+  // elegibilidade do pedido — vale o preenchimento manual.
+  if (pedido) {
+    const elegibilidade = pedidoPodeEmitirNfe(pedido);
+    if (!elegibilidade.pode) erros.push(elegibilidade.motivo || 'Pedido não pode emitir NF-e.');
+  }
 
   if (!dest.nome || dest.nome.length < 2) erros.push('Destinatário sem nome. Complete o cadastro do cliente.');
   if (dest.tipo === 'PF' && !cpfValido(dest.documento)) {
@@ -280,7 +284,7 @@ export function testarNotaMontada(
     erros.push('Código IBGE do município do cliente deve ter 7 dígitos.');
   }
 
-  if (!nota.itens.length) erros.push('Pedido sem itens.');
+  if (!nota.itens.length) erros.push('Nota sem itens. Adicione pelo menos um produto.');
   nota.itens.forEach((item, i) => {
     const rotulo = `Item ${i + 1} (${item.descricao})`;
     if (item.ncm.length !== 8) erros.push(`${rotulo}: NCM deve ter 8 dígitos (tela Fiscal).`);
@@ -302,11 +306,11 @@ export function testarNotaMontada(
 
   const somaItens = nota.itens.reduce((s, i) => s + i.subtotalCentavos, 0);
   if (somaItens !== nota.subtotalCentavos) {
-    erros.push('Subtotal dos itens não bate com o subtotal do pedido.');
+    erros.push('Subtotal dos itens não bate com o subtotal da nota.');
   }
   const totalCalculado = nota.subtotalCentavos - nota.descontoCentavos + nota.freteCentavos;
   if (totalCalculado !== nota.totalCentavos) {
-    erros.push('Total da nota (itens - desconto + frete) não bate com o total do pedido.');
+    erros.push('Total da nota (itens - desconto + frete) não fecha.');
   }
   if (!(nota.totalCentavos > 0)) erros.push('Total da nota zerado ou negativo.');
   if (pedido?.freteACombinar) {
@@ -511,6 +515,65 @@ export function aplicarAjustesNota(
   resultado.totalCentavos =
     resultado.subtotalCentavos - resultado.descontoCentavos + resultado.freteCentavos;
   return resultado;
+}
+
+
+// ------------------------------------------------------------
+// Etapa 12 — nota avulsa (Cadastrar NF-e direto no
+// formulário, modelo SG): monta a nota do zero a partir dos
+// ajustes preenchidos na tela (destinatário manual ou cliente
+// cadastrado, itens do modal de seleção, desconto/frete).
+// Reaproveita aplicarAjustesNota sobre uma base vazia, então
+// fiscal por produto, rateio e totais seguem as mesmas regras.
+// ------------------------------------------------------------
+export function montarNotaAvulsa(
+  empresa: ConfigFiscalEmpresa,
+  fiscais: Map<string, FiscalProduto>,
+  ajustes: AjustesNota | null | undefined
+): NotaMontada {
+  const base: NotaMontada = {
+    ambiente: empresa.ambienteNfe === 'producao' ? 'producao' : 'homologacao',
+    serie: empresa.serieNfe,
+    naturezaOperacao: 'VENDA DE MERCADORIA ADQUIRIDA OU RECEBIDA DE TERCEIROS',
+    naturezaTipo: 'VENDA_USUARIO_FINAL',
+    consumidorFinal: true,
+    destinatario: {
+      nome: '',
+      documento: '',
+      tipo: null,
+      indicadorIe: '9',
+      inscricaoEstadual: null,
+      email: null,
+      telefone: null,
+      endereco: {
+        logradouro: '',
+        numero: '',
+        complemento: '',
+        bairro: '',
+        cidade: '',
+        uf: '',
+        cep: '',
+        codigoIbge: '',
+      },
+    },
+    itens: [],
+    subtotalCentavos: 0,
+    descontoCentavos: 0,
+    freteCentavos: 0,
+    totalCentavos: 0,
+    meioPagamento: '99',
+    informacoesAdicionais: empresa.informacoesAdicionaisPadrao || '',
+  };
+  const nota = aplicarAjustesNota(base, ajustes, fiscais);
+  // Natureza pelo destinatário quando o formulário não força:
+  // PJ com IE = contribuinte; resto = usuário final.
+  if (!ajustes?.naturezaTipo) {
+    const contribuinte =
+      nota.destinatario.tipo === 'PJ' && Boolean(nota.destinatario.inscricaoEstadual);
+    nota.naturezaTipo = contribuinte ? 'VENDA_CONTRIBUINTE' : 'VENDA_USUARIO_FINAL';
+    nota.consumidorFinal = !contribuinte;
+  }
+  return nota;
 }
 
 // Converte a nota montada no payload da Notaas (centavos ->
