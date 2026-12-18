@@ -29,6 +29,9 @@
 // criação (conferência) e na edição; no celular o menu vira
 // gaveta lateral, no desktop coluna fixa que acompanha a
 // rolagem (sticky corrigido).
+// Etapa 8: redesign visual no padrão da tela Fiscal —
+// serifada verde-escura nos títulos, paleta única, selo de
+// homologação calmo e listagem respirável. Só apresentação.
 // ============================================================
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -139,19 +142,32 @@ interface Conferencia {
 
 const STATUS_ROTULO: Record<string, { texto: string; classe: string }> = {
   rascunho: { texto: 'Rascunho', classe: 'bg-zinc-100 text-zinc-700' },
-  testada: { texto: 'Testada', classe: 'bg-sky-100 text-sky-800' },
-  transmitindo: { texto: 'Transmitindo', classe: 'bg-amber-100 text-amber-800' },
+  testada: { texto: 'Testada', classe: 'bg-emerald-50 text-emerald-800' },
+  transmitindo: { texto: 'Transmitindo', classe: 'bg-zinc-100 text-zinc-700' },
   autorizada: { texto: 'Autorizada', classe: 'bg-emerald-100 text-emerald-800' },
-  rejeitada: { texto: 'Rejeitada', classe: 'bg-red-100 text-red-800' },
+  rejeitada: { texto: 'Rejeitada', classe: 'bg-red-50 text-red-700' },
   cancelada: { texto: 'Cancelada', classe: 'bg-zinc-200 text-zinc-600' },
 };
 
 const inputClasse =
   'w-full min-h-11 px-3 py-2.5 rounded-xl border border-zinc-200 bg-white text-base sm:text-sm text-zinc-800 outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100';
+// Etapa 8 — redesign visual no padrão da tela Fiscal: títulos
+// em serifada verde-escura, verde-escuro como ação principal,
+// selos calmos e respiro generoso. Só apresentação; nenhuma
+// lógica, handler ou chamada de API muda.
+const tituloPaginaClasse =
+  'font-serif text-2xl font-black text-emerald-950 tracking-tight';
+const tituloSecaoClasse = 'font-serif text-lg font-black text-emerald-950';
+const rotuloClasse =
+  'block text-[11px] font-black uppercase tracking-wider text-zinc-500 mb-1';
 const botaoPrimario =
-  'min-h-11 inline-flex items-center justify-center gap-1.5 bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 text-white text-xs font-black uppercase tracking-wider px-4 rounded-xl transition-all shadow-sm';
+  'min-h-11 inline-flex items-center justify-center gap-1.5 bg-emerald-800 hover:bg-emerald-900 disabled:opacity-50 text-white text-xs font-black uppercase tracking-wider px-4 rounded-xl transition-all shadow-sm';
 const botaoSecundario =
-  'min-h-11 inline-flex items-center justify-center gap-1.5 bg-white border border-zinc-200 hover:bg-zinc-100 disabled:opacity-50 text-zinc-700 text-xs font-bold px-4 rounded-xl transition-all';
+  'min-h-11 inline-flex items-center justify-center gap-1.5 bg-white border border-zinc-200 hover:bg-emerald-50 hover:border-emerald-200 disabled:opacity-50 text-zinc-700 text-xs font-bold px-4 rounded-xl transition-all';
+// Destrutivo discreto: neutro em repouso, vermelho só no hover
+// (a confirmação continua vermelha, de propósito).
+const botaoDiscreto =
+  'min-h-11 inline-flex items-center justify-center gap-1.5 bg-white border border-zinc-200 hover:border-red-200 hover:bg-red-50 hover:text-red-700 disabled:opacity-50 text-zinc-600 text-xs font-bold px-4 rounded-xl transition-all';
 
 function reais(centavos: number | null | undefined): string {
   return (Number(centavos || 0) / 100).toLocaleString('pt-BR', {
@@ -176,14 +192,27 @@ function dataHora(valor: string | null | undefined): string {
   return Number.isNaN(d.getTime()) ? '' : d.toLocaleString('pt-BR');
 }
 
-function SeloAmbiente({ ambiente }: { ambiente: string }) {
+function SeloAmbiente({
+  ambiente,
+  discreto = false,
+}: {
+  ambiente: string;
+  discreto?: boolean;
+}) {
+  const tamanho = discreto
+    ? 'text-[10px] px-2 py-0.5'
+    : 'text-[11px] px-2.5 py-1';
   return ambiente === 'producao' ? (
-    <span className="inline-flex items-center gap-1 text-[11px] font-black uppercase tracking-wider bg-red-600 text-white px-2.5 py-1 rounded-full">
+    <span
+      className={`inline-flex items-center gap-1 font-black uppercase tracking-wider bg-red-600 text-white rounded-full ${tamanho}`}
+    >
       Produção — nota valendo
     </span>
   ) : (
-    <span className="inline-flex items-center gap-1 text-[11px] font-black uppercase tracking-wider bg-amber-400 text-amber-950 px-2.5 py-1 rounded-full">
-      Homologação — teste, sem valor fiscal
+    <span
+      className={`inline-flex items-center gap-1 font-bold uppercase tracking-wider bg-zinc-100 border border-zinc-200 text-zinc-500 rounded-full ${tamanho}`}
+    >
+      Homologação · teste
     </span>
   );
 }
@@ -221,8 +250,8 @@ function MenuEtapas({
           onClick={() => aoIr(etapa.id)}
           className={`min-h-11 w-full inline-flex items-center gap-2 text-left text-[11px] font-black uppercase tracking-wider px-3 rounded-xl transition-all ${
             ativa === etapa.id
-              ? 'bg-emerald-700 text-white shadow-sm'
-              : 'bg-white border border-zinc-200 text-zinc-600 hover:bg-zinc-50'
+              ? 'bg-emerald-900 text-white shadow-sm'
+              : 'bg-white border border-zinc-200 text-zinc-600 hover:bg-emerald-50 hover:border-emerald-200'
           }`}
         >
           <span
@@ -253,7 +282,7 @@ function BotaoHamburguerEtapas({
       aria-expanded={aberto}
       aria-label={aberto ? 'Fechar menu de etapas da nota' : 'Abrir menu de etapas da nota'}
       title="Etapas de preenchimento da nota"
-      className="min-h-11 inline-flex items-center gap-2 bg-white border border-zinc-200 hover:bg-zinc-100 text-zinc-700 text-xs font-black uppercase tracking-wider px-3 rounded-xl transition-all"
+      className="min-h-11 inline-flex items-center gap-2 bg-white border border-zinc-200 hover:bg-emerald-50 hover:border-emerald-200 text-zinc-700 text-xs font-black uppercase tracking-wider px-3 rounded-xl transition-all"
     >
       {aberto ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
       Etapas
@@ -329,15 +358,15 @@ function SecaoEtapa({
   children: React.ReactNode;
 }) {
   return (
-    <section id={id} className="scroll-mt-24 space-y-3">
-      <h4 className="flex items-center gap-2 text-xs font-black uppercase tracking-wider text-zinc-700">
+    <section id={id} className="scroll-mt-24 space-y-4">
+      <h4 className="flex items-center gap-2.5 font-serif text-base font-black text-emerald-950">
         <span
           className={`w-2.5 h-2.5 rounded-full ${ok ? 'bg-emerald-500' : 'bg-red-500'}`}
           title={ok ? 'Seção completa' : 'Alguns campos são obrigatórios'}
         />
         {titulo}
         {!ok && (
-          <span className="text-[11px] font-bold normal-case tracking-normal text-red-600">
+          <span className="text-[11px] font-sans font-medium text-red-600">
             alguns campos são obrigatórios
           </span>
         )}
@@ -851,11 +880,16 @@ export default function NotasFiscaisPage() {
   const transmitindo = conferencia?.notasExistentes.some((n) => n.status === 'transmitindo');
 
   return (
-    <div className="max-w-5xl mx-auto px-4 py-6 space-y-5">
+    <div className="max-w-5xl mx-auto px-4 py-6 space-y-6">
       <div className="flex flex-wrap items-center gap-3">
-        <h1 className="text-xl font-black text-zinc-900 flex items-center gap-2">
-          <FileText className="w-6 h-6 text-emerald-700" /> Notas Fiscais
-        </h1>
+        <div className="min-w-0">
+          <h1 className={`${tituloPaginaClasse} flex items-center gap-2.5`}>
+            <FileText className="w-6 h-6 text-emerald-800 shrink-0" /> Notas Fiscais
+          </h1>
+          <p className="text-xs text-zinc-500 font-medium mt-0.5">
+            Emissão de NF-e do pátio · testar antes de transmitir
+          </p>
+        </div>
         <SeloAmbiente ambiente={ambiente} />
         <span className="text-xs font-bold text-zinc-500">Série {serie || '—'}</span>
         <button type="button" onClick={carregar} className={`${botaoSecundario} ml-auto`}>
@@ -864,8 +898,8 @@ export default function NotasFiscaisPage() {
       </div>
 
       {!notaasConfigurada && (
-        <div className="flex gap-2 bg-amber-50 border border-amber-200 text-amber-900 text-sm font-medium rounded-2xl px-4 py-3">
-          <AlertTriangle className="w-5 h-5 flex-shrink-0" />
+        <div className="flex gap-2.5 bg-white border border-zinc-200 text-zinc-700 text-sm font-medium rounded-2xl px-4 py-3.5 shadow-sm">
+          <AlertTriangle className="w-5 h-5 flex-shrink-0 text-amber-600" />
           <span>
             A chave da Notaas ainda não está no servidor: o botão <strong>Testar</strong> funciona,
             mas <strong>Transmitir</strong> fica bloqueado até criar a conta grátis, cadastrar o CNPJ
@@ -885,13 +919,13 @@ export default function NotasFiscaisPage() {
       )}
 
       {conferencia && (
-        <section className="bg-white border border-zinc-200 rounded-2xl p-4 sm:p-5 space-y-4 shadow-sm">
+        <section className="bg-white border border-zinc-200 rounded-2xl p-5 sm:p-6 space-y-5 shadow-sm">
           <div className="flex flex-wrap items-center gap-3">
             <BotaoHamburguerEtapas
               aberto={menuConfAberto}
               aoAlternar={() => setMenuConfAberto((v) => !v)}
             />
-            <h2 className="text-base font-black text-zinc-900">
+            <h2 className={tituloSecaoClasse}>
               Conferência — pedido {conferencia.pedido.numero || conferencia.pedido.id}
             </h2>
             <SeloAmbiente ambiente={conferencia.nota.ambiente} />
@@ -908,7 +942,7 @@ export default function NotasFiscaisPage() {
           <div
             className={`grid gap-4 ${menuConfAberto ? 'lg:grid-cols-[1fr_210px]' : ''}`}
           >
-            <div className="space-y-6 min-w-0">
+            <div className="space-y-8 min-w-0">
               <SecaoEtapa id="conf-dados" titulo="Dados da nota" ok={etapasConferencia[0]?.ok ?? true}>
                 <p className="text-sm text-zinc-700">
                   Natureza:{' '}
@@ -945,24 +979,24 @@ export default function NotasFiscaisPage() {
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
-                <tr className="text-left text-[11px] uppercase tracking-wider text-zinc-500 border-b border-zinc-200">
-                  <th className="py-2 pr-2">Item</th>
-                  <th className="py-2 pr-2">NCM</th>
-                  <th className="py-2 pr-2">CFOP</th>
-                  <th className="py-2 pr-2">CSOSN</th>
+                <tr className="text-left text-[11px] font-black uppercase tracking-wider text-zinc-500 border-b border-zinc-200">
+                  <th className="py-2.5 pr-3">Item</th>
+                  <th className="py-2.5 pr-3">NCM</th>
+                  <th className="py-2.5 pr-3">CFOP</th>
+                  <th className="py-2.5 pr-3">CSOSN</th>
                   <th className="py-2 pr-2 text-right">Qtd</th>
-                  <th className="py-2 text-right">Total</th>
+                  <th className="py-2.5 text-right">Total</th>
                 </tr>
               </thead>
               <tbody>
                 {conferencia.nota.itens.map((item, i) => (
                   <tr key={i} className="border-b border-zinc-100">
-                    <td className="py-2 pr-2 font-medium">{item.descricao}</td>
-                    <td className="py-2 pr-2">{item.ncm}</td>
-                    <td className="py-2 pr-2">{item.cfop}</td>
-                    <td className="py-2 pr-2">{item.csosn}</td>
+                    <td className="py-3 pr-3 font-medium text-zinc-800">{item.descricao}</td>
+                    <td className="py-3 pr-3 text-zinc-600">{item.ncm}</td>
+                    <td className="py-3 pr-3 text-zinc-600">{item.cfop}</td>
+                    <td className="py-3 pr-3 text-zinc-600">{item.csosn}</td>
                     <td className="py-2 pr-2 text-right">{item.quantidade} {item.unidade}</td>
-                    <td className="py-2 text-right">{reais(item.subtotalCentavos - item.descontoCentavos)}</td>
+                    <td className="py-3 text-right font-medium text-zinc-800">{reais(item.subtotalCentavos - item.descontoCentavos)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -980,8 +1014,8 @@ export default function NotasFiscaisPage() {
           </p>
 
           {conferencia.teste.erros.length > 0 && (
-            <div className="bg-red-50 border border-red-200 rounded-2xl px-4 py-3 space-y-1">
-              <p className="text-sm font-black text-red-800 flex items-center gap-1.5">
+            <div className="bg-red-50/70 border border-red-100 rounded-2xl px-4 py-3.5 space-y-1.5">
+              <p className="font-serif text-base font-black text-red-900 flex items-center gap-1.5">
                 <AlertCircle className="w-4 h-4" /> Erros — corrija antes de transmitir
               </p>
               {conferencia.teste.erros.map((erro, i) => (
@@ -990,12 +1024,12 @@ export default function NotasFiscaisPage() {
             </div>
           )}
           {conferencia.teste.avisos.length > 0 && (
-            <div className="bg-amber-50 border border-amber-200 rounded-2xl px-4 py-3 space-y-1">
-              <p className="text-sm font-black text-amber-900 flex items-center gap-1.5">
+            <div className="bg-zinc-50 border border-zinc-200 rounded-2xl px-4 py-3.5 space-y-1.5">
+              <p className="font-serif text-base font-black text-emerald-950 flex items-center gap-1.5">
                 <AlertTriangle className="w-4 h-4" /> Avisos — confira
               </p>
               {conferencia.teste.avisos.map((avisoItem, i) => (
-                <p key={i} className="text-sm text-amber-900">• {avisoItem}</p>
+                <p key={i} className="text-sm text-zinc-600">• {avisoItem}</p>
               ))}
             </div>
           )}
@@ -1010,7 +1044,7 @@ export default function NotasFiscaisPage() {
             </p>
           )}
           {transmitindo && !jaAutorizada && (
-            <p className="text-sm font-bold text-amber-800">
+            <p className="text-sm font-medium text-zinc-600">
               Há uma transmissão em andamento para este pedido. Consulte o status na lista abaixo antes de tentar de novo.
             </p>
           )}
@@ -1067,7 +1101,7 @@ export default function NotasFiscaisPage() {
         </section>
       )}
 
-      <section className="space-y-3">
+      <section className="space-y-4">
         <div className="flex flex-col sm:flex-row gap-2">
           <label className="relative flex-1">
             <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400" />
@@ -1087,7 +1121,7 @@ export default function NotasFiscaisPage() {
         </div>
 
         {carregando ? (
-          <p className="text-sm text-zinc-500 flex items-center gap-2 py-8 justify-center">
+          <p className="bg-white border border-zinc-200 rounded-2xl shadow-sm text-sm text-zinc-500 flex items-center gap-2 py-10 justify-center">
             <Loader2 className="w-5 h-5 animate-spin" /> Carregando notas...
           </p>
         ) : erroLista ? (
@@ -1096,7 +1130,7 @@ export default function NotasFiscaisPage() {
             <button type="button" onClick={carregar} className={`${botaoSecundario} ml-auto`}>Tentar de novo</button>
           </div>
         ) : notas.length === 0 ? (
-          <p className="text-sm text-zinc-500 py-8 text-center">
+          <p className="bg-white border border-zinc-200 rounded-2xl shadow-sm text-sm text-zinc-500 py-10 px-4 text-center">
             Nenhuma nota ainda. Abra um pedido pago e toque em “Emitir NF-e”.
           </p>
         ) : (
@@ -1104,58 +1138,90 @@ export default function NotasFiscaisPage() {
             const rotulo = STATUS_ROTULO[nota.status] || { texto: nota.status, classe: 'bg-zinc-100 text-zinc-700' };
             const expandida = aberta === nota.id;
             return (
-              <article key={nota.id} className="bg-white border border-zinc-200 rounded-2xl p-4 shadow-sm space-y-3">
+              <article key={nota.id} className="bg-white border border-zinc-200 rounded-2xl p-5 shadow-sm space-y-4">
                 <button
                   type="button"
                   onClick={() => setAberta(expandida ? null : nota.id)}
-                  className="w-full min-h-11 text-left flex flex-wrap items-center gap-2"
+                  className="w-full min-h-11 text-left flex flex-wrap items-start gap-x-4 gap-y-2"
                 >
-                  <span className="font-black text-zinc-900">
-                    {nota.numero ? `NF-e ${nota.numero} · série ${nota.serie}` : 'NF-e sem número'}
+                  <span className="min-w-0 flex-1 space-y-1.5">
+                    <span className="flex flex-wrap items-center gap-2">
+                      <span className="font-serif text-lg font-black text-emerald-950">
+                        {nota.numero ? `NF-e ${nota.numero} · série ${nota.serie}` : 'NF-e sem número'}
+                      </span>
+                      <span className={`text-[11px] font-black uppercase tracking-wider px-2.5 py-1 rounded-full ${rotulo.classe}`}>
+                        {rotulo.texto}
+                      </span>
+                      <SeloAmbiente ambiente={nota.ambiente} discreto />
+                    </span>
+                    <span className="block text-sm text-zinc-600 truncate">
+                      {nota.destinatario?.nome}
+                      <span className="text-zinc-400"> · pedido {nota.pedidoNumero || nota.pedidoId}</span>
+                    </span>
                   </span>
-                  <span className={`text-[11px] font-black uppercase tracking-wider px-2.5 py-1 rounded-full ${rotulo.classe}`}>
-                    {rotulo.texto}
+                  <span className="text-right shrink-0 space-y-0.5">
+                    <span className="block font-serif text-lg font-black text-emerald-950">
+                      {reais(nota.totalCentavos)}
+                    </span>
+                    <span className="block text-xs text-zinc-400">{dataHora(nota.criadoEm)}</span>
                   </span>
-                  <SeloAmbiente ambiente={nota.ambiente} />
-                  <span className="text-sm text-zinc-600">
-                    {nota.destinatario?.nome} · pedido {nota.pedidoNumero || nota.pedidoId} · {reais(nota.totalCentavos)}
-                  </span>
-                  <span className="text-xs text-zinc-400 ml-auto">{dataHora(nota.criadoEm)}</span>
                 </button>
 
                 {nota.motivoSefaz && nota.status !== 'autorizada' && (
-                  <p className="text-sm text-red-800 bg-red-50 border border-red-100 rounded-xl px-3 py-2">{nota.motivoSefaz}</p>
+                  <p className="text-sm text-red-800 bg-red-50/70 border border-red-100 rounded-2xl px-4 py-3">{nota.motivoSefaz}</p>
                 )}
 
                 {expandida && (
-                  <div className="space-y-3 text-sm text-zinc-700">
-                    {nota.chaveAcesso && <p className="break-all"><strong>Chave:</strong> {nota.chaveAcesso}</p>}
-                    {nota.protocolo && <p><strong>Protocolo:</strong> {nota.protocolo}</p>}
-                    <ul className="space-y-1">
+                  <div className="space-y-4 text-sm text-zinc-700 border-t border-zinc-100 pt-4">
+                    {(nota.chaveAcesso || nota.protocolo) && (
+                      <div className="bg-zinc-50 border border-zinc-100 rounded-2xl px-4 py-3 space-y-1.5">
+                        {nota.chaveAcesso && (
+                          <p className="break-all">
+                            <span className="text-[11px] font-black uppercase tracking-wider text-zinc-500">Chave&nbsp;&nbsp;</span>
+                            {nota.chaveAcesso}
+                          </p>
+                        )}
+                        {nota.protocolo && (
+                          <p>
+                            <span className="text-[11px] font-black uppercase tracking-wider text-zinc-500">Protocolo&nbsp;&nbsp;</span>
+                            {nota.protocolo}
+                          </p>
+                        )}
+                      </div>
+                    )}
+                    <ul className="divide-y divide-zinc-100">
                       {nota.itens?.map((item, i) => (
-                        <li key={i}>
-                          {item.quantidade} {item.unidade} · {item.descricao} · NCM {item.ncm} · CFOP {item.cfop} · CSOSN {item.csosn} · {reais(item.subtotalCentavos - item.descontoCentavos)}
+                        <li key={i} className="py-2.5 flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
+                          <span className="font-medium text-zinc-800">
+                            {item.quantidade} {item.unidade} · {item.descricao}
+                          </span>
+                          <span className="text-xs text-zinc-400">
+                            NCM {item.ncm} · CFOP {item.cfop} · CSOSN {item.csosn}
+                          </span>
+                          <span className="ml-auto font-medium text-zinc-800">
+                            {reais(item.subtotalCentavos - item.descontoCentavos)}
+                          </span>
                         </li>
                       ))}
                     </ul>
                     {nota.editadoManualmente && (
-                      <p className="text-xs font-bold text-sky-800 bg-sky-50 border border-sky-100 rounded-xl px-3 py-2">
+                      <p className="text-xs font-medium text-zinc-600 bg-zinc-50 border border-zinc-200 rounded-2xl px-4 py-3">
                         Nota editada manualmente — valores podem diferir do pedido original.
                       </p>
                     )}
                     {nota.teste && nota.teste.erros.length > 0 && nota.status !== 'autorizada' && (
-                      <div className="bg-red-50 border border-red-200 rounded-xl px-3 py-2 space-y-1">
-                        <p className="text-sm font-black text-red-800">Erros do teste — corrija antes de transmitir</p>
+                      <div className="bg-red-50/70 border border-red-100 rounded-2xl px-4 py-3.5 space-y-1.5">
+                        <p className="font-serif text-base font-black text-red-900">Erros do teste — corrija antes de transmitir</p>
                         {nota.teste.erros.map((erro, i) => (
                           <p key={i} className="text-sm text-red-800">• {erro}</p>
                         ))}
                       </div>
                     )}
                     {nota.teste && nota.teste.erros.length === 0 && nota.teste.avisos.length > 0 && nota.status !== 'autorizada' && (
-                      <div className="bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 space-y-1">
-                        <p className="text-sm font-black text-amber-900">Avisos do teste — confira</p>
+                      <div className="bg-zinc-50 border border-zinc-200 rounded-2xl px-4 py-3.5 space-y-1.5">
+                        <p className="font-serif text-base font-black text-emerald-950">Avisos do teste — confira</p>
                         {nota.teste.avisos.map((avisoItem, i) => (
-                          <p key={i} className="text-sm text-amber-900">• {avisoItem}</p>
+                          <p key={i} className="text-sm text-zinc-600">• {avisoItem}</p>
                         ))}
                       </div>
                     )}
@@ -1182,7 +1248,7 @@ export default function NotasFiscaisPage() {
                             type="button"
                             onClick={() => setPainelAcao({ notaId: nota.id, tipo: 'excluir' })}
                             disabled={acaoEmCurso !== null}
-                            className="min-h-11 inline-flex items-center justify-center gap-1.5 bg-white border border-red-200 hover:bg-red-50 disabled:opacity-50 text-red-700 text-xs font-bold px-4 rounded-xl transition-all"
+                            className={botaoDiscreto}
                           >
                             <Trash2 className="w-4 h-4" /> Excluir
                           </button>
@@ -1215,7 +1281,7 @@ export default function NotasFiscaisPage() {
                           <button type="button" onClick={() => setPainelAcao({ notaId: nota.id, tipo: 'correcao' })} className={botaoSecundario}>
                             Carta de correção
                           </button>
-                          <button type="button" onClick={() => setPainelAcao({ notaId: nota.id, tipo: 'cancelar' })} className="min-h-11 inline-flex items-center justify-center gap-1.5 bg-white border border-red-200 hover:bg-red-50 text-red-700 text-xs font-bold px-4 rounded-xl transition-all">
+                          <button type="button" onClick={() => setPainelAcao({ notaId: nota.id, tipo: 'cancelar' })} className={botaoDiscreto}>
                             Cancelar NF-e
                           </button>
                         </>
@@ -1223,7 +1289,7 @@ export default function NotasFiscaisPage() {
                     </div>
 
                     {painelAcao?.notaId === nota.id && painelAcao.tipo === 'transmitir' && (
-                      <div className={`border rounded-2xl p-4 space-y-2 ${nota.ambiente === 'producao' ? 'bg-red-50 border-red-200' : 'bg-amber-50 border-amber-200'}`}>
+                      <div className={`border rounded-2xl p-4 space-y-2 ${nota.ambiente === 'producao' ? 'bg-red-50 border-red-200' : 'bg-emerald-50 border-emerald-200'}`}>
                         <p className="text-sm font-black text-zinc-900">
                           {nota.ambiente === 'producao'
                             ? 'Transmitir em PRODUÇÃO? A nota vai valer fiscalmente.'
@@ -1242,9 +1308,9 @@ export default function NotasFiscaisPage() {
                       </div>
                     )}
                     {painelAcao?.notaId === nota.id && painelAcao.tipo === 'excluir' && (
-                      <div className="bg-red-50 border border-red-200 rounded-2xl p-4 space-y-2">
-                        <p className="text-sm font-black text-red-900">Excluir este rascunho?</p>
-                        <p className="text-sm text-red-800">
+                      <div className="bg-white border border-red-200 rounded-2xl p-5 space-y-3">
+                        <p className="font-serif text-base font-black text-red-900">Excluir este rascunho?</p>
+                        <p className="text-sm text-zinc-600">
                           Só exclui nota nunca transmitida. O pedido continua existindo e uma nova nota pode ser montada depois pelo botão Emitir NF-e do pedido.
                         </p>
                         <div className="flex flex-wrap gap-2">
@@ -1257,14 +1323,14 @@ export default function NotasFiscaisPage() {
                       </div>
                     )}
                     {painelAcao?.notaId === nota.id && painelAcao.tipo === 'editar' && formEdicao && (
-                      <div className="bg-zinc-50 border border-zinc-200 rounded-2xl p-4">
+                      <div className="bg-zinc-50/70 border border-zinc-200 rounded-2xl p-5">
                         {/* Indicadores no topo (padrão SG) */}
                         <div className="flex flex-wrap items-center gap-x-5 gap-y-1 pb-3 border-b border-zinc-200">
                           <BotaoHamburguerEtapas
                             aberto={menuEdicaoAberto}
                             aoAlternar={() => setMenuEdicaoAberto((v) => !v)}
                           />
-                          <p className="text-sm font-black text-zinc-900">Editar rascunho da nota</p>
+                          <p className={tituloSecaoClasse}>Editar rascunho da nota</p>
                           <p className="text-xs font-bold text-zinc-500">
                             Qtd. itens: <strong className="text-zinc-900">{totaisEdicao.qtdItens}</strong>
                           </p>
@@ -1283,16 +1349,16 @@ export default function NotasFiscaisPage() {
                         <div
                           className={`grid gap-4 ${menuEdicaoAberto ? 'lg:grid-cols-[1fr_210px]' : ''}`}
                         >
-                          <div className="space-y-6 min-w-0">
+                          <div className="space-y-8 min-w-0">
                             <SecaoEtapa id="nf-dados" titulo="Dados da nota" ok={etapasEdicao[0]?.ok ?? true}>
-                              <div className="grid sm:grid-cols-2 gap-2">
-                                <label className="text-xs font-bold text-zinc-600">Natureza
+                              <div className="grid sm:grid-cols-2 gap-3">
+                                <label className={rotuloClasse}>Natureza
                                   <select className={inputClasse} value={formEdicao.naturezaTipo} onChange={(e) => setFormEdicao({ ...formEdicao, naturezaTipo: e.target.value })}>
                                     <option value="VENDA_USUARIO_FINAL">Venda — usuário final</option>
                                     <option value="VENDA_CONTRIBUINTE">Venda — contribuinte do ICMS</option>
                                   </select>
                                 </label>
-                                <div className="text-xs font-bold text-zinc-600">
+                                <div className={rotuloClasse}>
                                   Ambiente e série
                                   <p className="min-h-11 flex items-center gap-2 text-sm font-medium text-zinc-700">
                                     {nota.ambiente === 'producao' ? 'Produção' : 'Homologação (teste)'} · série {nota.serie}
@@ -1302,44 +1368,44 @@ export default function NotasFiscaisPage() {
                             </SecaoEtapa>
 
                             <SecaoEtapa id="nf-destinatario" titulo="Destinatário" ok={etapasEdicao[1]?.ok ?? true}>
-                              <div className="grid sm:grid-cols-2 gap-2">
-                                <label className="text-xs font-bold text-zinc-600">Nome do destinatário *
+                              <div className="grid sm:grid-cols-2 gap-3">
+                                <label className={rotuloClasse}>Nome do destinatário *
                                   <input className={inputClasse} value={formEdicao.nome} onChange={(e) => setFormEdicao({ ...formEdicao, nome: e.target.value })} />
                                 </label>
-                                <label className="text-xs font-bold text-zinc-600">CPF/CNPJ *
+                                <label className={rotuloClasse}>CPF/CNPJ *
                                   <input className={inputClasse} value={formEdicao.documento} onChange={(e) => setFormEdicao({ ...formEdicao, documento: e.target.value })} />
                                 </label>
-                                <label className="text-xs font-bold text-zinc-600">Inscrição estadual (ou ISENTO)
+                                <label className={rotuloClasse}>Inscrição estadual (ou ISENTO)
                                   <input className={inputClasse} value={formEdicao.inscricaoEstadual} onChange={(e) => setFormEdicao({ ...formEdicao, inscricaoEstadual: e.target.value })} />
                                 </label>
-                                <label className="text-xs font-bold text-zinc-600">E-mail
+                                <label className={rotuloClasse}>E-mail
                                   <input className={inputClasse} value={formEdicao.email} onChange={(e) => setFormEdicao({ ...formEdicao, email: e.target.value })} />
                                 </label>
-                                <label className="text-xs font-bold text-zinc-600">Telefone/WhatsApp
+                                <label className={rotuloClasse}>Telefone/WhatsApp
                                   <input className={inputClasse} value={formEdicao.telefone} onChange={(e) => setFormEdicao({ ...formEdicao, telefone: e.target.value })} />
                                 </label>
-                                <label className="text-xs font-bold text-zinc-600">Logradouro *
+                                <label className={rotuloClasse}>Logradouro *
                                   <input className={inputClasse} value={formEdicao.logradouro} onChange={(e) => setFormEdicao({ ...formEdicao, logradouro: e.target.value })} />
                                 </label>
-                                <label className="text-xs font-bold text-zinc-600">Número *
+                                <label className={rotuloClasse}>Número *
                                   <input className={inputClasse} value={formEdicao.numero} onChange={(e) => setFormEdicao({ ...formEdicao, numero: e.target.value })} />
                                 </label>
-                                <label className="text-xs font-bold text-zinc-600">Complemento
+                                <label className={rotuloClasse}>Complemento
                                   <input className={inputClasse} value={formEdicao.complemento} onChange={(e) => setFormEdicao({ ...formEdicao, complemento: e.target.value })} />
                                 </label>
-                                <label className="text-xs font-bold text-zinc-600">Bairro *
+                                <label className={rotuloClasse}>Bairro *
                                   <input className={inputClasse} value={formEdicao.bairro} onChange={(e) => setFormEdicao({ ...formEdicao, bairro: e.target.value })} />
                                 </label>
-                                <label className="text-xs font-bold text-zinc-600">Cidade *
+                                <label className={rotuloClasse}>Cidade *
                                   <input className={inputClasse} value={formEdicao.cidade} onChange={(e) => setFormEdicao({ ...formEdicao, cidade: e.target.value })} />
                                 </label>
-                                <label className="text-xs font-bold text-zinc-600">UF *
+                                <label className={rotuloClasse}>UF *
                                   <input className={inputClasse} maxLength={2} value={formEdicao.uf} onChange={(e) => setFormEdicao({ ...formEdicao, uf: e.target.value.toUpperCase() })} />
                                 </label>
-                                <label className="text-xs font-bold text-zinc-600">CEP *
+                                <label className={rotuloClasse}>CEP *
                                   <input className={inputClasse} value={formEdicao.cep} onChange={(e) => setFormEdicao({ ...formEdicao, cep: e.target.value })} />
                                 </label>
-                                <label className="text-xs font-bold text-zinc-600">Código IBGE do município
+                                <label className={rotuloClasse}>Código IBGE do município
                                   <input className={inputClasse} value={formEdicao.codigoIbge} onChange={(e) => setFormEdicao({ ...formEdicao, codigoIbge: e.target.value })} />
                                 </label>
                               </div>
@@ -1353,9 +1419,9 @@ export default function NotasFiscaisPage() {
                               )}
                               <div className="space-y-2">
                                 {formEdicao.itens.map((item: any, indice: number) => (
-                                  <div key={indice} className="bg-white border border-zinc-200 rounded-2xl p-3 space-y-2">
+                                  <div key={indice} className="bg-white border border-zinc-200 rounded-2xl p-4 space-y-3 shadow-sm">
                                     <div className="flex gap-2 items-start">
-                                      <label className="text-xs font-bold text-zinc-600 flex-1">Descrição *
+                                      <label className={`${rotuloClasse} flex-1 normal-case tracking-normal text-xs font-bold text-zinc-600`}>Descrição *
                                         <input className={inputClasse} value={item.descricao} onChange={(e) => {
                                           const itens = [...formEdicao.itens];
                                           itens[indice] = { ...itens[indice], descricao: e.target.value };
@@ -1369,27 +1435,27 @@ export default function NotasFiscaisPage() {
                                           ...formEdicao,
                                           itens: formEdicao.itens.filter((_: any, i: number) => i !== indice),
                                         })}
-                                        className="min-h-11 min-w-11 mt-4 flex items-center justify-center rounded-xl border border-red-200 text-red-600 hover:bg-red-50"
+                                        className="min-h-11 min-w-11 mt-5 flex items-center justify-center rounded-xl border border-zinc-200 text-zinc-500 hover:border-red-200 hover:bg-red-50 hover:text-red-700 transition-all"
                                       >
                                         <Trash2 className="w-4 h-4" />
                                       </button>
                                     </div>
-                                    <div className="grid grid-cols-3 gap-2">
-                                      <label className="text-xs font-bold text-zinc-600">CFOP *
+                                    <div className="grid grid-cols-3 gap-3">
+                                      <label className={rotuloClasse}>CFOP *
                                         <input className={inputClasse} maxLength={4} value={item.cfop} onChange={(e) => {
                                           const itens = [...formEdicao.itens];
                                           itens[indice] = { ...itens[indice], cfop: e.target.value };
                                           setFormEdicao({ ...formEdicao, itens });
                                         }} />
                                       </label>
-                                      <label className="text-xs font-bold text-zinc-600">Quantidade *
+                                      <label className={rotuloClasse}>Quantidade *
                                         <input className={inputClasse} inputMode="decimal" value={item.quantidade} onChange={(e) => {
                                           const itens = [...formEdicao.itens];
                                           itens[indice] = { ...itens[indice], quantidade: e.target.value };
                                           setFormEdicao({ ...formEdicao, itens });
                                         }} />
                                       </label>
-                                      <label className="text-xs font-bold text-zinc-600">Preço unitário (R$) *
+                                      <label className={rotuloClasse}>Preço unitário (R$) *
                                         <input className={inputClasse} inputMode="decimal" value={item.preco} onChange={(e) => {
                                           const itens = [...formEdicao.itens];
                                           itens[indice] = { ...itens[indice], preco: e.target.value };
@@ -1411,22 +1477,22 @@ export default function NotasFiscaisPage() {
                             </SecaoEtapa>
 
                             <SecaoEtapa id="nf-totais" titulo="Totais e frete" ok={etapasEdicao[3]?.ok ?? true}>
-                              <div className="grid sm:grid-cols-2 gap-2">
-                                <label className="text-xs font-bold text-zinc-600">Desconto total (R$)
+                              <div className="grid sm:grid-cols-2 gap-3">
+                                <label className={rotuloClasse}>Desconto total (R$)
                                   <input className={inputClasse} inputMode="decimal" value={formEdicao.desconto} onChange={(e) => setFormEdicao({ ...formEdicao, desconto: e.target.value })} />
                                 </label>
-                                <label className="text-xs font-bold text-zinc-600">Frete (R$)
+                                <label className={rotuloClasse}>Frete (R$)
                                   <input className={inputClasse} inputMode="decimal" value={formEdicao.frete} onChange={(e) => setFormEdicao({ ...formEdicao, frete: e.target.value })} />
                                 </label>
                               </div>
-                              <div className="bg-emerald-50 border border-emerald-100 rounded-2xl p-4 text-sm font-medium text-zinc-700 space-y-1">
+                              <div className="bg-emerald-50 border border-emerald-100 rounded-2xl p-4 text-sm font-medium text-zinc-700 space-y-1.5">
                                 <p>Total produtos: <strong>{reais(totaisEdicao.subtotal)}</strong></p>
                                 <p>Total NF-e: <strong className="text-emerald-800">{reais(totaisEdicao.total)}</strong></p>
                               </div>
                             </SecaoEtapa>
 
                             <SecaoEtapa id="nf-adicionais" titulo="Informações adicionais" ok>
-                              <label className="text-xs font-bold text-zinc-600 block">Texto que sai na nota (opcional)
+                              <label className={rotuloClasse}>Texto que sai na nota (opcional)
                                 <textarea
                                   className={inputClasse}
                                   rows={3}
@@ -1465,9 +1531,9 @@ export default function NotasFiscaisPage() {
                     )}
 
                     {painelAcao?.notaId === nota.id && painelAcao.tipo === 'cancelar' && (
-                      <div className="bg-red-50 border border-red-200 rounded-2xl p-4 space-y-2">
-                        <p className="text-sm font-black text-red-900">Cancelar esta NF-e?</p>
-                        <p className="text-sm text-red-800">
+                      <div className="bg-white border border-red-200 rounded-2xl p-5 space-y-3">
+                        <p className="font-serif text-base font-black text-red-900">Cancelar esta NF-e?</p>
+                        <p className="text-sm text-zinc-600">
                           O cancelamento tem prazo legal curto (em geral 24 horas) e precisa de justificativa de 15 a 255 caracteres.
                         </p>
                         <textarea className={inputClasse} rows={3} value={justificativa} onChange={(e) => setJustificativa(e.target.value)} placeholder="Motivo do cancelamento" />
@@ -1480,9 +1546,9 @@ export default function NotasFiscaisPage() {
                       </div>
                     )}
                     {painelAcao?.notaId === nota.id && painelAcao.tipo === 'correcao' && (
-                      <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 space-y-2">
-                        <p className="text-sm font-black text-amber-900">Carta de correção</p>
-                        <p className="text-sm text-amber-900">
+                      <div className="bg-white border border-zinc-200 rounded-2xl p-5 space-y-3">
+                        <p className="font-serif text-base font-black text-emerald-950">Carta de correção</p>
+                        <p className="text-sm text-zinc-600">
                           Corrige erros que não mudam valor, imposto, destinatário nem data. Texto de 15 a 1000 caracteres.
                         </p>
                         <textarea className={inputClasse} rows={3} value={textoCorrecao} onChange={(e) => setTextoCorrecao(e.target.value)} placeholder="Descreva a correção" />
@@ -1496,10 +1562,13 @@ export default function NotasFiscaisPage() {
                     )}
 
                     {nota.historico?.length > 0 && (
-                      <div className="border-t border-zinc-100 pt-3 space-y-1">
+                      <div className="border-t border-zinc-100 pt-4 space-y-2">
                         <p className="text-[11px] font-black uppercase tracking-wider text-zinc-500">Histórico</p>
                         {nota.historico.map((h, i) => (
-                          <p key={i} className="text-xs text-zinc-500">{dataHora(h.em)} — {h.descricao}</p>
+                          <p key={i} className="text-xs text-zinc-500 flex flex-wrap gap-x-3">
+                            <span className="text-zinc-400 shrink-0">{dataHora(h.em)}</span>
+                            <span>{h.descricao}</span>
+                          </p>
                         ))}
                       </div>
                     )}
