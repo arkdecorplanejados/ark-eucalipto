@@ -28,6 +28,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
+  Building2,
   ArrowDown,
   ArrowUp,
   CheckCircle,
@@ -296,6 +297,8 @@ export default function ClientesPage() {
     clienteExistente: { id: string; nome: string | null; ativo: boolean } | null;
   } | null>(null);
   const [buscandoCep, setBuscandoCep] = useState(false);
+  const [buscandoCnpj, setBuscandoCnpj] = useState(false);
+  const [avisoCnpj, setAvisoCnpj] = useState<{ tipo: 'ok' | 'alerta' | 'erro'; texto: string } | null>(null);
   // Vínculo pendente vindo de lead/pedido (?leadId= / ?pedidoId=).
   const [vinculoPendente, setVinculoPendente] = useState<{ tipo: 'lead' | 'pedido'; registroId: string } | null>(null);
 
@@ -401,6 +404,7 @@ export default function ClientesPage() {
     setEditandoId(null);
     setErroForm(null);
     setDuplicado(null);
+    setAvisoCnpj(null);
     setVinculoPendente(null);
     setFormAberto(true);
   }
@@ -410,6 +414,7 @@ export default function ClientesPage() {
     setEditandoId(c.id);
     setErroForm(null);
     setDuplicado(null);
+    setAvisoCnpj(null);
     setVinculoPendente(null);
     setFormAberto(true);
   }
@@ -418,6 +423,7 @@ export default function ClientesPage() {
     setFormAberto(false);
     setErroForm(null);
     setDuplicado(null);
+    setAvisoCnpj(null);
   }
 
   async function buscarCep() {
@@ -447,6 +453,82 @@ export default function ClientesPage() {
       setErroForm('Não foi possível consultar o CEP agora. Preencha o endereço na mão.');
     } finally {
       setBuscandoCep(false);
+    }
+  }
+
+  // Busca a empresa pelo CNPJ (dados públicos da Receita, via
+  // backend/BrasilAPI) e pré-preenche o formulário PJ. Só
+  // preenche campo vazio: o que o dono já digitou nunca é
+  // trocado sem ele ver — divergência vira aviso para conferir.
+  // A inscrição estadual não vem dessa fonte: continua manual.
+  async function buscarEmpresa() {
+    const cnpj = somenteDigitos(form.documento);
+    if (!cnpjValido(cnpj)) {
+      setAvisoCnpj({ tipo: 'erro', texto: 'Informe um CNPJ válido (14 números) para buscar a empresa.' });
+      return;
+    }
+    setBuscandoCnpj(true);
+    setAvisoCnpj(null);
+    try {
+      const res = await apiFetch(`/api/clientes/consulta-cnpj/${cnpj}`);
+      const dados = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setAvisoCnpj({
+          tipo: 'erro',
+          texto: dados.error || 'Não foi possível consultar o CNPJ agora. Preencha os dados na mão.',
+        });
+        return;
+      }
+      const divergencias: string[] = [];
+      const preencher = (atual: string, novo: string | null | undefined, rotulo: string): string => {
+        const valor = (novo || '').trim();
+        if (!valor) return atual;
+        if (!atual.trim()) return valor;
+        if (atual.trim().toLowerCase() !== valor.toLowerCase()) {
+          divergencias.push(`${rotulo}: na Receita consta "${valor}"`);
+        }
+        return atual;
+      };
+      setForm((f) => ({
+        ...f,
+        nome: preencher(f.nome, dados.razaoSocial, 'Razão social'),
+        nomeFantasia: preencher(f.nomeFantasia, dados.nomeFantasia, 'Nome fantasia'),
+        email: preencher(f.email, dados.email, 'E-mail'),
+        telefone: f.telefone.trim()
+          ? preencher(f.telefone, dados.telefone ? mascararTelefone(dados.telefone) : null, 'Telefone')
+          : dados.telefone
+            ? mascararTelefone(dados.telefone)
+            : f.telefone,
+        cep: f.cep.trim()
+          ? preencher(f.cep, dados.endereco?.cep ? mascararCep(dados.endereco.cep) : null, 'CEP')
+          : dados.endereco?.cep
+            ? mascararCep(dados.endereco.cep)
+            : f.cep,
+        logradouro: preencher(f.logradouro, dados.endereco?.logradouro, 'Rua'),
+        numero: preencher(f.numero, dados.endereco?.numero, 'Número'),
+        complemento: preencher(f.complemento, dados.endereco?.complemento, 'Complemento'),
+        bairro: preencher(f.bairro, dados.endereco?.bairro, 'Bairro'),
+        cidade: preencher(f.cidade, dados.endereco?.cidade, 'Cidade'),
+        uf: preencher(f.uf, dados.endereco?.uf, 'UF'),
+        codigoIbge: f.codigoIbge || dados.endereco?.codigoIbge || '',
+      }));
+      const situacao = (dados.situacaoCadastral || '').toUpperCase();
+      const partes: string[] = [];
+      if (situacao && situacao !== 'ATIVA') {
+        partes.push(`Atenção: situação cadastral na Receita é ${situacao}. Confira antes de vender a prazo.`);
+      }
+      partes.push('Dados da empresa preenchidos a partir da Receita Federal. Confira e complete a inscrição estadual, que não vem dessa consulta.');
+      if (divergencias.length > 0) {
+        partes.push(`Campos já digitados foram mantidos. Divergências: ${divergencias.join('; ')}.`);
+      }
+      setAvisoCnpj({ tipo: situacao && situacao !== 'ATIVA' ? 'alerta' : 'ok', texto: partes.join(' ') });
+    } catch {
+      setAvisoCnpj({
+        tipo: 'erro',
+        texto: 'Não foi possível consultar o CNPJ agora. Preencha os dados na mão ou tente de novo em instantes.',
+      });
+    } finally {
+      setBuscandoCnpj(false);
     }
   }
 
@@ -1198,6 +1280,17 @@ export default function ClientesPage() {
                     className={inputClasse}
                     placeholder={form.tipo === 'PJ' ? '00.000.000/0001-00' : '000.000.000-00'}
                   />
+                  {form.tipo === 'PJ' && (
+                    <button
+                      type="button"
+                      onClick={buscarEmpresa}
+                      disabled={buscandoCnpj}
+                      className="min-h-11 mt-2 w-full inline-flex items-center justify-center gap-1.5 bg-amber-50 border border-amber-200 hover:bg-amber-100 text-amber-800 text-xs font-bold px-3 rounded-xl transition-all disabled:opacity-50"
+                    >
+                      {buscandoCnpj ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Building2 className="w-3.5 h-3.5" />}
+                      {buscandoCnpj ? 'Buscando empresa…' : 'Buscar empresa pelo CNPJ'}
+                    </button>
+                  )}
                 </div>
                 {form.tipo === 'PJ' ? (
                   <div>
@@ -1272,6 +1365,25 @@ export default function ClientesPage() {
                   </div>
                 )}
               </div>
+
+              {avisoCnpj && (
+                <div
+                  className={`flex items-start gap-2 text-xs font-bold px-4 py-3 rounded-2xl border ${
+                    avisoCnpj.tipo === 'erro'
+                      ? 'bg-rose-50 border-rose-200 text-rose-800'
+                      : avisoCnpj.tipo === 'alerta'
+                        ? 'bg-amber-50 border-amber-200 text-amber-900'
+                        : 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                  }`}
+                >
+                  {avisoCnpj.tipo === 'ok' ? (
+                    <CheckCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                  ) : (
+                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                  )}
+                  <span>{avisoCnpj.texto}</span>
+                </div>
+              )}
 
               {/* Endereço */}
               <div className="border-t border-zinc-100 pt-4 space-y-3">
