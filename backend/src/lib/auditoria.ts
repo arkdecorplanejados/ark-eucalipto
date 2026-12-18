@@ -21,7 +21,13 @@ export type TipoAuditoria =
   | 'EDICAO_CLIENTE'
   | 'INATIVACAO_CLIENTE'
   | 'REATIVACAO_CLIENTE'
-  | 'VINCULO_CLIENTE';
+  | 'VINCULO_CLIENTE'
+  // 🧾 Módulo Comercial — Etapa 2 (orçamentos)
+  | 'CRIACAO_ORCAMENTO'
+  | 'EDICAO_ORCAMENTO'
+  | 'STATUS_ORCAMENTO'
+  | 'ENVIO_ORCAMENTO_EMAIL'
+  | 'CONVERSAO_ORCAMENTO';
 
 export interface EventoAuditoria {
   tipo: TipoAuditoria;

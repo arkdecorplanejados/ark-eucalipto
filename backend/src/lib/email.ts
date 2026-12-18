@@ -204,3 +204,82 @@ export async function enviarConfirmacaoPagamento(
     return { enviado: false, motivo: 'erro-envio' };
   }
 }
+
+// ============================================================
+// 🧾 E-mail do orçamento (Módulo Comercial — Etapa 2)
+// ============================================================
+// Envia o orçamento ao cliente com o PDF anexo e o link
+// público de visualização. Mesmo padrão da confirmação:
+// Resend via fetch, sem dependência nova, falha nunca lança
+// exceção — devolve { enviado: false, motivo }.
+
+export async function enviarOrcamentoEmail(dados: {
+  para: string;
+  nomeCliente: string;
+  numero: string;
+  totalCentavos: number;
+  validoAte: string | null;
+  linkPublico: string | null;
+  pdfBase64: string;
+}): Promise<{ enviado: boolean; motivo?: string; emailId?: string }> {
+  try {
+    const apiKey = process.env.RESEND_API_KEY;
+    if (!apiKey) {
+      return { enviado: false, motivo: 'Envio de e-mail não configurado no servidor (RESEND_API_KEY).' };
+    }
+    const validade = dados.validoAte ? formatarData(dados.validoAte) : '';
+    const assunto = `Orçamento ${dados.numero} — Ark Eucalipto`;
+    const texto = [
+      `Olá, ${primeiroNome(dados.nomeCliente)}!`,
+      '',
+      `Segue o orçamento ${dados.numero} da Ark Eucalipto, no valor total de ${formatarReais(dados.totalCentavos)}${validade ? `, válido até ${validade}` : ''}.`,
+      'O PDF está anexo a este e-mail.',
+      dados.linkPublico ? `Você também pode ver pelo link: ${dados.linkPublico}` : '',
+      '',
+      'Para aprovar ou tirar dúvidas, responda este e-mail ou chame no WhatsApp (77) 99806-0448.',
+      '',
+      'Ark Eucalipto — Vitória da Conquista/BA',
+    ]
+      .filter(Boolean)
+      .join('\n');
+    const html = `<div style="font-family:Arial,sans-serif;color:#1c1917;max-width:560px;margin:0 auto;padding:24px">
+<h2 style="color:#14532d;margin:0 0 12px">Orçamento ${escaparHtml(dados.numero)}</h2>
+<p>Olá, ${escaparHtml(primeiroNome(dados.nomeCliente))}!</p>
+<p>Segue o orçamento da <strong>Ark Eucalipto</strong>, no valor total de <strong>${formatarReais(dados.totalCentavos)}</strong>${validade ? `, válido até <strong>${validade}</strong>` : ''}. O PDF está anexo.</p>
+${dados.linkPublico ? `<p><a href="${dados.linkPublico}" style="color:#14532d;font-weight:bold">Ver o orçamento online</a></p>` : ''}
+<p>Para aprovar ou tirar dúvidas, responda este e-mail ou chame no <a href="https://wa.me/${WHATSAPP_NUMERO}" style="color:#14532d">WhatsApp (77) 99806-0448</a>.</p>
+<p style="color:#57534e;font-size:13px">${PATIO_ENDERECO}<br>${PATIO_HORARIO}</p>
+</div>`;
+
+    const resposta = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        'Content-Type': 'application/json',
+        'User-Agent': 'ark-eucalipto-backend/1.0',
+      },
+      body: JSON.stringify({
+        from: process.env.EMAIL_REMETENTE || REMETENTE_PADRAO,
+        to: [dados.para],
+        reply_to: RESPOSTA_PARA,
+        subject: assunto,
+        html,
+        text: texto,
+        attachments: [
+          { filename: `orcamento-${dados.numero}.pdf`, content: dados.pdfBase64 },
+        ],
+      }),
+      signal: AbortSignal.timeout(20000),
+    });
+    if (!resposta.ok) {
+      const detalhe = (await resposta.text().catch(() => '')).slice(0, 300);
+      console.error(`🧾 Orçamento ${dados.numero}: Resend devolveu ${resposta.status}: ${detalhe}`);
+      return { enviado: false, motivo: 'O serviço de e-mail recusou o envio. Tente de novo em instantes.' };
+    }
+    const corpo: any = await resposta.json().catch(() => ({}));
+    return { enviado: true, emailId: corpo?.id ? String(corpo.id) : undefined };
+  } catch (erro: any) {
+    console.error(`🧾 Orçamento ${dados.numero}: falha ao enviar e-mail:`, erro?.message || erro);
+    return { enviado: false, motivo: 'Falha ao enviar o e-mail. Tente de novo em instantes.' };
+  }
+}
