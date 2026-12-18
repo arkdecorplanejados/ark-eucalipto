@@ -6,8 +6,10 @@
 // (Etapa 3) + cliente cadastrado, e valida TUDO antes de
 // transmitir — o botão "Testar" que o dono pediu, no padrão
 // da função de teste do SG: erros barram a emissão, avisos
-// deixam emitir mas pedem conferência. Nada aqui chama a
-// rede: testar nunca transmite nem gasta nota do plano.
+// deixam emitir mas pedem conferência. Testar nunca
+// transmite nem gasta nota do plano; a única rede é a
+// consulta pública do código IBGE do município (Etapa 20,
+// lib/municipioIbge.ts), feita antes do teste.
 //
 // Regras fiscais aplicadas (replicadas do SG, Etapa 3):
 //  - CFOP dentro/fora pela UF do destinatário x UF da empresa.
@@ -26,6 +28,7 @@ import {
   fiscalProdutoPadrao,
 } from './fiscal.js';
 import type { PayloadEmissaoNfe } from './notaas.js';
+import { resolverCodigoMunicipio } from './municipioIbge.js';
 
 export interface ItemNotaMontado {
   produtoId: string;
@@ -325,9 +328,42 @@ export function montarNotaDoPedido(
   };
 }
 
+// Etapa 20 — resolve o código IBGE do município do
+// destinatário (e do local de entrega) antes de testar/
+// transmitir: a Notaas exige codigoMunicipio de 7 dígitos e
+// não resolve pelo CEP/cidade (recusa em homologação,
+// 18/12/2026). Código já salvo nos ajustes/cliente é
+// respeitado; sem ele, consulta ViaCEP pelo CEP e, se
+// falhar, a API de localidades do IBGE por município/UF
+// (cache em memória em lib/municipioIbge.ts). Se não
+// resolver, o campo fica vazio e o Testar barra com erro
+// claro — a nota não chega a ser recusada pela Notaas.
+export async function resolverCodigosMunicipioNota(
+  nota: NotaMontada,
+  resolver: typeof resolverCodigoMunicipio = resolverCodigoMunicipio
+): Promise<NotaMontada> {
+  const end = nota.destinatario.endereco;
+  if (somenteDigitos(end.codigoIbge).length !== 7) {
+    const codigo = await resolver(end).catch(() => null);
+    if (codigo) end.codigoIbge = codigo;
+  }
+  const le = nota.localEntrega;
+  if (le && somenteDigitos(le.codigoIbge).length !== 7) {
+    const codigo = await resolver({
+      cep: le.cep,
+      cidade: le.cidade,
+      uf: le.uf,
+      codigoIbge: le.codigoIbge,
+    }).catch(() => null);
+    if (codigo) le.codigoIbge = codigo;
+  }
+  return nota;
+}
+
 // Teste pré-transmissão (botão Testar): valida a nota montada
 // sem chamar a Notaas. Erro = não transmite. Aviso = pode,
-// mas confira.
+// mas confira. Pressupõe resolverCodigosMunicipioNota já
+// executado (o controller chama antes de testar/emitir).
 export function testarNotaMontada(
   nota: NotaMontada,
   pedido: any,
@@ -365,10 +401,15 @@ export function testarNotaMontada(
   }
   if (!/^[A-Z]{2}$/.test(end.uf)) erros.push('UF do cliente inválida ou vazia.');
   if (end.cep.length !== 8) erros.push('CEP do cliente deve ter 8 dígitos.');
+  // Etapa 20: sem código IBGE a Notaas recusa a emissão
+  // ("codigoMunicipio deve ser um código IBGE de 7
+  // dígitos"). A resolução automática (CEP/município) roda
+  // antes do teste; se mesmo assim faltar, é erro — não
+  // aviso — para corrigir aqui e não na transmissão.
   if (!end.codigoIbge) {
-    avisos.push('Endereço sem código IBGE do município: a Notaas pode resolver pelo CEP/cidade, mas o cadastro completo evita rejeição.');
+    erros.push('Não foi possível identificar o código IBGE do município do destinatário. Confira o CEP, a cidade e a UF do cliente e teste de novo.');
   } else if (end.codigoIbge.length !== 7) {
-    erros.push('Código IBGE do município do cliente deve ter 7 dígitos.');
+    erros.push('Código IBGE do município do cliente deve ter 7 dígitos. Confira o CEP, a cidade e a UF e teste de novo.');
   }
 
   if (!nota.itens.length) erros.push('Nota sem itens. Adicione pelo menos um produto.');
@@ -481,6 +522,9 @@ export function testarNotaMontada(
       erros.push('Local de entrega incompleto (logradouro, cidade e UF). Complete ou apague o local de entrega.');
     }
     if (le.cep && le.cep.length !== 8) erros.push('Local de entrega: CEP deve ter 8 dígitos.');
+    if (somenteDigitos(le.codigoIbge).length !== 7) {
+      erros.push('Não foi possível identificar o código IBGE do município do local de entrega. Confira o CEP, a cidade e a UF do local de entrega e teste de novo.');
+    }
   }
   const rtcPreenchido = nota.rtc && Object.values(nota.rtc).some(Boolean);
   const agroPreenchido = nota.agro && Object.values(nota.agro).some(Boolean);
@@ -1034,7 +1078,7 @@ export function payloadNotaas(nota: NotaMontada, referencia: string): PayloadEmi
             numero: nota.localEntrega.numero || '',
             ...(nota.localEntrega.complemento ? { complemento: nota.localEntrega.complemento } : {}),
             bairro: nota.localEntrega.bairro || '',
-            ...(nota.localEntrega.codigoIbge ? { codigoMunicipio: nota.localEntrega.codigoIbge } : {}),
+            ...(nota.localEntrega.codigoIbge ? { codigoMunicipio: somenteDigitos(nota.localEntrega.codigoIbge) } : {}),
             municipio: nota.localEntrega.cidade || '',
             cidade: nota.localEntrega.cidade || '',
             uf: nota.localEntrega.uf || '',
