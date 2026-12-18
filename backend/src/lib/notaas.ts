@@ -523,9 +523,21 @@ function primeiroTexto(
 // própria API ("/api/v1/..."), absolutizado na origem da
 // Notaas. Qualquer outra coisa (texto, nome de arquivo) não
 // vira link quebrado na tela.
+// Etapa 28: a Notaas devolveu link em cdn.notaas.com.br
+// (host inexistente, ENOTFOUND ao vivo na NF-e nº 2) —
+// esse host é descartado aqui para o download cair no
+// padrão documentado documents.notaas.com.br/pdf|xml/{id}.ext
+// em vez de tentar um endereço morto.
 function urlDocumento(valor: string | null): string | null {
   if (!valor) return null;
-  if (/^https?:\/\//i.test(valor)) return valor;
+  if (/^https?:\/\//i.test(valor)) {
+    try {
+      if (new URL(valor).hostname === 'cdn.notaas.com.br') return null;
+    } catch {
+      return null;
+    }
+    return valor;
+  }
   if (valor.startsWith('/')) {
     try {
       return `${new URL(BASE_URL).origin}${valor}`;
@@ -664,6 +676,14 @@ export async function baixarDocumentoNotaas(
   const tentativas: string[] = [];
 
   const tentarUrl = async (url: string, rotulo: string): Promise<DocumentoNotaas | null> => {
+    // Etapa 28: nunca tentar o host morto cdn.notaas.com.br,
+    // venha ele de link da resposta, redirect ou link salvo.
+    try {
+      if (new URL(url).hostname === 'cdn.notaas.com.br') {
+        tentativas.push(`${rotulo} -> host cdn.notaas.com.br descartado`);
+        return null;
+      }
+    } catch { /* URL relativa/inválida segue para o fetch */ }
     try {
       const resposta = await fetch(url, {
         method: 'GET',
@@ -725,13 +745,14 @@ export async function baixarDocumentoNotaas(
     }
   }
 
-  // 2) Padrão CDN do exemplo oficial:
+  // 2) Padrão documentado (doc oficial, exemplo do status):
   // documents.notaas.com.br/pdf/{invoiceId}.pdf | xml/{id}.xml
-  const cdn = await tentarUrl(
+  // (Etapa 28: nunca cdn.notaas.com.br — host inexistente.)
+  const documentos = await tentarUrl(
     `https://documents.notaas.com.br/${extensao}/${id}.${extensao}`,
-    `CDN documents/${extensao}/{id}.${extensao}`
+    `documents.notaas.com.br/${extensao}/{id}.${extensao}`
   );
-  if (cdn) return cdn;
+  if (documentos) return documentos;
 
   // 3) Rotas autenticadas, da mais provável à que já deu 404.
   const caminhos = [
