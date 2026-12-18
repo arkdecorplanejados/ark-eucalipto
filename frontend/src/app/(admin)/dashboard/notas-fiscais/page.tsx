@@ -58,6 +58,10 @@
 // nota autorizada/cancelada (a Notaas não expõe rota de
 // DANFE pela API — todas 404). Imprimir DANFE abre o
 // documento gerado, sem erro; XML continua da Notaas.
+// Etapa 31: lista de NF-e em TABELA modelo SG — filtro
+// padrão mês atual com presets, relatório rápido,
+// paginação 20/página, ordenação por coluna, engrenagem
+// de colunas e barra inferior de ações ao selecionar.
 // Etapa 24: botão Espelho na barra do modal (modelo SG) —
 // prévia visual da nota em formato DANFE de conferência, com
 // selo "ESPELHO — SEM VALOR FISCAL", impressão/PDF pelo
@@ -73,7 +77,11 @@ import {
   BarChart3,
   CalendarDays,
   CheckCircle,
+  ArrowDown,
+  ArrowUp,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   Download,
   Eye,
   FileText,
@@ -89,6 +97,7 @@ import {
   Printer,
   RefreshCw,
   Search,
+  Settings,
   Send,
   Trash2,
   X,
@@ -185,8 +194,8 @@ interface Conferencia {
 
 const STATUS_ROTULO: Record<string, { texto: string; classe: string }> = {
   rascunho: { texto: 'Rascunho', classe: 'bg-zinc-100 text-zinc-700' },
-  testada: { texto: 'Testada', classe: 'bg-emerald-50 text-emerald-800' },
-  transmitindo: { texto: 'Transmitindo', classe: 'bg-zinc-100 text-zinc-700' },
+  testada: { texto: 'Testada', classe: 'bg-amber-100 text-amber-800' },
+  transmitindo: { texto: 'Transmitindo', classe: 'bg-amber-100 text-amber-800' },
   autorizada: { texto: 'Autorizada', classe: 'bg-emerald-100 text-emerald-800' },
   rejeitada: { texto: 'Rejeitada', classe: 'bg-red-50 text-red-700' },
   cancelada: { texto: 'Cancelada', classe: 'bg-zinc-200 text-zinc-600' },
@@ -238,6 +247,54 @@ function dataHora(valor: string | null | undefined): string {
   const d = new Date(valor);
   return Number.isNaN(d.getTime()) ? '' : d.toLocaleString('pt-BR');
 }
+
+
+// Etapa 31 — tabela modelo SG: período, origem, natureza e
+// colunas da lista.
+function isoLocal(d: Date): string {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+function inicioMesAtual(): string {
+  const d = new Date();
+  return isoLocal(new Date(d.getFullYear(), d.getMonth(), 1));
+}
+function fimMesAtual(): string {
+  const d = new Date();
+  return isoLocal(new Date(d.getFullYear(), d.getMonth() + 1, 0));
+}
+function hojeIso(): string {
+  return isoLocal(new Date());
+}
+function origemNota(nota: Nota): string {
+  if (nota.orcamentoNumero) return 'Orçamento';
+  if (nota.pedidoNumero || nota.pedidoId) return 'Pedido';
+  return 'Avulsa';
+}
+function naturezaNota(nota: Nota): string {
+  return (
+    nota.ajustes?.dadosCadastrais?.naturezaOperacao ||
+    (nota.naturezaTipo === 'VENDA_CONTRIBUINTE'
+      ? 'Venda — contribuinte do ICMS'
+      : 'Venda — usuário final')
+  );
+}
+function dataEmissaoNota(nota: Nota): string | null {
+  return nota.autorizadaEm || nota.criadoEm;
+}
+const COLUNAS_NF: { id: string; rotulo: string; direita?: boolean }[] = [
+  { id: 'numero', rotulo: 'Nº nota' },
+  { id: 'chave', rotulo: 'Chave acesso' },
+  { id: 'cliente', rotulo: 'Cliente' },
+  { id: 'valorProdutos', rotulo: 'Valor total produtos', direita: true },
+  { id: 'valorNota', rotulo: 'Valor total nota', direita: true },
+  { id: 'emissao', rotulo: 'Data emissão' },
+  { id: 'origem', rotulo: 'Origem' },
+  { id: 'ambiente', rotulo: 'Ambiente' },
+  { id: 'natureza', rotulo: 'Natureza operação' },
+  { id: 'status', rotulo: 'Status da nota' },
+];
+const NOTAS_POR_PAGINA = 20;
 
 function SeloAmbiente({
   ambiente,
@@ -1383,8 +1440,41 @@ export default function NotasFiscaisPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [notaNovaId]);
   // Etapa 10: topo modelo SG.
-  const [dataInicial, setDataInicial] = useState('');
-  const [dataFinal, setDataFinal] = useState('');
+  // Etapa 31: padrão SG — início do mês até hoje.
+  const [dataInicial, setDataInicial] = useState(inicioMesAtual);
+  const [dataFinal, setDataFinal] = useState(hojeIso);
+  const [presetPeriodo, setPresetPeriodo] = useState<
+    'mes-atual' | 'total-mes' | 'todos' | 'personalizado'
+  >('mes-atual');
+  const [filtroOrigem, setFiltroOrigem] = useState('');
+  const [selecionadas, setSelecionadas] = useState<string[]>([]);
+  const [pagina, setPagina] = useState(1);
+  const [ordenacao, setOrdenacao] = useState<{ campo: string; direcao: 1 | -1 }>({
+    campo: 'emissao',
+    direcao: -1,
+  });
+  const [colunasOcultas, setColunasOcultas] = useState<string[]>(() => {
+    try {
+      const salvo = window.localStorage.getItem('ark-nfe-colunas-ocultas');
+      return salvo ? JSON.parse(salvo) : [];
+    } catch {
+      return [];
+    }
+  });
+  const [menuColunasAberto, setMenuColunasAberto] = useState(false);
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(
+        'ark-nfe-colunas-ocultas',
+        JSON.stringify(colunasOcultas)
+      );
+    } catch {
+      // Sem persistência, a escolha vale só nesta visita.
+    }
+  }, [colunasOcultas]);
+  useEffect(() => {
+    setPagina(1);
+  }, [busca, filtroStatus, filtroOrigem, dataInicial, dataFinal]);
   const [painelTopo, setPainelTopo] = useState<
     'relatorios' | 'acoes' | 'importar' | null
   >(null);
@@ -2183,13 +2273,15 @@ export default function NotasFiscaisPage() {
     const termo = busca.trim().toLowerCase();
     const inicio = dataInicial ? new Date(`${dataInicial}T00:00:00`) : null;
     const fim = dataFinal ? new Date(`${dataFinal}T23:59:59`) : null;
-    return notas.filter((nota) => {
+    const filtradas = notas.filter((nota) => {
       if (filtroStatus && nota.status !== filtroStatus) return false;
+      if (filtroOrigem && origemNota(nota) !== filtroOrigem) return false;
       if (inicio || fim) {
-        const criada = nota.criadoEm ? new Date(nota.criadoEm) : null;
-        if (!criada || Number.isNaN(criada.getTime())) return false;
-        if (inicio && criada < inicio) return false;
-        if (fim && criada > fim) return false;
+        const emissao = dataEmissaoNota(nota);
+        const data = emissao ? new Date(emissao) : null;
+        if (!data || Number.isNaN(data.getTime())) return false;
+        if (inicio && data < inicio) return false;
+        if (fim && data > fim) return false;
       }
       if (termo) {
         const campos = [
@@ -2210,16 +2302,169 @@ export default function NotasFiscaisPage() {
       }
       return true;
     });
-  }, [notas, busca, filtroStatus, dataInicial, dataFinal]);
+    // Etapa 31: ordenação por coluna, mais recentes primeiro
+    // no padrão (data de emissão decrescente).
+    const valor = (nota: Nota): string | number => {
+      switch (ordenacao.campo) {
+        case 'numero':
+          return Number(nota.numero) || 0;
+        case 'chave':
+          return nota.chaveAcesso || '';
+        case 'cliente':
+          return (nota.destinatario?.nome || '').toLowerCase();
+        case 'valorProdutos':
+          return Number(nota.subtotalCentavos || 0);
+        case 'valorNota':
+          return Number(nota.totalCentavos || 0);
+        case 'origem':
+          return origemNota(nota);
+        case 'ambiente':
+          return nota.ambiente;
+        case 'natureza':
+          return naturezaNota(nota).toLowerCase();
+        case 'status':
+          return STATUS_ROTULO[nota.status]?.texto || nota.status;
+        default:
+          return dataEmissaoNota(nota) || '';
+      }
+    };
+    return [...filtradas].sort((a, b) => {
+      const va = valor(a);
+      const vb = valor(b);
+      const cmp =
+        typeof va === 'number' && typeof vb === 'number'
+          ? va - vb
+          : String(va).localeCompare(String(vb), 'pt-BR');
+      return cmp * ordenacao.direcao;
+    });
+  }, [notas, busca, filtroStatus, filtroOrigem, dataInicial, dataFinal, ordenacao]);
 
-  const temFiltro = Boolean(busca.trim() || filtroStatus || dataInicial || dataFinal);
+  const temFiltro = Boolean(
+    busca.trim() || filtroStatus || filtroOrigem || presetPeriodo !== 'mes-atual'
+  );
+
+  function aplicarPreset(preset: 'mes-atual' | 'total-mes' | 'todos') {
+    setPresetPeriodo(preset);
+    if (preset === 'mes-atual') {
+      setDataInicial(inicioMesAtual());
+      setDataFinal(hojeIso());
+    } else if (preset === 'total-mes') {
+      setDataInicial(inicioMesAtual());
+      setDataFinal(fimMesAtual());
+    } else {
+      setDataInicial('');
+      setDataFinal('');
+    }
+  }
 
   function limparFiltros() {
     setBusca('');
     setFiltroStatus('');
-    setDataInicial('');
-    setDataFinal('');
+    setFiltroOrigem('');
+    aplicarPreset('mes-atual');
   }
+
+  // Etapa 31: paginação, seleção e colunas da tabela.
+  const totalPaginas = Math.max(
+    1,
+    Math.ceil(notasFiltradas.length / NOTAS_POR_PAGINA)
+  );
+  const paginaAtual = Math.min(pagina, totalPaginas);
+  const notasPagina = notasFiltradas.slice(
+    (paginaAtual - 1) * NOTAS_POR_PAGINA,
+    paginaAtual * NOTAS_POR_PAGINA
+  );
+  const colunasVisiveis = COLUNAS_NF.filter(
+    (c) => !colunasOcultas.includes(c.id)
+  );
+  const notasSelecionadas = notas.filter((n) => selecionadas.includes(n.id));
+  const notaSelecionada =
+    notasSelecionadas.length === 1 ? notasSelecionadas[0] : null;
+  const todasPaginaSelecionadas =
+    notasPagina.length > 0 &&
+    notasPagina.every((n) => selecionadas.includes(n.id));
+  function alternarSelecao(id: string) {
+    setSelecionadas((v) =>
+      v.includes(id) ? v.filter((x) => x !== id) : [...v, id]
+    );
+  }
+  function alternarOrdenacao(campo: string) {
+    setOrdenacao((v) =>
+      v.campo === campo
+        ? { campo, direcao: v.direcao === 1 ? -1 : 1 }
+        : { campo, direcao: campo === 'emissao' || campo === 'numero' ? -1 : 1 }
+    );
+  }
+  async function excluirSelecionadas() {
+    const alvos = notasSelecionadas.filter((n) =>
+      ['rascunho', 'testada', 'rejeitada'].includes(n.status)
+    );
+    if (alvos.length === 0) return;
+    if (
+      !window.confirm(
+        `Excluir ${alvos.length} rascunho(s) selecionado(s)? Notas transmitidas não são excluídas.`
+      )
+    )
+      return;
+    for (const nota of alvos) {
+      await acaoNota(nota, 'excluir');
+    }
+    setSelecionadas([]);
+  }
+  async function baixarXmlsSelecionadas() {
+    const alvos = notasSelecionadas.filter((n) =>
+      ['autorizada', 'cancelada'].includes(n.status)
+    );
+    for (const nota of alvos) {
+      await baixarDocumento(nota, 'xml');
+    }
+  }
+  async function consultarSelecionadas() {
+    const alvos = notasSelecionadas.filter(
+      (n) => !['rascunho', 'testada'].includes(n.status)
+    );
+    for (const nota of alvos) {
+      await acaoNota(nota, 'consultar');
+    }
+  }
+  const paginacao = (posicao: string) => (
+    <div
+      key={posicao}
+      className="flex flex-wrap items-center gap-2 text-sm text-zinc-600"
+    >
+      <span className="font-medium">
+        {notasFiltradas.length === 0
+          ? '0 itens'
+          : `${(paginaAtual - 1) * NOTAS_POR_PAGINA + 1}–${Math.min(
+              paginaAtual * NOTAS_POR_PAGINA,
+              notasFiltradas.length
+            )} de ${notasFiltradas.length} itens`}
+      </span>
+      <span className="ml-auto inline-flex items-center gap-1.5">
+        <button
+          type="button"
+          aria-label="Página anterior"
+          disabled={paginaAtual <= 1}
+          onClick={() => setPagina(paginaAtual - 1)}
+          className="min-h-11 min-w-11 inline-flex items-center justify-center rounded-full border border-stone-200 bg-white disabled:opacity-40 hover:border-emerald-700/40"
+        >
+          <ChevronLeft className="w-4 h-4" />
+        </button>
+        <span className="px-1 font-bold text-emerald-950">
+          {paginaAtual} / {totalPaginas}
+        </span>
+        <button
+          type="button"
+          aria-label="Próxima página"
+          disabled={paginaAtual >= totalPaginas}
+          onClick={() => setPagina(paginaAtual + 1)}
+          className="min-h-11 min-w-11 inline-flex items-center justify-center rounded-full border border-stone-200 bg-white disabled:opacity-40 hover:border-emerald-700/40"
+        >
+          <ChevronRight className="w-4 h-4" />
+        </button>
+      </span>
+    </div>
+  );
 
   // Dashboard rápido: contagem e valor por status sobre TODAS
   // as notas carregadas (não só as filtradas) + autorizado
@@ -2927,7 +3172,7 @@ export default function NotasFiscaisPage() {
   };
 
   return (
-    <div className="max-w-5xl mx-auto px-4 py-6 space-y-6">
+    <div className="max-w-[1440px] mx-auto px-4 py-6 space-y-6">
       <div className="flex flex-wrap items-center gap-3">
         <div className="min-w-0">
           <h1 className={`${tituloPaginaClasse} flex items-center gap-2.5`}>
@@ -3243,9 +3488,6 @@ export default function NotasFiscaisPage() {
                   <span className="block font-serif text-2xl font-black text-emerald-950 mt-1">
                     {linha.quantidade}
                   </span>
-                  <span className="block text-xs font-bold text-zinc-500 mt-0.5">
-                    {reais(linha.valorCentavos)}
-                  </span>
                 </button>
               ))}
             </div>
@@ -3457,22 +3699,48 @@ export default function NotasFiscaisPage() {
       )}
 
       <section className="space-y-4">
-        {/* Filtro (modelo SG): busca, status e período, com
-            relatório rápido do resultado logo abaixo. */}
+        {/* Etapa 31 — filtro modelo SG: período com presets
+            (padrão início do mês até hoje), origem, busca e
+            relatório rápido acima da tabela. */}
         <div className="bg-white border border-zinc-200 rounded-2xl p-4 shadow-sm space-y-3">
-          <div className="flex flex-col sm:flex-row gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {(
+              [
+                ['mes-atual', 'Início do mês até hoje'],
+                ['total-mes', 'Total mês'],
+                ['todos', 'Todos'],
+              ] as const
+            ).map(([valor, rotulo]) => (
+              <button
+                key={valor}
+                type="button"
+                onClick={() => aplicarPreset(valor)}
+                className={`min-h-11 px-4 rounded-full text-xs font-black uppercase tracking-wider transition-all ${
+                  presetPeriodo === valor
+                    ? 'bg-emerald-900 text-white shadow-md shadow-emerald-950/20'
+                    : 'bg-white border border-stone-200 text-stone-700 hover:border-emerald-700/40'
+                }`}
+              >
+                {rotulo}
+              </button>
+            ))}
+            <span className="ml-auto text-sm font-medium text-zinc-500">
+              {rotuloPeriodo()}
+            </span>
+          </div>
+          <div className="flex flex-col lg:flex-row gap-2">
             <label className="relative flex-1">
               <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400" />
               <input
                 className={`${inputClasse} pl-9`}
-                placeholder="Buscar por pedido, cliente, documento, número ou chave"
+                placeholder="Pesquisar registro: pedido, cliente, documento, número ou chave"
                 value={busca}
                 onChange={(e) => setBusca(e.target.value)}
               />
             </label>
             <select
               aria-label="Filtrar por status"
-              className={`${inputClasse} sm:w-52`}
+              className={`${inputClasse} lg:w-52`}
               value={filtroStatus}
               onChange={(e) => setFiltroStatus(e.target.value)}
             >
@@ -3480,6 +3748,17 @@ export default function NotasFiscaisPage() {
               {Object.entries(STATUS_ROTULO).map(([valor, rotulo]) => (
                 <option key={valor} value={valor}>{rotulo.texto}</option>
               ))}
+            </select>
+            <select
+              aria-label="Filtrar por origem"
+              className={`${inputClasse} lg:w-44`}
+              value={filtroOrigem}
+              onChange={(e) => setFiltroOrigem(e.target.value)}
+            >
+              <option value="">Todas as origens</option>
+              <option value="Avulsa">Avulsa</option>
+              <option value="Orçamento">Orçamento</option>
+              <option value="Pedido">Pedido</option>
             </select>
           </div>
           <div className="flex flex-col sm:flex-row sm:items-end gap-2">
@@ -3492,7 +3771,10 @@ export default function NotasFiscaisPage() {
                 className={inputClasse}
                 value={dataInicial}
                 max={dataFinal || undefined}
-                onChange={(e) => setDataInicial(e.target.value)}
+                onChange={(e) => {
+                  setDataInicial(e.target.value);
+                  setPresetPeriodo('personalizado');
+                }}
               />
             </label>
             <label className="flex-1">
@@ -3504,7 +3786,10 @@ export default function NotasFiscaisPage() {
                 className={inputClasse}
                 value={dataFinal}
                 min={dataInicial || undefined}
-                onChange={(e) => setDataFinal(e.target.value)}
+                onChange={(e) => {
+                  setDataFinal(e.target.value);
+                  setPresetPeriodo('personalizado');
+                }}
               />
             </label>
             <button
@@ -3542,281 +3827,684 @@ export default function NotasFiscaisPage() {
           <p className="bg-white border border-zinc-200 rounded-2xl shadow-sm text-sm text-zinc-500 py-10 px-4 text-center">
             {notas.length === 0
               ? 'Nenhuma nota ainda. Toque em “Cadastrar NF-e” e abra um pedido pago.'
-              : 'Nenhuma nota neste filtro. Ajuste o período/status ou limpe os filtros.'}
+              : 'Nenhuma nota neste filtro. O padrão é o mês atual — toque em Todos para ver as notas de outros meses.'}
           </p>
         ) : (
-          notasFiltradas.map((nota) => {
-            const rotulo = STATUS_ROTULO[nota.status] || { texto: nota.status, classe: 'bg-zinc-100 text-zinc-700' };
-            const expandida = aberta === nota.id;
-            return (
-              <article key={nota.id} className="bg-white border border-zinc-200 rounded-2xl p-5 shadow-sm space-y-4">
-                <button
-                  type="button"
-                  onClick={() => setAberta(expandida ? null : nota.id)}
-                  className="w-full min-h-11 text-left flex flex-wrap items-start gap-x-4 gap-y-2"
-                >
-                  <span className="min-w-0 flex-1 space-y-1.5">
-                    <span className="flex flex-wrap items-center gap-2">
-                      <span className="font-serif text-lg font-black text-emerald-950">
-                        {nota.numero ? `NF-e ${nota.numero} · série ${nota.serie}` : 'NF-e sem número'}
-                      </span>
-                      <span className={`text-[11px] font-black uppercase tracking-wider px-2.5 py-1 rounded-full ${rotulo.classe}`}>
-                        {rotulo.texto}
-                      </span>
-                      <SeloAmbiente ambiente={nota.ambiente} discreto />
-                    </span>
-                    <span className="block text-sm text-zinc-600 truncate">
-                      {nota.destinatario?.nome}
-                      <span className="text-zinc-400"> · pedido {nota.pedidoNumero || nota.pedidoId}</span>
-                    </span>
-                  </span>
-                  <span className="text-right shrink-0 space-y-0.5">
-                    <span className="block font-serif text-lg font-black text-emerald-950">
-                      {reais(nota.totalCentavos)}
-                    </span>
-                    <span className="block text-xs text-zinc-400">{dataHora(nota.criadoEm)}</span>
-                  </span>
-                </button>
-
-                {nota.motivoSefaz && nota.status !== 'autorizada' && (
-                  <p className="text-sm text-red-800 bg-red-50/70 border border-red-100 rounded-2xl px-4 py-3">{nota.motivoSefaz}</p>
-                )}
-
-                {expandida && (
-                  <div className="space-y-4 text-sm text-zinc-700 border-t border-zinc-100 pt-4">
-                    {(nota.chaveAcesso || nota.protocolo) && (
-                      <div className="bg-zinc-50 border border-zinc-100 rounded-2xl px-4 py-3 space-y-1.5">
-                        {nota.chaveAcesso && (
-                          <p className="break-all">
-                            <span className="text-[11px] font-black uppercase tracking-wider text-zinc-500">Chave&nbsp;&nbsp;</span>
-                            {nota.chaveAcesso}
-                          </p>
-                        )}
-                        {nota.protocolo && (
-                          <p>
-                            <span className="text-[11px] font-black uppercase tracking-wider text-zinc-500">Protocolo&nbsp;&nbsp;</span>
-                            {nota.protocolo}
-                          </p>
-                        )}
-                      </div>
-                    )}
-                    <ul className="divide-y divide-zinc-100">
-                      {nota.itens?.map((item, i) => (
-                        <li key={i} className="py-2.5 flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
-                          <span className="font-medium text-zinc-800">
-                            {item.quantidade} {item.unidade} · {item.descricao}
-                          </span>
-                          <span className="text-xs text-zinc-400">
-                            NCM {item.ncm} · CFOP {item.cfop} · CSOSN {item.csosn}
-                          </span>
-                          <span className="ml-auto font-medium text-zinc-800">
-                            {reais(item.subtotalCentavos - item.descontoCentavos)}
-                          </span>
-                        </li>
-                      ))}
-                    </ul>
-                    {nota.editadoManualmente && (
-                      <p className="text-xs font-medium text-zinc-600 bg-zinc-50 border border-zinc-200 rounded-2xl px-4 py-3">
-                        Nota editada manualmente — valores podem diferir do pedido original.
+          <div className="space-y-3">
+            {paginacao('topo')}
+            <div className="relative bg-white border border-zinc-200 rounded-2xl shadow-sm">
+              <div className="flex items-center gap-2 px-4 py-2.5 border-b border-zinc-100">
+                <h3 className="font-serif text-base font-black text-emerald-950">
+                  Notas do período
+                </h3>
+                <span className="text-xs font-bold text-zinc-400">
+                  Selecione uma nota para ver as ações
+                </span>
+                <div className="relative ml-auto">
+                  <button
+                    type="button"
+                    aria-label="Mostrar ou ocultar colunas"
+                    title="Mostrar ou ocultar colunas"
+                    onClick={() => setMenuColunasAberto((v) => !v)}
+                    className="min-h-11 min-w-11 inline-flex items-center justify-center rounded-full border border-stone-200 bg-white text-stone-600 hover:border-emerald-700/40 hover:text-emerald-950"
+                  >
+                    <Settings className="w-4 h-4" />
+                  </button>
+                  {menuColunasAberto && (
+                    <div className="absolute right-0 top-full z-30 mt-2 w-64 rounded-2xl border border-zinc-200 bg-white p-3 shadow-xl space-y-1">
+                      <p className="px-1 pb-1 text-[11px] font-black uppercase tracking-wider text-zinc-500">
+                        Colunas visíveis
                       </p>
-                    )}
-                    {nota.teste && nota.teste.erros.length > 0 && nota.status !== 'autorizada' && (
-                      <div className="bg-red-50/70 border border-red-100 rounded-2xl px-4 py-3.5 space-y-1.5">
-                        <p className="font-serif text-base font-black text-red-900">Erros do teste — corrija antes de transmitir</p>
-                        {nota.teste.erros.map((erro, i) => (
-                          <p key={i} className="text-sm text-red-800">• {erro}</p>
-                        ))}
-                      </div>
-                    )}
-                    {nota.teste && nota.teste.erros.length === 0 && nota.teste.avisos.length > 0 && nota.status !== 'autorizada' && (
-                      <div className="bg-zinc-50 border border-zinc-200 rounded-2xl px-4 py-3.5 space-y-1.5">
-                        <p className="font-serif text-base font-black text-emerald-950">Avisos do teste — confira</p>
-                        {nota.teste.avisos.map((avisoItem, i) => (
-                          <p key={i} className="text-sm text-zinc-600">• {avisoItem}</p>
-                        ))}
-                      </div>
-                    )}
-
-                    <div className="flex flex-wrap gap-2">
-                      {['rascunho', 'testada', 'rejeitada'].includes(nota.status) && (
-                        <>
-                          <button type="button" onClick={() => acaoNota(nota, 'testar')} disabled={acaoEmCurso !== null} className={botaoSecundario}>
-                            {acaoEmCurso === `testar-${nota.id}` ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle className="w-4 h-4" />}
-                            Testar
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setPainelAcao({ notaId: nota.id, tipo: 'transmitir' })}
-                            disabled={acaoEmCurso !== null || !notaasConfigurada}
-                            className={botaoPrimario}
-                          >
-                            <Send className="w-4 h-4" /> Transmitir
-                          </button>
-                          <button type="button" onClick={() => abrirEdicao(nota)} disabled={acaoEmCurso !== null} className={botaoSecundario}>
-                            <Pencil className="w-4 h-4" /> Editar
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setPainelAcao({ notaId: nota.id, tipo: 'excluir' })}
-                            disabled={acaoEmCurso !== null}
-                            className={botaoDiscreto}
-                          >
-                            <Trash2 className="w-4 h-4" /> Excluir
-                          </button>
-                        </>
-                      )}
-                      {(nota.status === 'autorizada' || nota.status === 'cancelada') && (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() => setDanfeAberta(nota)}
-                            className={botaoPrimario}
-                          >
-                            <Printer className="w-4 h-4" /> Imprimir DANFE
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => baixarDocumento(nota, 'xml')}
-                            disabled={acaoEmCurso !== null}
-                            className={botaoSecundario}
-                          >
-                            {acaoEmCurso === `documento-xml-${nota.id}` ? (
-                              <Loader2 className="w-4 h-4 animate-spin" />
-                            ) : (
-                              <Download className="w-4 h-4" />
-                            )}{' '}
-                            Baixar XML
-                          </button>
-                        </>
-                      )}
-                      {nota.status !== 'rascunho' && nota.status !== 'testada' && (
-                        <button type="button" onClick={() => acaoNota(nota, 'consultar')} disabled={acaoEmCurso !== null} className={botaoSecundario}>
-                          {acaoEmCurso === `consultar-${nota.id}` ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}
-                          Consultar status
-                        </button>
-                      )}
-                      {nota.status === 'autorizada' && (
-                        <>
-                          <button type="button" onClick={() => acaoNota(nota, 'email')} disabled={acaoEmCurso !== null} className={botaoSecundario}>
-                            <Mail className="w-4 h-4" /> Enviar por e-mail
-                          </button>
-                          <button type="button" onClick={() => acaoNota(nota, 'whatsapp')} disabled={acaoEmCurso !== null} className={botaoSecundario}>
-                            <MessageCircle className="w-4 h-4" /> Enviar no WhatsApp
-                          </button>
-                          <button type="button" onClick={() => setPainelAcao({ notaId: nota.id, tipo: 'correcao' })} className={botaoSecundario}>
-                            Carta de correção
-                          </button>
-                          <button type="button" onClick={() => setPainelAcao({ notaId: nota.id, tipo: 'cancelar' })} className={botaoDiscreto}>
-                            Cancelar NF-e
-                          </button>
-                        </>
-                      )}
+                      {COLUNAS_NF.map((coluna) => (
+                        <label
+                          key={coluna.id}
+                          className="flex min-h-11 cursor-pointer items-center gap-2.5 rounded-xl px-2 text-sm font-medium text-zinc-700 hover:bg-emerald-50"
+                        >
+                          <input
+                            type="checkbox"
+                            className="h-5 w-5 accent-emerald-900"
+                            checked={!colunasOcultas.includes(coluna.id)}
+                            onChange={(e) =>
+                              setColunasOcultas((v) =>
+                                e.target.checked
+                                  ? v.filter((x) => x !== coluna.id)
+                                  : [...v, coluna.id]
+                              )
+                            }
+                          />
+                          {coluna.rotulo}
+                        </label>
+                      ))}
                     </div>
-
-                    {painelAcao?.notaId === nota.id && painelAcao.tipo === 'transmitir' && (
-                      <div className={`border rounded-2xl p-4 space-y-2 ${nota.ambiente === 'producao' ? 'bg-red-50 border-red-200' : 'bg-emerald-50 border-emerald-200'}`}>
-                        <p className="text-sm font-black text-zinc-900">
-                          {nota.ambiente === 'producao'
-                            ? 'Transmitir em PRODUÇÃO? A nota vai valer fiscalmente.'
-                            : 'Transmitir nota de teste em homologação? Ela não vale fiscalmente.'}
-                        </p>
-                        <p className="text-sm text-zinc-700">
-                          Série {nota.serie} · {nota.destinatario?.nome} · {reais(nota.totalCentavos)}. A nota passa pelo teste antes de ir para a SEFAZ; se tiver erro, nada é transmitido.
-                        </p>
-                        <div className="flex flex-wrap gap-2">
-                          <button type="button" onClick={() => acaoNota(nota, 'transmitir')} disabled={acaoEmCurso !== null} className={botaoPrimario}>
-                            {acaoEmCurso === `transmitir-${nota.id}` ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
-                            Sim, transmitir
+                  )}
+                </div>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[980px] text-sm">
+                  <thead>
+                    <tr className="bg-emerald-950 text-left text-[11px] font-black uppercase tracking-wider text-emerald-50">
+                      <th className="w-12 px-3 py-3">
+                        <input
+                          type="checkbox"
+                          aria-label="Selecionar notas desta página"
+                          className="h-5 w-5 accent-amber-500"
+                          checked={todasPaginaSelecionadas}
+                          onChange={(e) =>
+                            setSelecionadas((v) =>
+                              e.target.checked
+                                ? Array.from(
+                                    new Set([
+                                      ...v,
+                                      ...notasPagina.map((n) => n.id),
+                                    ])
+                                  )
+                                : v.filter(
+                                    (id) =>
+                                      !notasPagina.some((n) => n.id === id)
+                                  )
+                            )
+                          }
+                        />
+                      </th>
+                      {colunasVisiveis.map((coluna) => (
+                        <th
+                          key={coluna.id}
+                          className={`px-3 py-3 ${coluna.direita ? 'text-right' : ''}`}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => alternarOrdenacao(coluna.id)}
+                            className={`inline-flex min-h-8 items-center gap-1 uppercase tracking-wider hover:text-amber-400 ${coluna.direita ? 'flex-row-reverse' : ''}`}
+                            title={`Ordenar por ${coluna.rotulo}`}
+                          >
+                            {coluna.rotulo}
+                            {ordenacao.campo === coluna.id &&
+                              (ordenacao.direcao === 1 ? (
+                                <ArrowUp className="w-3.5 h-3.5 text-amber-400" />
+                              ) : (
+                                <ArrowDown className="w-3.5 h-3.5 text-amber-400" />
+                              ))}
                           </button>
-                          <button type="button" onClick={() => setPainelAcao(null)} className={botaoSecundario}>Voltar</button>
-                        </div>
-                      </div>
-                    )}
-                    {painelAcao?.notaId === nota.id && painelAcao.tipo === 'excluir' && (
-                      <div className="bg-white border border-red-200 rounded-2xl p-5 space-y-3">
-                        <p className="font-serif text-base font-black text-red-900">Excluir este rascunho?</p>
-                        <p className="text-sm text-zinc-600">
-                          Só exclui nota nunca transmitida. O pedido continua existindo e uma nova nota pode ser montada depois pelo botão Emitir NF-e do pedido.
-                        </p>
-                        <div className="flex flex-wrap gap-2">
-                          <button type="button" onClick={() => acaoNota(nota, 'excluir')} disabled={acaoEmCurso !== null} className="min-h-11 inline-flex items-center justify-center gap-1.5 bg-red-700 hover:bg-red-800 disabled:opacity-50 text-white text-xs font-black uppercase tracking-wider px-4 rounded-xl">
-                            {acaoEmCurso === `excluir-${nota.id}` ? <Loader2 className="w-4 h-4 animate-spin" /> : <Trash2 className="w-4 h-4" />}
-                            Sim, excluir
-                          </button>
-                          <button type="button" onClick={() => setPainelAcao(null)} className={botaoSecundario}>Voltar</button>
-                        </div>
-                      </div>
-                    )}
-                    {painelAcao?.notaId === nota.id && painelAcao.tipo === 'editar' && formEdicao && notaNovaId !== nota.id && formularioNota(nota)}
-
-                    {painelAcao?.notaId === nota.id && painelAcao.tipo === 'cancelar' && (
-                      <div className="fixed inset-0 z-[90] flex items-end sm:items-center justify-center bg-emerald-950/60 backdrop-blur-sm p-0 sm:p-6" role="dialog" aria-modal="true" aria-label="Cancelar NF-e">
-                        <div className="w-full sm:max-w-lg bg-white rounded-t-3xl sm:rounded-3xl shadow-2xl p-6 space-y-4 max-h-[92vh] overflow-y-auto">
-                          <p className="font-serif text-xl font-black text-red-900">Cancelar esta NF-e?</p>
-                          <p className="text-sm text-zinc-700">
-                            NF-e {nota.numero || 'sem número'} · série {nota.serie} · {nota.destinatario?.nome} · {reais(nota.totalCentavos)}
-                            {nota.ambiente === 'producao' ? ' · PRODUÇÃO (vale fiscalmente)' : ' · homologação (teste)'}
-                          </p>
-                          <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 text-sm text-amber-900 space-y-1">
-                            <p><strong>Prazo:</strong> o cancelamento normal é em até <strong>24 horas da autorização</strong>. Depois disso, só com processo na SEFAZ.</p>
-                            {nota.autorizadaEm && (
-                              <p>Autorizada em {new Date(nota.autorizadaEm).toLocaleString('pt-BR')} — {Date.now() - new Date(nota.autorizadaEm).getTime() <= 24 * 60 * 60 * 1000 ? 'dentro do prazo de 24h.' : 'prazo de 24h já vencido; a SEFAZ pode recusar.'}</p>
-                            )}
-                            <p>Cancelar não apaga a nota: ela fica registrada como cancelada, com DANFE e XML acessíveis.</p>
-                          </div>
-                          <label className={rotuloClasse}>
-                            Justificativa (15 a 255 caracteres)
-                            <textarea className={inputClasse} rows={3} maxLength={255} value={justificativa} onChange={(e) => setJustificativa(e.target.value)} placeholder="Motivo do cancelamento" />
-                          </label>
-                          <p className="text-xs text-zinc-500">{justificativa.trim().length}/255 caracteres{justificativa.trim().length < 15 ? ` — faltam ${15 - justificativa.trim().length}` : ''}</p>
-                          <label className="flex items-start gap-2.5 text-sm font-semibold text-zinc-800 cursor-pointer">
-                            <input type="checkbox" className="mt-0.5 w-5 h-5 accent-red-700" checked={confirmouCancelamento} onChange={(e) => setConfirmouCancelamento(e.target.checked)} />
-                            Entendo que esta NF-e será cancelada na SEFAZ e não poderá ser reutilizada.
-                          </label>
-                          <div className="flex flex-wrap gap-2 pt-1">
-                            <button type="button" onClick={() => acaoNota(nota, 'cancelar')} disabled={acaoEmCurso !== null || justificativa.trim().length < 15 || !confirmouCancelamento} className="min-h-11 inline-flex items-center justify-center gap-1.5 bg-red-700 hover:bg-red-800 disabled:opacity-50 text-white text-xs font-black uppercase tracking-wider px-5 rounded-full">
-                              {acaoEmCurso === `cancelar-${nota.id}` ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
-                              Sim, cancelar NF-e
-                            </button>
-                            <button type="button" onClick={() => { setPainelAcao(null); setConfirmouCancelamento(false); }} className={botaoSecundario}>Voltar</button>
-                          </div>
-                        </div>
-                      </div>
-                    )}
-                    {painelAcao?.notaId === nota.id && painelAcao.tipo === 'correcao' && (
-                      <div className="bg-white border border-zinc-200 rounded-2xl p-5 space-y-3">
-                        <p className="font-serif text-base font-black text-emerald-950">Carta de correção</p>
-                        <p className="text-sm text-zinc-600">
-                          Corrige erros que não mudam valor, imposto, destinatário nem data. Texto de 15 a 1000 caracteres.
-                        </p>
-                        <textarea className={inputClasse} rows={3} value={textoCorrecao} onChange={(e) => setTextoCorrecao(e.target.value)} placeholder="Descreva a correção" />
-                        <div className="flex flex-wrap gap-2">
-                          <button type="button" onClick={() => acaoNota(nota, 'correcao')} disabled={acaoEmCurso !== null || textoCorrecao.trim().length < 15} className={botaoPrimario}>
-                            Registrar carta
-                          </button>
-                          <button type="button" onClick={() => setPainelAcao(null)} className={botaoSecundario}>Voltar</button>
-                        </div>
-                      </div>
-                    )}
-
-                    {nota.historico?.length > 0 && (
-                      <div className="border-t border-zinc-100 pt-4 space-y-2">
-                        <p className="text-[11px] font-black uppercase tracking-wider text-zinc-500">Histórico</p>
-                        {nota.historico.map((h, i) => (
-                          <p key={i} className="text-xs text-zinc-500 flex flex-wrap gap-x-3">
-                            <span className="text-zinc-400 shrink-0">{dataHora(h.em)}</span>
-                            <span>{h.descricao}</span>
-                          </p>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                )}
-              </article>
-            );
-          })
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {notasPagina.map((nota) => {
+                      const rotulo =
+                        STATUS_ROTULO[nota.status] ||
+                        { texto: nota.status, classe: 'bg-zinc-100 text-zinc-700' };
+                      const selecionada = selecionadas.includes(nota.id);
+                      const celula = (id: string) => {
+                        switch (id) {
+                          case 'numero':
+                            return nota.numero ? (
+                              <span className="font-serif font-black text-emerald-950 whitespace-nowrap">
+                                {nota.numero}
+                                <span className="font-sans text-xs font-bold text-zinc-400">
+                                  {' '}/ série {nota.serie}
+                                </span>
+                              </span>
+                            ) : (
+                              <span className="text-zinc-400">Sem número</span>
+                            );
+                          case 'chave':
+                            return nota.chaveAcesso ? (
+                              <span
+                                className="block max-w-[180px] truncate font-mono text-xs text-zinc-500"
+                                title={nota.chaveAcesso}
+                              >
+                                {nota.chaveAcesso}
+                              </span>
+                            ) : (
+                              <span className="text-zinc-300">—</span>
+                            );
+                          case 'cliente':
+                            return (
+                              <span className="block min-w-[160px]">
+                                <span className="block truncate font-semibold text-zinc-800">
+                                  {nota.destinatario?.nome || 'Sem destinatário'}
+                                </span>
+                                <span className="block text-xs text-zinc-400">
+                                  {nota.destinatario?.documento || ''}
+                                </span>
+                              </span>
+                            );
+                          case 'valorProdutos':
+                            return (
+                              <span className="whitespace-nowrap text-zinc-600">
+                                {reais(nota.subtotalCentavos)}
+                              </span>
+                            );
+                          case 'valorNota':
+                            return (
+                              <span className="whitespace-nowrap font-serif font-black text-emerald-950">
+                                {reais(nota.totalCentavos)}
+                              </span>
+                            );
+                          case 'emissao':
+                            return (
+                              <span className="whitespace-nowrap text-zinc-600">
+                                {dataHora(dataEmissaoNota(nota)) || '—'}
+                              </span>
+                            );
+                          case 'origem':
+                            return (
+                              <span className="whitespace-nowrap text-zinc-600">
+                                {origemNota(nota)}
+                                {nota.orcamentoNumero
+                                  ? ` ${nota.orcamentoNumero}`
+                                  : nota.pedidoNumero
+                                    ? ` ${nota.pedidoNumero}`
+                                    : ''}
+                              </span>
+                            );
+                          case 'ambiente':
+                            return (
+                              <span
+                                className={`whitespace-nowrap text-[11px] font-black uppercase tracking-wider ${
+                                  nota.ambiente === 'producao'
+                                    ? 'text-red-700'
+                                    : 'text-zinc-400'
+                                }`}
+                              >
+                                {nota.ambiente === 'producao'
+                                  ? 'Produção'
+                                  : 'Homologação'}
+                              </span>
+                            );
+                          case 'natureza':
+                            return (
+                              <span
+                                className="block max-w-[220px] truncate text-zinc-600"
+                                title={naturezaNota(nota)}
+                              >
+                                {naturezaNota(nota)}
+                              </span>
+                            );
+                          case 'status':
+                            return (
+                              <span
+                                className={`inline-flex whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-black uppercase tracking-wider ${rotulo.classe}`}
+                              >
+                                {rotulo.texto}
+                              </span>
+                            );
+                          default:
+                            return null;
+                        }
+                      };
+                      return (
+                        <tr
+                          key={nota.id}
+                          onClick={() => setAberta(nota.id)}
+                          className={`cursor-pointer border-b border-zinc-100 transition-colors hover:bg-emerald-50/60 ${
+                            selecionada ? 'bg-emerald-50' : 'bg-white'
+                          }`}
+                        >
+                          <td
+                            className="px-3 py-3"
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            <input
+                              type="checkbox"
+                              aria-label={`Selecionar nota ${nota.numero || 'sem número'}`}
+                              className="h-5 w-5 accent-emerald-900"
+                              checked={selecionada}
+                              onChange={() => alternarSelecao(nota.id)}
+                            />
+                          </td>
+                          {colunasVisiveis.map((coluna) => (
+                            <td
+                              key={coluna.id}
+                              className={`px-3 py-3 ${coluna.direita ? 'text-right' : ''}`}
+                            >
+                              {celula(coluna.id)}
+                            </td>
+                          ))}
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+            {paginacao('baixo')}
+          </div>
         )}
       </section>
+
+
+      {/* Etapa 31 — detalhe da nota (clique na linha ou
+          Visualizar na barra de ações), com os mesmos botões
+          e painéis de antes. */}
+      {aberta && (() => {
+        const nota = notas.find((n) => n.id === aberta);
+        if (!nota) return null;
+        const rotulo =
+          STATUS_ROTULO[nota.status] ||
+          { texto: nota.status, classe: 'bg-zinc-100 text-zinc-700' };
+        return (
+          <div
+            className="fixed inset-0 z-[60] overflow-y-auto bg-emerald-950/70 backdrop-blur-sm p-0 sm:p-6"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Detalhe da nota fiscal"
+            onClick={() => setAberta(null)}
+          >
+            <div
+              className="mx-auto min-h-full w-full max-w-4xl bg-[#f7f5ef] p-4 shadow-2xl ring-1 ring-white/25 sm:min-h-0 sm:rounded-[2rem] sm:p-7 space-y-4"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex flex-wrap items-center gap-2.5">
+                <h3 className="font-serif text-2xl font-black tracking-tight text-emerald-950">
+                  {nota.numero
+                    ? `NF-e ${nota.numero} · série ${nota.serie}`
+                    : 'NF-e sem número'}
+                </h3>
+                <span
+                  className={`rounded-full px-2.5 py-1 text-[11px] font-black uppercase tracking-wider ${rotulo.classe}`}
+                >
+                  {rotulo.texto}
+                </span>
+                <SeloAmbiente ambiente={nota.ambiente} discreto />
+                <span className="font-serif text-lg font-black text-emerald-950">
+                  {reais(nota.totalCentavos)}
+                </span>
+                <button
+                  type="button"
+                  aria-label="Fechar detalhe"
+                  onClick={() => setAberta(null)}
+                  className="ml-auto min-h-11 min-w-11 inline-flex items-center justify-center rounded-full border border-stone-200 bg-white text-stone-600 shadow-sm hover:bg-emerald-950 hover:text-amber-400 transition-all"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+              <p className="text-sm text-zinc-600">
+                {nota.destinatario?.nome}
+                {nota.destinatario?.documento
+                  ? ` · ${nota.destinatario.documento}`
+                  : ''}
+                {' · '}
+                {origemNota(nota)}
+                {' · '}
+                {dataHora(dataEmissaoNota(nota))}
+              </p>
+              {nota.motivoSefaz && nota.status !== 'autorizada' && (
+                <p className="text-sm text-red-800 bg-red-50/70 border border-red-100 rounded-2xl px-4 py-3">
+                  {nota.motivoSefaz}
+                </p>
+              )}
+  <div className="space-y-4 text-sm text-zinc-700 border-t border-zinc-100 pt-4">
+    {(nota.chaveAcesso || nota.protocolo) && (
+      <div className="bg-zinc-50 border border-zinc-100 rounded-2xl px-4 py-3 space-y-1.5">
+        {nota.chaveAcesso && (
+          <p className="break-all">
+            <span className="text-[11px] font-black uppercase tracking-wider text-zinc-500">Chave&nbsp;&nbsp;</span>
+            {nota.chaveAcesso}
+          </p>
+        )}
+        {nota.protocolo && (
+          <p>
+            <span className="text-[11px] font-black uppercase tracking-wider text-zinc-500">Protocolo&nbsp;&nbsp;</span>
+            {nota.protocolo}
+          </p>
+        )}
+      </div>
+    )}
+    <ul className="divide-y divide-zinc-100">
+      {nota.itens?.map((item, i) => (
+        <li key={i} className="py-2.5 flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
+          <span className="font-medium text-zinc-800">
+            {item.quantidade} {item.unidade} · {item.descricao}
+          </span>
+          <span className="text-xs text-zinc-400">
+            NCM {item.ncm} · CFOP {item.cfop} · CSOSN {item.csosn}
+          </span>
+          <span className="ml-auto font-medium text-zinc-800">
+            {reais(item.subtotalCentavos - item.descontoCentavos)}
+          </span>
+        </li>
+      ))}
+    </ul>
+    {nota.editadoManualmente && (
+      <p className="text-xs font-medium text-zinc-600 bg-zinc-50 border border-zinc-200 rounded-2xl px-4 py-3">
+        Nota editada manualmente — valores podem diferir do pedido original.
+      </p>
+    )}
+    {nota.teste && nota.teste.erros.length > 0 && nota.status !== 'autorizada' && (
+      <div className="bg-red-50/70 border border-red-100 rounded-2xl px-4 py-3.5 space-y-1.5">
+        <p className="font-serif text-base font-black text-red-900">Erros do teste — corrija antes de transmitir</p>
+        {nota.teste.erros.map((erro, i) => (
+          <p key={i} className="text-sm text-red-800">• {erro}</p>
+        ))}
+      </div>
+    )}
+    {nota.teste && nota.teste.erros.length === 0 && nota.teste.avisos.length > 0 && nota.status !== 'autorizada' && (
+      <div className="bg-zinc-50 border border-zinc-200 rounded-2xl px-4 py-3.5 space-y-1.5">
+        <p className="font-serif text-base font-black text-emerald-950">Avisos do teste — confira</p>
+        {nota.teste.avisos.map((avisoItem, i) => (
+          <p key={i} className="text-sm text-zinc-600">• {avisoItem}</p>
+        ))}
+      </div>
+    )}
+
+    <div className="flex flex-wrap gap-2">
+      {['rascunho', 'testada', 'rejeitada'].includes(nota.status) && (
+        <>
+          <button type="button" onClick={() => acaoNota(nota, 'testar')} disabled={acaoEmCurso !== null} className={botaoSecundario}>
+            {acaoEmCurso === `testar-${nota.id}` ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle className="w-4 h-4" />}
+            Testar
+          </button>
+          <button
+            type="button"
+            onClick={() => setPainelAcao({ notaId: nota.id, tipo: 'transmitir' })}
+            disabled={acaoEmCurso !== null || !notaasConfigurada}
+            className={botaoPrimario}
+          >
+            <Send className="w-4 h-4" /> Transmitir
+          </button>
+          <button type="button" onClick={() => abrirEdicao(nota)} disabled={acaoEmCurso !== null} className={botaoSecundario}>
+            <Pencil className="w-4 h-4" /> Editar
+          </button>
+          <button
+            type="button"
+            onClick={() => setPainelAcao({ notaId: nota.id, tipo: 'excluir' })}
+            disabled={acaoEmCurso !== null}
+            className={botaoDiscreto}
+          >
+            <Trash2 className="w-4 h-4" /> Excluir
+          </button>
+        </>
+      )}
+      {(nota.status === 'autorizada' || nota.status === 'cancelada') && (
+        <>
+          <button
+            type="button"
+            onClick={() => setDanfeAberta(nota)}
+            className={botaoPrimario}
+          >
+            <Printer className="w-4 h-4" /> Imprimir DANFE
+          </button>
+          <button
+            type="button"
+            onClick={() => baixarDocumento(nota, 'xml')}
+            disabled={acaoEmCurso !== null}
+            className={botaoSecundario}
+          >
+            {acaoEmCurso === `documento-xml-${nota.id}` ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <Download className="w-4 h-4" />
+            )}{' '}
+            Baixar XML
+          </button>
+        </>
+      )}
+      {nota.status !== 'rascunho' && nota.status !== 'testada' && (
+        <button type="button" onClick={() => acaoNota(nota, 'consultar')} disabled={acaoEmCurso !== null} className={botaoSecundario}>
+          {acaoEmCurso === `consultar-${nota.id}` ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}
+          Consultar status
+        </button>
+      )}
+      {nota.status === 'autorizada' && (
+        <>
+          <button type="button" onClick={() => acaoNota(nota, 'email')} disabled={acaoEmCurso !== null} className={botaoSecundario}>
+            <Mail className="w-4 h-4" /> Enviar por e-mail
+          </button>
+          <button type="button" onClick={() => acaoNota(nota, 'whatsapp')} disabled={acaoEmCurso !== null} className={botaoSecundario}>
+            <MessageCircle className="w-4 h-4" /> Enviar no WhatsApp
+          </button>
+          <button type="button" onClick={() => setPainelAcao({ notaId: nota.id, tipo: 'correcao' })} className={botaoSecundario}>
+            Carta de correção
+          </button>
+          <button type="button" onClick={() => setPainelAcao({ notaId: nota.id, tipo: 'cancelar' })} className={botaoDiscreto}>
+            Cancelar NF-e
+          </button>
+        </>
+      )}
+    </div>
+
+    {painelAcao?.notaId === nota.id && painelAcao.tipo === 'transmitir' && (
+      <div className={`border rounded-2xl p-4 space-y-2 ${nota.ambiente === 'producao' ? 'bg-red-50 border-red-200' : 'bg-emerald-50 border-emerald-200'}`}>
+        <p className="text-sm font-black text-zinc-900">
+          {nota.ambiente === 'producao'
+            ? 'Transmitir em PRODUÇÃO? A nota vai valer fiscalmente.'
+            : 'Transmitir nota de teste em homologação? Ela não vale fiscalmente.'}
+        </p>
+        <p className="text-sm text-zinc-700">
+          Série {nota.serie} · {nota.destinatario?.nome} · {reais(nota.totalCentavos)}. A nota passa pelo teste antes de ir para a SEFAZ; se tiver erro, nada é transmitido.
+        </p>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" onClick={() => acaoNota(nota, 'transmitir')} disabled={acaoEmCurso !== null} className={botaoPrimario}>
+            {acaoEmCurso === `transmitir-${nota.id}` ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+            Sim, transmitir
+          </button>
+          <button type="button" onClick={() => setPainelAcao(null)} className={botaoSecundario}>Voltar</button>
+        </div>
+      </div>
+    )}
+    {painelAcao?.notaId === nota.id && painelAcao.tipo === 'excluir' && (
+      <div className="bg-white border border-red-200 rounded-2xl p-5 space-y-3">
+        <p className="font-serif text-base font-black text-red-900">Excluir este rascunho?</p>
+        <p className="text-sm text-zinc-600">
+          Só exclui nota nunca transmitida. O pedido continua existindo e uma nova nota pode ser montada depois pelo botão Emitir NF-e do pedido.
+        </p>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" onClick={() => acaoNota(nota, 'excluir')} disabled={acaoEmCurso !== null} className="min-h-11 inline-flex items-center justify-center gap-1.5 bg-red-700 hover:bg-red-800 disabled:opacity-50 text-white text-xs font-black uppercase tracking-wider px-4 rounded-xl">
+            {acaoEmCurso === `excluir-${nota.id}` ? <Loader2 className="w-4 h-4 animate-spin" /> : <Trash2 className="w-4 h-4" />}
+            Sim, excluir
+          </button>
+          <button type="button" onClick={() => setPainelAcao(null)} className={botaoSecundario}>Voltar</button>
+        </div>
+      </div>
+    )}
+    {painelAcao?.notaId === nota.id && painelAcao.tipo === 'editar' && formEdicao && notaNovaId !== nota.id && formularioNota(nota)}
+
+    {painelAcao?.notaId === nota.id && painelAcao.tipo === 'cancelar' && (
+      <div className="fixed inset-0 z-[90] flex items-end sm:items-center justify-center bg-emerald-950/60 backdrop-blur-sm p-0 sm:p-6" role="dialog" aria-modal="true" aria-label="Cancelar NF-e">
+        <div className="w-full sm:max-w-lg bg-white rounded-t-3xl sm:rounded-3xl shadow-2xl p-6 space-y-4 max-h-[92vh] overflow-y-auto">
+          <p className="font-serif text-xl font-black text-red-900">Cancelar esta NF-e?</p>
+          <p className="text-sm text-zinc-700">
+            NF-e {nota.numero || 'sem número'} · série {nota.serie} · {nota.destinatario?.nome} · {reais(nota.totalCentavos)}
+            {nota.ambiente === 'producao' ? ' · PRODUÇÃO (vale fiscalmente)' : ' · homologação (teste)'}
+          </p>
+          <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 text-sm text-amber-900 space-y-1">
+            <p><strong>Prazo:</strong> o cancelamento normal é em até <strong>24 horas da autorização</strong>. Depois disso, só com processo na SEFAZ.</p>
+            {nota.autorizadaEm && (
+              <p>Autorizada em {new Date(nota.autorizadaEm).toLocaleString('pt-BR')} — {Date.now() - new Date(nota.autorizadaEm).getTime() <= 24 * 60 * 60 * 1000 ? 'dentro do prazo de 24h.' : 'prazo de 24h já vencido; a SEFAZ pode recusar.'}</p>
+            )}
+            <p>Cancelar não apaga a nota: ela fica registrada como cancelada, com DANFE e XML acessíveis.</p>
+          </div>
+          <label className={rotuloClasse}>
+            Justificativa (15 a 255 caracteres)
+            <textarea className={inputClasse} rows={3} maxLength={255} value={justificativa} onChange={(e) => setJustificativa(e.target.value)} placeholder="Motivo do cancelamento" />
+          </label>
+          <p className="text-xs text-zinc-500">{justificativa.trim().length}/255 caracteres{justificativa.trim().length < 15 ? ` — faltam ${15 - justificativa.trim().length}` : ''}</p>
+          <label className="flex items-start gap-2.5 text-sm font-semibold text-zinc-800 cursor-pointer">
+            <input type="checkbox" className="mt-0.5 w-5 h-5 accent-red-700" checked={confirmouCancelamento} onChange={(e) => setConfirmouCancelamento(e.target.checked)} />
+            Entendo que esta NF-e será cancelada na SEFAZ e não poderá ser reutilizada.
+          </label>
+          <div className="flex flex-wrap gap-2 pt-1">
+            <button type="button" onClick={() => acaoNota(nota, 'cancelar')} disabled={acaoEmCurso !== null || justificativa.trim().length < 15 || !confirmouCancelamento} className="min-h-11 inline-flex items-center justify-center gap-1.5 bg-red-700 hover:bg-red-800 disabled:opacity-50 text-white text-xs font-black uppercase tracking-wider px-5 rounded-full">
+              {acaoEmCurso === `cancelar-${nota.id}` ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
+              Sim, cancelar NF-e
+            </button>
+            <button type="button" onClick={() => { setPainelAcao(null); setConfirmouCancelamento(false); }} className={botaoSecundario}>Voltar</button>
+          </div>
+        </div>
+      </div>
+    )}
+    {painelAcao?.notaId === nota.id && painelAcao.tipo === 'correcao' && (
+      <div className="bg-white border border-zinc-200 rounded-2xl p-5 space-y-3">
+        <p className="font-serif text-base font-black text-emerald-950">Carta de correção</p>
+        <p className="text-sm text-zinc-600">
+          Corrige erros que não mudam valor, imposto, destinatário nem data. Texto de 15 a 1000 caracteres.
+        </p>
+        <textarea className={inputClasse} rows={3} value={textoCorrecao} onChange={(e) => setTextoCorrecao(e.target.value)} placeholder="Descreva a correção" />
+        <div className="flex flex-wrap gap-2">
+          <button type="button" onClick={() => acaoNota(nota, 'correcao')} disabled={acaoEmCurso !== null || textoCorrecao.trim().length < 15} className={botaoPrimario}>
+            Registrar carta
+          </button>
+          <button type="button" onClick={() => setPainelAcao(null)} className={botaoSecundario}>Voltar</button>
+        </div>
+      </div>
+    )}
+
+    {nota.historico?.length > 0 && (
+      <div className="border-t border-zinc-100 pt-4 space-y-2">
+        <p className="text-[11px] font-black uppercase tracking-wider text-zinc-500">Histórico</p>
+        {nota.historico.map((h, i) => (
+          <p key={i} className="text-xs text-zinc-500 flex flex-wrap gap-x-3">
+            <span className="text-zinc-400 shrink-0">{dataHora(h.em)}</span>
+            <span>{h.descricao}</span>
+          </p>
+        ))}
+      </div>
+    )}
+  </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* Etapa 31 — barra inferior de ações ao selecionar
+          (modelo SG): sem botões fixos na linha. */}
+      {selecionadas.length > 0 && (
+        <div className="fixed inset-x-0 bottom-0 z-[70] px-3 pb-3 sm:px-6 sm:pb-5">
+          <div className="mx-auto flex max-w-[1440px] flex-wrap items-center gap-2 rounded-3xl bg-emerald-950/95 p-3 shadow-2xl ring-1 ring-white/20 backdrop-blur">
+            <span className="px-2 text-sm font-black text-white">
+              {selecionadas.length} nota(s) selecionada(s)
+            </span>
+            {notaSelecionada && (
+              <>
+                <button type="button" onClick={() => setAberta(notaSelecionada.id)} className={botaoSecundario}>
+                  <Eye className="w-4 h-4" /> Visualizar
+                </button>
+                {['rascunho', 'testada', 'rejeitada'].includes(notaSelecionada.status) && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAberta(notaSelecionada.id);
+                        abrirEdicao(notaSelecionada);
+                        setPainelAcao({ notaId: notaSelecionada.id, tipo: 'editar' });
+                        setEspelhoAberto(true);
+                      }}
+                      className={botaoSecundario}
+                    >
+                      <FileText className="w-4 h-4" /> Espelho
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAberta(notaSelecionada.id);
+                        abrirEdicao(notaSelecionada);
+                        setPainelAcao({ notaId: notaSelecionada.id, tipo: 'editar' });
+                      }}
+                      disabled={acaoEmCurso !== null}
+                      className={botaoSecundario}
+                    >
+                      <Pencil className="w-4 h-4" /> Editar
+                    </button>
+                    <button type="button" onClick={() => acaoNota(notaSelecionada, 'testar')} disabled={acaoEmCurso !== null} className={botaoSecundario}>
+                      <CheckCircle className="w-4 h-4" /> Testar
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAberta(notaSelecionada.id);
+                        setPainelAcao({ notaId: notaSelecionada.id, tipo: 'transmitir' });
+                      }}
+                      disabled={acaoEmCurso !== null || !notaasConfigurada}
+                      className={botaoPrimario}
+                    >
+                      <Send className="w-4 h-4" /> Transmitir
+                    </button>
+                  </>
+                )}
+                {!['rascunho', 'testada'].includes(notaSelecionada.status) && (
+                  <button type="button" onClick={() => acaoNota(notaSelecionada, 'consultar')} disabled={acaoEmCurso !== null} className={botaoSecundario}>
+                    <RefreshCw className="w-4 h-4" /> Consultar status
+                  </button>
+                )}
+                {['autorizada', 'cancelada'].includes(notaSelecionada.status) && (
+                  <>
+                    <button type="button" onClick={() => setDanfeAberta(notaSelecionada)} className={botaoPrimario}>
+                      <Printer className="w-4 h-4" /> DANFE
+                    </button>
+                    <button type="button" onClick={() => baixarDocumento(notaSelecionada, 'xml')} disabled={acaoEmCurso !== null} className={botaoSecundario}>
+                      <Download className="w-4 h-4" /> XML
+                    </button>
+                  </>
+                )}
+                {notaSelecionada.status === 'autorizada' && (
+                  <>
+                    <button type="button" onClick={() => acaoNota(notaSelecionada, 'email')} disabled={acaoEmCurso !== null} className={botaoSecundario}>
+                      <Mail className="w-4 h-4" /> Enviar e-mail
+                    </button>
+                    <button type="button" onClick={() => acaoNota(notaSelecionada, 'whatsapp')} disabled={acaoEmCurso !== null} className={botaoSecundario}>
+                      <MessageCircle className="w-4 h-4" /> Enviar WhatsApp
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAberta(notaSelecionada.id);
+                        setPainelAcao({ notaId: notaSelecionada.id, tipo: 'correcao' });
+                      }}
+                      className={botaoSecundario}
+                    >
+                      Carta de correção
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAberta(notaSelecionada.id);
+                        setPainelAcao({ notaId: notaSelecionada.id, tipo: 'cancelar' });
+                      }}
+                      className={botaoDiscreto}
+                    >
+                      Cancelar NF-e
+                    </button>
+                  </>
+                )}
+              </>
+            )}
+            {selecionadas.length > 1 && (
+              <>
+                {notasSelecionadas.some((n) =>
+                  ['autorizada', 'cancelada'].includes(n.status)
+                ) && (
+                  <button type="button" onClick={baixarXmlsSelecionadas} disabled={acaoEmCurso !== null} className={botaoSecundario}>
+                    <Download className="w-4 h-4" /> Baixar XMLs
+                  </button>
+                )}
+                {notasSelecionadas.some(
+                  (n) => !['rascunho', 'testada'].includes(n.status)
+                ) && (
+                  <button type="button" onClick={consultarSelecionadas} disabled={acaoEmCurso !== null} className={botaoSecundario}>
+                    <RefreshCw className="w-4 h-4" /> Consultar status
+                  </button>
+                )}
+              </>
+            )}
+            {notasSelecionadas.some((n) =>
+              ['rascunho', 'testada', 'rejeitada'].includes(n.status)
+            ) && (
+              <button type="button" onClick={excluirSelecionadas} disabled={acaoEmCurso !== null} className={botaoDiscreto}>
+                <Trash2 className="w-4 h-4" /> Excluir
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setSelecionadas([])}
+              className="ml-auto min-h-11 inline-flex items-center justify-center gap-1.5 rounded-full px-4 text-xs font-bold text-emerald-50 hover:bg-white/10"
+            >
+              <X className="w-4 h-4" /> Limpar seleção
+            </button>
+          </div>
+        </div>
+      )}
 
       {danfeAberta && (
         <DanfeNota nota={danfeAberta} aoFechar={() => setDanfeAberta(null)} />
