@@ -120,10 +120,31 @@ export default function OrcamentoPublicoPage() {
     <main className="px-4 py-10">
       <div className="max-w-2xl mx-auto bg-white border border-zinc-200 rounded-3xl shadow-sm overflow-hidden">
         <div className="bg-emerald-950 text-white px-6 py-6">
-          <p className="text-[11px] font-black uppercase tracking-widest text-emerald-300">
-            Ark Eucalipto · Vitória da Conquista/BA
+          <div className="flex items-center gap-4">
+            {/* Logomarca oficial da Ark Eucalipto */}
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src="/images/logo-ark.jpg"
+              alt="Ark Eucalipto"
+              className="h-16 w-16 rounded-full object-cover ring-2 ring-emerald-400/40 shrink-0"
+            />
+            <div className="min-w-0">
+              <p className="font-serif font-black text-xl leading-tight">ARK EUCALIPTO</p>
+              <p className="text-xs text-emerald-100/80 font-medium">
+                Mourões de eucalipto in natura e tratado
+              </p>
+              <p className="text-xs text-emerald-100/80 font-medium">
+                CNPJ 41.959.345/0001-54
+              </p>
+            </div>
+          </div>
+          <p className="text-xs text-emerald-100/80 font-medium mt-4">
+            Rua B, quadra A, lote 06 — Ibirapuera, Vitória da Conquista/BA, CEP 45075-375
           </p>
-          <h1 className="font-serif font-black text-2xl mt-1">Orçamento {orcamento.numero}</h1>
+          <p className="text-xs text-emerald-100/80 font-medium">
+            WhatsApp (77) 99806-0448 · www.arkeucalipto.com.br · arkeucalipto@gmail.com
+          </p>
+          <h1 className="font-serif font-black text-2xl mt-4">Orçamento {orcamento.numero}</h1>
           <p className="text-sm text-emerald-100/80 font-medium mt-1">
             Para {orcamento.cliente.nome}
             {orcamento.cliente.cidadeUf ? ` · ${orcamento.cliente.cidadeUf}` : ''} · válido até{' '}
