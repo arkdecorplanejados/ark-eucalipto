@@ -1,0 +1,789 @@
+// ============================================================
+// 🧾 NOTAS FISCAIS — emissão NF-e via Notaas (Módulo
+// Comercial, Etapa 4)
+// ------------------------------------------------------------
+//  GET  /api/notas-fiscais                  lista + ambiente
+//  GET  /api/notas-fiscais/pedido/:id       conferência/teste
+//  POST /api/notas-fiscais/testar           { pedidoId }
+//  POST /api/notas-fiscais/emitir           { pedidoId }
+//  GET  /api/notas-fiscais/:id              detalhe
+//  POST /api/notas-fiscais/:id/consultar    status na Notaas
+//  POST /api/notas-fiscais/:id/cancelar     { justificativa }
+//  POST /api/notas-fiscais/:id/carta-correcao { texto }
+//  POST /api/notas-fiscais/:id/reenviar     { canal }
+//  POST /api/notas-fiscais/webhook/notaas   (público, assinado)
+//
+// Coleção `notas_fiscais`: um documento por TENTATIVA, com id
+// determinístico pedido+ambiente (+sufixo nas retentativas
+// após rejeição/cancelamento). A `referencia` enviada à
+// Notaas é o próprio id do documento — é ela que resolve
+// timeout sem duplicar nota: consulta-se pela referência
+// antes de qualquer reemissão.
+//
+// Emissão só de pedido pago ou convertido de orçamento
+// aprovado, e só depois de passar no teste pré-transmissão
+// (lib/notaFiscal.ts). Sem NOTAAS_API_KEY no Render, testar
+// funciona e emitir devolve erro claro sem transmitir nada.
+// ============================================================
+
+import { Request, Response } from 'express';
+import { db } from '../lib/firebase.js';
+import { registrarAuditoria } from '../lib/auditoria.js';
+import { enviarNotaFiscalEmail } from '../lib/email.js';
+import {
+  CONFIG_FISCAL_PADRAO,
+  ConfigFiscalEmpresa,
+  FiscalProduto,
+  fiscalProdutoPadrao,
+} from '../lib/fiscal.js';
+import {
+  montarNotaDoPedido,
+  payloadNotaas,
+  testarNotaMontada,
+  traduzirMotivoSefaz,
+  NotaMontada,
+} from '../lib/notaFiscal.js';
+import {
+  cancelarNfeNotaas,
+  cartaCorrecaoNotaas,
+  conferirAssinaturaWebhook,
+  consultarNfeNotaas,
+  cStatAutorizada,
+  cStatCancelada,
+  emitirNfeNotaas,
+  lerEstadoNota,
+  notaasConfigurada,
+  EstadoNotaNotaas,
+} from '../lib/notaas.js';
+
+const COLECAO = 'notas_fiscais';
+
+const paramTexto = (valor: string | string[] | undefined): string =>
+  Array.isArray(valor) ? String(valor[0] || '') : String(valor || '');
+
+function usuarioDe(req: Request): { uid?: string; email?: string } {
+  const u = (req as any).usuario || {};
+  return { uid: u.uid, email: u.email };
+}
+
+function agora(): string {
+  return new Date().toISOString();
+}
+
+async function carregarEmpresa(): Promise<{ empresa: ConfigFiscalEmpresa; configurada: boolean }> {
+  const snap = await db.collection('fiscal').doc('empresa').get();
+  const salva = snap.exists ? (snap.data() as any) : null;
+  const empresa = salva
+    ? {
+        ...CONFIG_FISCAL_PADRAO,
+        ...salva,
+        endereco: { ...CONFIG_FISCAL_PADRAO.endereco, ...(salva.endereco || {}) },
+      }
+    : CONFIG_FISCAL_PADRAO;
+  return { empresa, configurada: !!salva };
+}
+
+async function carregarFiscais(): Promise<Map<string, FiscalProduto>> {
+  const snap = await db.collection('produtos_fiscal').get();
+  const mapa = new Map<string, FiscalProduto>();
+  snap.docs.forEach((d: any) => {
+    mapa.set(d.id, { ...fiscalProdutoPadrao(d.id), ...(d.data() as any), produtoId: d.id });
+  });
+  return mapa;
+}
+
+interface ContextoNota {
+  pedido: any;
+  cliente: any | null;
+  empresa: ConfigFiscalEmpresa;
+  empresaConfigurada: boolean;
+  nota: NotaMontada;
+  teste: { erros: string[]; avisos: string[] };
+}
+
+async function montarContexto(pedidoId: string): Promise<ContextoNota | null> {
+  const pedidoSnap = await db.collection('pedidos').doc(pedidoId).get();
+  if (!pedidoSnap.exists) return null;
+  const pedido = { id: pedidoSnap.id, ...(pedidoSnap.data() as any) };
+
+  let cliente: any = null;
+  if (pedido.clienteId) {
+    const clienteSnap = await db.collection('clientes').doc(String(pedido.clienteId)).get();
+    if (clienteSnap.exists) cliente = { id: clienteSnap.id, ...(clienteSnap.data() as any) };
+  }
+
+  const [{ empresa, configurada }, fiscais] = await Promise.all([
+    carregarEmpresa(),
+    carregarFiscais(),
+  ]);
+  const nota = montarNotaDoPedido(pedido, cliente, empresa, fiscais);
+  const teste = testarNotaMontada(nota, pedido, empresa);
+  if (!configurada) {
+    teste.avisos.push('Configuração fiscal da empresa ainda não salva na tela Fiscal — usando o padrão do SG. Salve lá antes de emitir em produção.');
+  }
+  if (!notaasConfigurada()) {
+    teste.avisos.push('Chave da Notaas ainda não configurada no servidor (NOTAAS_API_KEY no Render): o teste funciona, mas transmitir fica bloqueado até configurar.');
+  }
+  return { pedido, cliente, empresa, empresaConfigurada: configurada, nota, teste };
+}
+
+async function notasDoPedido(pedidoId: string, ambiente: string): Promise<any[]> {
+  const snap = await db.collection(COLECAO).where('pedidoId', '==', pedidoId).get();
+  return snap.docs
+    .map((d: any) => ({ id: d.id, ...(d.data() as any) }))
+    .filter((n: any) => n.ambiente === ambiente)
+    .sort((a: any, b: any) => String(a.criadoEm || '').localeCompare(String(b.criadoEm || '')));
+}
+
+function resumoNota(doc: any): any {
+  const { xml, ...resto } = doc || {};
+  return { ...resto, temXml: Boolean(xml) };
+}
+
+function entradaHistorico(tipo: string, descricao: string, req?: Request): any {
+  return {
+    em: agora(),
+    tipo,
+    descricao,
+    usuario: req ? usuarioDe(req).email || null : null,
+  };
+}
+
+// Grava/atualiza o rascunho da tentativa atual com a nota
+// montada e o resultado do teste. Nunca toca em nota
+// autorizada/transmitindo/cancelada.
+async function gravarRascunho(
+  ctx: ContextoNota,
+  req: Request,
+  status: 'rascunho' | 'testada'
+): Promise<any> {
+  const existentes = await notasDoPedido(ctx.pedido.id, ctx.nota.ambiente);
+  const ativa = existentes.find((n) => ['autorizada', 'transmitindo'].includes(n.status));
+  if (ativa) return ativa;
+  const reutilizavel = existentes.find((n) => ['rascunho', 'testada'].includes(n.status));
+  const id =
+    reutilizavel?.id ||
+    (existentes.length === 0
+      ? `${ctx.pedido.id}_${ctx.nota.ambiente}`
+      : `${ctx.pedido.id}_${ctx.nota.ambiente}_${existentes.length + 1}`);
+  const ref = db.collection(COLECAO).doc(id);
+  const base = reutilizavel || {};
+  const doc = {
+    ...base,
+    pedidoId: ctx.pedido.id,
+    pedidoNumero: ctx.pedido.numero || null,
+    orcamentoId: ctx.pedido.orcamentoId || null,
+    orcamentoNumero: ctx.pedido.orcamentoNumero || null,
+    clienteId: ctx.pedido.clienteId || null,
+    ambiente: ctx.nota.ambiente,
+    serie: ctx.nota.serie,
+    numero: base.numero ?? null,
+    chaveAcesso: base.chaveAcesso ?? null,
+    protocolo: base.protocolo ?? null,
+    status,
+    naturezaTipo: ctx.nota.naturezaTipo,
+    destinatario: ctx.nota.destinatario,
+    itens: ctx.nota.itens,
+    subtotalCentavos: ctx.nota.subtotalCentavos,
+    descontoCentavos: ctx.nota.descontoCentavos,
+    freteCentavos: ctx.nota.freteCentavos,
+    totalCentavos: ctx.nota.totalCentavos,
+    teste: { ...ctx.teste, testadoEm: agora() },
+    criadoEm: base.criadoEm || agora(),
+    atualizadoEm: agora(),
+    historico: [
+      ...(Array.isArray(base.historico) ? base.historico : []),
+      entradaHistorico(
+        'TESTE',
+        ctx.teste.erros.length
+          ? `Teste com ${ctx.teste.erros.length} erro(s) e ${ctx.teste.avisos.length} aviso(s).`
+          : `Teste aprovado (${ctx.teste.avisos.length} aviso(s)).`,
+        req
+      ),
+    ],
+  };
+  await ref.set(doc, { merge: true });
+  return { id, ...doc };
+}
+
+// Aplica o estado vindo da Notaas no documento da nota.
+async function aplicarEstado(
+  notaId: string,
+  estado: EstadoNotaNotaas,
+  req?: Request
+): Promise<any> {
+  const ref = db.collection(COLECAO).doc(notaId);
+  const snap = await ref.get();
+  if (!snap.exists) return null;
+  const atual: any = snap.data();
+  let status = atual.status;
+  if (cStatAutorizada(estado.cStat)) status = 'autorizada';
+  else if (cStatCancelada(estado.cStat)) status = 'cancelada';
+  else if (estado.cStat && atual.status === 'transmitindo') status = 'rejeitada';
+
+  const motivo = traduzirMotivoSefaz(estado.cStat, estado.xMotivo);
+  const doc = {
+    ...atual,
+    status,
+    notaasInvoiceId: estado.invoiceId || atual.notaasInvoiceId || null,
+    numero: estado.numero ?? atual.numero ?? null,
+    serie: estado.serie ?? atual.serie ?? null,
+    chaveAcesso: estado.chaveAcesso || atual.chaveAcesso || null,
+    protocolo: estado.protocolo || atual.protocolo || null,
+    cStat: estado.cStat || atual.cStat || null,
+    xMotivo: estado.xMotivo || atual.xMotivo || null,
+    motivoSefaz: motivo || atual.motivoSefaz || null,
+    autorizadaEm: atual.autorizadaEm || (status === 'autorizada' ? agora() : null),
+    linkXml: estado.xmlUrl || atual.linkXml || null,
+    linkDanfe: estado.danfeUrl || atual.linkDanfe || null,
+    xml: estado.xml || atual.xml || null,
+    atualizadoEm: agora(),
+    historico: [
+      ...(Array.isArray(atual.historico) ? atual.historico : []),
+      entradaHistorico(
+        'STATUS',
+        `Status ${status}${estado.cStat ? ` (SEFAZ ${estado.cStat})` : ''}${motivo ? `: ${motivo}` : ''}`,
+        req
+      ),
+    ],
+  };
+  await ref.set(doc, { merge: true });
+  return { id: notaId, ...doc };
+}
+
+// ------------------------------------------------------------
+// GET /api/notas-fiscais — lista (busca/status no servidor)
+// ------------------------------------------------------------
+export const listarNotas = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const { empresa } = await carregarEmpresa();
+    const snap = await db.collection(COLECAO).orderBy('criadoEm', 'desc').limit(200).get();
+    let notas = snap.docs.map((d: any) => resumoNota({ id: d.id, ...(d.data() as any) }));
+    const status = String(req.query.status || '').trim();
+    const busca = String(req.query.q || '').trim().toLowerCase();
+    if (status) notas = notas.filter((n: any) => n.status === status);
+    if (busca) {
+      notas = notas.filter((n: any) =>
+        [n.pedidoNumero, n.destinatario?.nome, n.destinatario?.documento, n.chaveAcesso, n.numero]
+          .filter(Boolean)
+          .some((v: any) => String(v).toLowerCase().includes(busca))
+      );
+    }
+    res.status(200).json({
+      notas,
+      ambiente: empresa.ambienteNfe,
+      serie: empresa.serieNfe,
+      notaasConfigurada: notaasConfigurada(),
+    });
+  } catch (error) {
+    console.error('Erro ao listar notas fiscais:', error);
+    res.status(500).json({ error: 'Erro interno ao listar as notas fiscais.' });
+  }
+};
+
+// ------------------------------------------------------------
+// GET /api/notas-fiscais/pedido/:pedidoId — tela de conferência
+// (monta + testa sem gravar nem transmitir)
+// ------------------------------------------------------------
+export const conferirPedido = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const pedidoId = paramTexto(req.params.pedidoId);
+    const ctx = await montarContexto(pedidoId);
+    if (!ctx) {
+      res.status(404).json({ error: 'Pedido não encontrado.' });
+      return;
+    }
+    const existentes = await notasDoPedido(pedidoId, ctx.nota.ambiente);
+    res.status(200).json({
+      pedido: {
+        id: ctx.pedido.id,
+        numero: ctx.pedido.numero || null,
+        status: ctx.pedido.status || null,
+        totalCentavos: ctx.pedido.totalCentavos || null,
+        orcamentoNumero: ctx.pedido.orcamentoNumero || null,
+      },
+      nota: ctx.nota,
+      teste: ctx.teste,
+      notasExistentes: existentes.map(resumoNota),
+      notaasConfigurada: notaasConfigurada(),
+    });
+  } catch (error) {
+    console.error('Erro ao conferir pedido para NF-e:', error);
+    res.status(500).json({ error: 'Erro interno ao montar a conferência da nota.' });
+  }
+};
+
+// ------------------------------------------------------------
+// POST /api/notas-fiscais/testar — botão Testar (grava o
+// rascunho testado; nunca transmite)
+// ------------------------------------------------------------
+export const testarNota = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const pedidoId = String(req.body?.pedidoId || '').trim();
+    if (!pedidoId) {
+      res.status(400).json({ error: 'Informe o pedido para testar.' });
+      return;
+    }
+    const ctx = await montarContexto(pedidoId);
+    if (!ctx) {
+      res.status(404).json({ error: 'Pedido não encontrado.' });
+      return;
+    }
+    const nota = await gravarRascunho(ctx, req, ctx.teste.erros.length ? 'rascunho' : 'testada');
+    await registrarAuditoria(
+      'TESTE_NFE',
+      `Teste de NF-e do pedido ${ctx.pedido.numero || pedidoId} (${ctx.nota.ambiente}): ${ctx.teste.erros.length} erro(s), ${ctx.teste.avisos.length} aviso(s).`,
+      `Nota ${nota.id} · ambiente ${ctx.nota.ambiente}`,
+      usuarioDe(req)
+    );
+    res.status(200).json({ nota: resumoNota(nota), montada: ctx.nota, teste: ctx.teste });
+  } catch (error) {
+    console.error('Erro ao testar NF-e:', error);
+    res.status(500).json({ error: 'Erro interno ao testar a nota.' });
+  }
+};
+
+// ------------------------------------------------------------
+// POST /api/notas-fiscais/emitir — transmite via Notaas.
+// Idempotente: nota autorizada/transmitindo do mesmo pedido
+// no mesmo ambiente bloqueia nova emissão (409 com a nota).
+// ------------------------------------------------------------
+export const emitirNota = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const pedidoId = String(req.body?.pedidoId || '').trim();
+    if (!pedidoId) {
+      res.status(400).json({ error: 'Informe o pedido para emitir.' });
+      return;
+    }
+    const ctx = await montarContexto(pedidoId);
+    if (!ctx) {
+      res.status(404).json({ error: 'Pedido não encontrado.' });
+      return;
+    }
+    if (ctx.teste.erros.length) {
+      const nota = await gravarRascunho(ctx, req, 'rascunho');
+      res.status(422).json({
+        error: 'A nota não passou no teste. Corrija os erros antes de transmitir.',
+        teste: ctx.teste,
+        nota: resumoNota(nota),
+      });
+      return;
+    }
+    if (!notaasConfigurada()) {
+      res.status(503).json({
+        error:
+          'Chave da Notaas não configurada no servidor. Crie a conta grátis, cadastre o CNPJ com o certificado e coloque a chave em NOTAAS_API_KEY no Render.',
+        teste: ctx.teste,
+      });
+      return;
+    }
+
+    // Trava de idempotência dentro de transação sobre o
+    // documento da tentativa.
+    const existentes = await notasDoPedido(pedidoId, ctx.nota.ambiente);
+    const ativa = existentes.find((n) => ['autorizada', 'transmitindo'].includes(n.status));
+    if (ativa) {
+      res.status(409).json({
+        error:
+          ativa.status === 'autorizada'
+            ? 'Este pedido já tem NF-e autorizada neste ambiente. Não emita de novo.'
+            : 'Já existe uma transmissão em andamento para este pedido. Consulte o status antes de tentar de novo.',
+        nota: resumoNota(ativa),
+      });
+      return;
+    }
+    const rascunho = await gravarRascunho(ctx, req, 'testada');
+    const ref = db.collection(COLECAO).doc(rascunho.id);
+    const travou = await db.runTransaction(async (tx: any) => {
+      const snap = await tx.get(ref);
+      const atual: any = snap.exists ? snap.data() : null;
+      if (!atual || ['autorizada', 'transmitindo'].includes(atual.status)) return false;
+      tx.set(
+        ref,
+        {
+          status: 'transmitindo',
+          atualizadoEm: agora(),
+          historico: [
+            ...(Array.isArray(atual.historico) ? atual.historico : []),
+            entradaHistorico('EMISSAO', `Transmitindo para a Notaas (${ctx.nota.ambiente}, série ${ctx.nota.serie}).`, req),
+          ],
+        },
+        { merge: true }
+      );
+      return true;
+    });
+    if (!travou) {
+      const snap = await ref.get();
+      res.status(409).json({
+        error: 'Esta nota já está transmitindo ou autorizada. Consulte o status.',
+        nota: resumoNota({ id: ref.id, ...(snap.data() as any) }),
+      });
+      return;
+    }
+
+    const resultado = await emitirNfeNotaas(payloadNotaas(ctx.nota, rascunho.id));
+    if (!resultado.ok) {
+      if (resultado.httpStatus === 0) {
+        // Timeout/rede: a nota pode ter ido. NÃO reemite;
+        // resolve consultando pela referência.
+        const consulta = await consultarNfeNotaas(rascunho.id);
+        if (consulta.ok) {
+          const nota = await aplicarEstado(rascunho.id, lerEstadoNota(consulta.dados), req);
+          res.status(200).json({ nota: resumoNota(nota), aviso: 'A transmissão demorou e o status foi confirmado por consulta.' });
+          return;
+        }
+        res.status(202).json({
+          error:
+            'A transmissão demorou e não deu para confirmar. A nota ficou como "transmitindo": use Consultar status em instantes — não emita de novo.',
+          nota: resumoNota({ ...rascunho, status: 'transmitindo' }),
+        });
+        return;
+      }
+      // Recusa clara da Notaas antes da SEFAZ: volta a
+      // rejeitada com o motivo, liberando nova tentativa.
+      const refSnap = await ref.get();
+      const atual: any = refSnap.data() || {};
+      const doc = {
+        ...atual,
+        status: 'rejeitada',
+        motivoSefaz: resultado.erro || 'A Notaas recusou a operação.',
+        atualizadoEm: agora(),
+        historico: [
+          ...(Array.isArray(atual.historico) ? atual.historico : []),
+          entradaHistorico('REJEICAO', resultado.erro || 'A Notaas recusou a operação.', req),
+        ],
+      };
+      await ref.set(doc, { merge: true });
+      res.status(502).json({ error: resultado.erro || 'A Notaas recusou a operação.', nota: resumoNota({ id: ref.id, ...doc }) });
+      return;
+    }
+
+    const estado = lerEstadoNota(resultado.dados);
+    const nota = await aplicarEstado(rascunho.id, estado, req);
+    // Resposta sem cStat conclusivo: consulta o consolidado
+    // uma vez para fechar número/chave/links.
+    let notaFinal = nota;
+    if (nota && nota.status === 'transmitindo') {
+      const consulta = await consultarNfeNotaas(estado.invoiceId || rascunho.id);
+      if (consulta.ok) notaFinal = await aplicarEstado(rascunho.id, lerEstadoNota(consulta.dados), req);
+    }
+    await registrarAuditoria(
+      'EMISSAO_NFE',
+      `NF-e do pedido ${ctx.pedido.numero || pedidoId} (${ctx.nota.ambiente}, série ${ctx.nota.serie}) -> ${notaFinal?.status || 'transmitindo'}${notaFinal?.numero ? ` nº ${notaFinal.numero}` : ''}.`,
+      `Nota ${rascunho.id} · ambiente ${ctx.nota.ambiente} · status ${notaFinal?.status || 'transmitindo'}`,
+      usuarioDe(req)
+    );
+    res.status(200).json({ nota: resumoNota(notaFinal) });
+  } catch (error) {
+    console.error('Erro ao emitir NF-e:', error);
+    res.status(500).json({ error: 'Erro interno ao emitir a nota. Consulte o status antes de tentar de novo.' });
+  }
+};
+
+// ------------------------------------------------------------
+// GET /api/notas-fiscais/:id — detalhe (com XML)
+// ------------------------------------------------------------
+export const detalheNota = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const id = paramTexto(req.params.id);
+    const snap = await db.collection(COLECAO).doc(id).get();
+    if (!snap.exists) {
+      res.status(404).json({ error: 'Nota não encontrada.' });
+      return;
+    }
+    res.status(200).json({ nota: { id: snap.id, ...(snap.data() as any) } });
+  } catch (error) {
+    console.error('Erro ao abrir nota fiscal:', error);
+    res.status(500).json({ error: 'Erro interno ao abrir a nota.' });
+  }
+};
+
+// ------------------------------------------------------------
+// POST /api/notas-fiscais/:id/consultar — status consolidado
+// ------------------------------------------------------------
+export const consultarNota = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const id = paramTexto(req.params.id);
+    const snap = await db.collection(COLECAO).doc(id).get();
+    if (!snap.exists) {
+      res.status(404).json({ error: 'Nota não encontrada.' });
+      return;
+    }
+    const atual: any = snap.data();
+    const consulta = await consultarNfeNotaas(atual.notaasInvoiceId || id);
+    if (!consulta.ok) {
+      res.status(502).json({ error: consulta.erro || 'A Notaas recusou a operação.', nota: resumoNota({ id, ...atual }) });
+      return;
+    }
+    const nota = await aplicarEstado(id, lerEstadoNota(consulta.dados), req);
+    res.status(200).json({ nota: resumoNota(nota) });
+  } catch (error) {
+    console.error('Erro ao consultar NF-e:', error);
+    res.status(500).json({ error: 'Erro interno ao consultar a nota.' });
+  }
+};
+
+// ------------------------------------------------------------
+// POST /api/notas-fiscais/:id/cancelar — evento 110111.
+// Prazo legal curto (em geral 24h): a SEFAZ decide.
+// ------------------------------------------------------------
+export const cancelarNota = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const id = paramTexto(req.params.id);
+    const justificativa = String(req.body?.justificativa || '').trim();
+    if (justificativa.length < 15 || justificativa.length > 255) {
+      res.status(400).json({ error: 'A justificativa do cancelamento deve ter de 15 a 255 caracteres.' });
+      return;
+    }
+    const snap = await db.collection(COLECAO).doc(id).get();
+    if (!snap.exists) {
+      res.status(404).json({ error: 'Nota não encontrada.' });
+      return;
+    }
+    const atual: any = snap.data();
+    if (atual.status !== 'autorizada') {
+      res.status(422).json({ error: 'Só cancela NF-e autorizada.' });
+      return;
+    }
+    const resultado = await cancelarNfeNotaas(
+      atual.notaasInvoiceId || id,
+      justificativa,
+      atual.protocolo || null
+    );
+    if (!resultado.ok) {
+      res.status(502).json({ error: resultado.erro || 'A Notaas recusou a operação.' });
+      return;
+    }
+    // Confirma pelo consolidado; se a consulta falhar, marca
+    // pelo retorno do evento.
+    const consulta = await consultarNfeNotaas(atual.notaasInvoiceId || id);
+    let nota: any;
+    if (consulta.ok) {
+      nota = await aplicarEstado(id, lerEstadoNota(consulta.dados), req);
+      if (nota.status !== 'cancelada') {
+        // Evento aceito mas consolidado ainda não refletiu:
+        // registra a solicitação sem fingir cancelamento.
+        nota = {
+          ...nota,
+          historico: [
+            ...(nota.historico || []),
+            entradaHistorico('CANCELAMENTO', `Cancelamento solicitado: ${justificativa}`, req),
+          ],
+        };
+        await db.collection(COLECAO).doc(id).set({ historico: nota.historico, atualizadoEm: agora() }, { merge: true });
+      }
+    } else {
+      nota = await aplicarEstado(
+        id,
+        { ...lerEstadoNota(resultado.dados), cStat: lerEstadoNota(resultado.dados).cStat || '101' },
+        req
+      );
+    }
+    await registrarAuditoria(
+      'CANCELAMENTO_NFE',
+      `Cancelamento da NF-e ${atual.numero || id} (série ${atual.serie || '-'}): ${justificativa}`,
+      `Nota ${id} · pedido ${atual.pedidoId}`,
+      usuarioDe(req)
+    );
+    res.status(200).json({ nota: resumoNota(nota) });
+  } catch (error) {
+    console.error('Erro ao cancelar NF-e:', error);
+    res.status(500).json({ error: 'Erro interno ao cancelar a nota.' });
+  }
+};
+
+// ------------------------------------------------------------
+// POST /api/notas-fiscais/:id/carta-correcao — evento 110110
+// ------------------------------------------------------------
+export const cartaCorrecaoNota = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const id = paramTexto(req.params.id);
+    const texto = String(req.body?.texto || '').trim();
+    if (texto.length < 15 || texto.length > 1000) {
+      res.status(400).json({ error: 'O texto da carta de correção deve ter de 15 a 1000 caracteres.' });
+      return;
+    }
+    const snap = await db.collection(COLECAO).doc(id).get();
+    if (!snap.exists) {
+      res.status(404).json({ error: 'Nota não encontrada.' });
+      return;
+    }
+    const atual: any = snap.data();
+    if (atual.status !== 'autorizada') {
+      res.status(422).json({ error: 'Carta de correção só para NF-e autorizada.' });
+      return;
+    }
+    const resultado = await cartaCorrecaoNotaas(atual.notaasInvoiceId || id, texto);
+    if (!resultado.ok) {
+      res.status(502).json({ error: resultado.erro || 'A Notaas recusou a operação.' });
+      return;
+    }
+    const historico = [
+      ...(Array.isArray(atual.historico) ? atual.historico : []),
+      entradaHistorico('CARTA_CORRECAO', `Carta de correção registrada: ${texto}`, req),
+    ];
+    await db.collection(COLECAO).doc(id).set({ historico, atualizadoEm: agora() }, { merge: true });
+    await registrarAuditoria(
+      'CARTA_CORRECAO_NFE',
+      `Carta de correção da NF-e ${atual.numero || id}: ${texto}`,
+      `Nota ${id} · pedido ${atual.pedidoId}`,
+      usuarioDe(req)
+    );
+    res.status(200).json({ nota: resumoNota({ id, ...atual, historico }) });
+  } catch (error) {
+    console.error('Erro ao registrar carta de correção:', error);
+    res.status(500).json({ error: 'Erro interno ao registrar a carta de correção.' });
+  }
+};
+
+async function baixarBase64(url: string | null): Promise<string | null> {
+  if (!url) return null;
+  try {
+    const resposta = await fetch(url, { signal: AbortSignal.timeout(20000) });
+    if (!resposta.ok) return null;
+    const buffer = Buffer.from(await resposta.arrayBuffer());
+    if (buffer.length > 2 * 1024 * 1024) return null;
+    return buffer.toString('base64');
+  } catch {
+    return null;
+  }
+}
+
+// ------------------------------------------------------------
+// POST /api/notas-fiscais/:id/reenviar — { canal: email |
+// whatsapp }. WhatsApp devolve o link pronto (o dono envia).
+// ------------------------------------------------------------
+export const reenviarNota = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const id = paramTexto(req.params.id);
+    const canal = String(req.body?.canal || 'email').toLowerCase();
+    const snap = await db.collection(COLECAO).doc(id).get();
+    if (!snap.exists) {
+      res.status(404).json({ error: 'Nota não encontrada.' });
+      return;
+    }
+    const nota: any = snap.data();
+    if (nota.status !== 'autorizada') {
+      res.status(422).json({ error: 'Só reenvia NF-e autorizada.' });
+      return;
+    }
+    const dest = nota.destinatario || {};
+
+    if (canal === 'whatsapp') {
+      const telefone = String(dest.telefone || '').replace(/\D/g, '');
+      if (telefone.length < 10) {
+        res.status(422).json({ error: 'Cliente sem telefone/WhatsApp no cadastro da nota.' });
+        return;
+      }
+      const numero = telefone.startsWith('55') ? telefone : `55${telefone}`;
+      const mensagem = [
+        `Olá, ${String(dest.nome || '').split(/\s+/)[0] || 'cliente'}! Segue a NF-e ${nota.numero || ''} da Ark Eucalipto${nota.pedidoNumero ? ` (pedido ${nota.pedidoNumero})` : ''}.`,
+        nota.linkDanfe ? `DANFE (PDF): ${nota.linkDanfe}` : '',
+        nota.linkXml ? `XML: ${nota.linkXml}` : '',
+        nota.chaveAcesso ? `Chave de acesso: ${nota.chaveAcesso}` : '',
+      ]
+        .filter(Boolean)
+        .join('\n');
+      const link = `https://wa.me/${numero}?text=${encodeURIComponent(mensagem)}`;
+      await registrarAuditoria(
+        'ENVIO_NFE_CLIENTE',
+        `Link de WhatsApp da NF-e ${nota.numero || id} gerado para o cliente.`,
+        `Nota ${id} · canal whatsapp`,
+        usuarioDe(req)
+      );
+      res.status(200).json({ link });
+      return;
+    }
+
+    const para = String(dest.email || '').trim();
+    if (!para.includes('@')) {
+      res.status(422).json({ error: 'Cliente sem e-mail no cadastro da nota. Use o WhatsApp ou complete o cadastro.' });
+      return;
+    }
+    const [xmlBase64, danfeBase64] = await Promise.all([
+      nota.xml
+        ? Promise.resolve(Buffer.from(String(nota.xml), 'utf8').toString('base64'))
+        : baixarBase64(nota.linkXml || null),
+      baixarBase64(nota.linkDanfe || null),
+    ]);
+    const envio = await enviarNotaFiscalEmail({
+      para,
+      nomeCliente: dest.nome || 'Cliente',
+      numero: nota.numero ?? null,
+      serie: nota.serie ?? null,
+      chaveAcesso: nota.chaveAcesso || null,
+      totalCentavos: Number(nota.totalCentavos) || 0,
+      pedidoNumero: nota.pedidoNumero || null,
+      linkDanfe: nota.linkDanfe || null,
+      linkXml: nota.linkXml || null,
+      xmlBase64,
+      danfeBase64,
+    });
+    if (!envio.enviado) {
+      res.status(502).json({ error: envio.motivo || 'Falha ao enviar o e-mail da nota.' });
+      return;
+    }
+    const historico = [
+      ...(Array.isArray(nota.historico) ? nota.historico : []),
+      entradaHistorico('ENVIO', `NF-e enviada por e-mail para ${para}.`, req),
+    ];
+    await db.collection(COLECAO).doc(id).set({ historico, atualizadoEm: agora() }, { merge: true });
+    await registrarAuditoria(
+      'ENVIO_NFE_CLIENTE',
+      `NF-e ${nota.numero || id} enviada por e-mail ao cliente.`,
+      `Nota ${id} · canal email`,
+      usuarioDe(req)
+    );
+    res.status(200).json({ enviado: true });
+  } catch (error) {
+    console.error('Erro ao reenviar NF-e:', error);
+    res.status(500).json({ error: 'Erro interno ao reenviar a nota.' });
+  }
+};
+
+// ------------------------------------------------------------
+// POST /api/notas-fiscais/webhook/notaas — público. A Notaas
+// manda um ping enxuto (invoiceId/referencia/chave); a fonte
+// da verdade é a consulta consolidada, refeita aqui. Com
+// NOTAAS_WEBHOOK_SECRET, a assinatura HMAC é exigida; sem
+// segredo, o ping só dispara a consulta (nada do corpo é
+// aceito como estado).
+// ------------------------------------------------------------
+export const webhookNotaas = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const assinatura = conferirAssinaturaWebhook(
+      (req as any).rawBody as Buffer | undefined,
+      req.headers as Record<string, unknown>
+    );
+    if (assinatura === 'invalida') {
+      res.status(401).json({ error: 'Assinatura inválida.' });
+      return;
+    }
+    const corpo: any = req.body || {};
+    const referencia = String(corpo.referencia || corpo.reference || '').trim();
+    const invoiceId = String(corpo.invoiceId || corpo.id || '').trim();
+    let notaId = referencia;
+    if (!notaId && invoiceId) {
+      const snap = await db
+        .collection(COLECAO)
+        .where('notaasInvoiceId', '==', invoiceId)
+        .limit(1)
+        .get();
+      notaId = snap.docs[0]?.id || '';
+    }
+    if (notaId) {
+      const snap = await db.collection(COLECAO).doc(notaId).get();
+      if (snap.exists) {
+        const atual: any = snap.data();
+        const consulta = await consultarNfeNotaas(atual.notaasInvoiceId || invoiceId || notaId);
+        if (consulta.ok) await aplicarEstado(notaId, lerEstadoNota(consulta.dados));
+      }
+    }
+    res.status(200).json({ ok: true });
+  } catch (error) {
+    // 200 mesmo com erro interno: a consulta manual no painel
+    // resolve, e retry em massa da Notaas não ajuda.
+    console.error('Erro no webhook da Notaas:', error);
+    res.status(200).json({ ok: true });
+  }
+};
