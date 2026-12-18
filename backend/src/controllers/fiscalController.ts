@@ -36,7 +36,10 @@ async function produtosDoCatalogo(): Promise<{ id: string; titulo: string; ocult
     .filter((p: any) => p && p.id)
     .map((p: any) => ({
       id: String(p.id),
-      titulo: String(p.titulo || p.id),
+      // Nome real do catálogo mora em `nome` (produtos gravados
+      // pela vitrine); `titulo` é o campo dos padrões/fallback.
+      // Sem isso a tela fiscal mostrava o ID (prod_..., p1).
+      titulo: String(p.nome || p.titulo || p.id),
       oculto: p.oculto === true || p.visivel === false,
     }));
 }
