@@ -662,67 +662,56 @@ export async function getFichaClienteCadastro(req: Request, res: Response, next:
 // Resposta enxuta, só os campos do formulário + situação
 // cadastral (ATIVA/BAIXADA...) para o painel avisar o dono.
 
-export async function consultarCnpjEmpresa(req: Request, res: Response) {
-  const cnpj = somenteDigitos(req.params.cnpj);
-  if (!cnpjValido(cnpj)) {
-    res.status(400).json({ error: 'CNPJ inválido. Confira os números digitados.' });
-    return;
-  }
+// Cabeçalhos identificados: do servidor (Render) a BrasilAPI
+// recusava a chamada sem User-Agent (erro HTTP), embora do
+// navegador respondesse normal. Identificar o serviço e pedir
+// JSON resolve a recusa e é boa prática com API pública.
+const CABECALHOS_CONSULTA_CNPJ = {
+  'User-Agent': 'ArkEucalipto-Painel/1.0 (+https://www.arkeucalipto.com.br)',
+  Accept: 'application/json',
+};
 
-  let resposta: any;
-  try {
-    resposta = await fetch(`https://brasilapi.com.br/api/cnpj/v1/${cnpj}`, {
-      headers: { Accept: 'application/json' },
-      signal: AbortSignal.timeout(10000),
-    });
-  } catch {
-    res.status(502).json({
-      error: 'Não foi possível consultar o CNPJ agora. Preencha os dados na mão ou tente de novo em instantes.',
-    });
-    return;
-  }
+type EmpresaConsultada = {
+  razaoSocial: string | null;
+  nomeFantasia: string | null;
+  email: string | null;
+  telefone: string | null;
+  situacaoCadastral: string | null;
+  endereco: {
+    cep: string | null;
+    logradouro: string | null;
+    numero: string | null;
+    complemento: string | null;
+    bairro: string | null;
+    cidade: string | null;
+    uf: string | null;
+    codigoIbge: string | null;
+  };
+};
 
-  if (resposta.status === 404) {
-    res.status(404).json({
-      error: 'CNPJ não encontrado na Receita Federal. Confira o número ou preencha os dados na mão.',
-    });
-    return;
-  }
-  if (resposta.status === 429) {
-    res.status(429).json({
-      error: 'Muitas consultas seguidas ao serviço de CNPJ. Aguarde um pouco ou preencha os dados na mão.',
-    });
-    return;
-  }
-  if (!resposta.ok) {
-    res.status(502).json({
-      error: 'O serviço de consulta de CNPJ não respondeu. Preencha os dados na mão ou tente de novo em instantes.',
-    });
-    return;
-  }
+function telefoneValido(bruto: unknown): string | null {
+  const digitos = somenteDigitos(bruto);
+  return digitos.length === 10 || digitos.length === 11 ? digitos : null;
+}
 
-  const dados: any = await resposta.json().catch(() => null);
-  if (!dados || typeof dados !== 'object') {
-    res.status(502).json({
-      error: 'O serviço de consulta de CNPJ devolveu uma resposta inesperada. Preencha os dados na mão.',
-    });
-    return;
-  }
+function cepValido(bruto: unknown): string | null {
+  const digitos = somenteDigitos(bruto);
+  return digitos.length === 8 ? digitos : null;
+}
 
-  const telefoneBruto = somenteDigitos(dados.ddd_telefone_1 || dados.ddd_telefone_2 || '');
+// BrasilAPI: campos no padrão da Receita (razao_social etc.).
+function mapearBrasilApi(dados: any): EmpresaConsultada {
   const logradouro = [textoCurto(dados.descricao_tipo_de_logradouro, 40), textoCurto(dados.logradouro, 160)]
     .filter(Boolean)
     .join(' ');
-
-  res.status(200).json({
-    cnpj,
+  return {
     razaoSocial: textoCurto(dados.razao_social, 160),
     nomeFantasia: textoCurto(dados.nome_fantasia, 160),
     email: textoCurto(dados.email, 160),
-    telefone: telefoneBruto.length === 10 || telefoneBruto.length === 11 ? telefoneBruto : null,
+    telefone: telefoneValido(dados.ddd_telefone_1 || dados.ddd_telefone_2 || ''),
     situacaoCadastral: textoCurto(dados.descricao_situacao_cadastral, 40),
     endereco: {
-      cep: somenteDigitos(dados.cep).length === 8 ? somenteDigitos(dados.cep) : null,
+      cep: cepValido(dados.cep),
       logradouro: logradouro || null,
       numero: textoCurto(dados.numero, 20),
       complemento: textoCurto(dados.complemento, 120),
@@ -734,5 +723,107 @@ export async function consultarCnpjEmpresa(req: Request, res: Response) {
           ? somenteDigitos(dados.codigo_municipio_ibge)
           : null,
     },
+  };
+}
+
+// ReceitaWS (fonte reserva): nomes diferentes (nome, fantasia,
+// situacao, telefone formatado, CEP com máscara) e sem código
+// IBGE — normaliza para o mesmo formato que a tela já espera.
+function mapearReceitaWs(dados: any): EmpresaConsultada {
+  return {
+    razaoSocial: textoCurto(dados.nome, 160),
+    nomeFantasia: textoCurto(dados.fantasia, 160),
+    email: textoCurto(dados.email, 160),
+    telefone: telefoneValido(dados.telefone),
+    situacaoCadastral: textoCurto(dados.situacao, 40),
+    endereco: {
+      cep: cepValido(dados.cep),
+      logradouro: textoCurto(dados.logradouro, 200),
+      numero: textoCurto(dados.numero, 20),
+      complemento: textoCurto(dados.complemento, 120),
+      bairro: textoCurto(dados.bairro, 120),
+      cidade: textoCurto(dados.municipio, 120),
+      uf: textoCurto(dados.uf, 2),
+      codigoIbge: null,
+    },
+  };
+}
+
+// Uma tentativa numa fonte. Devolve o status HTTP (0 = nem
+// respondeu: rede/timeout) e o JSON, se houver. Loga só a fonte
+// e o status — nunca o CNPJ nem dados da empresa.
+async function tentarFonteCnpj(
+  fonte: string,
+  url: string,
+): Promise<{ status: number; dados: any | null }> {
+  try {
+    const resposta = await fetch(url, {
+      headers: CABECALHOS_CONSULTA_CNPJ,
+      signal: AbortSignal.timeout(10000),
+    });
+    console.warn(`[consulta-cnpj] ${fonte} respondeu HTTP ${resposta.status}`);
+    const dados: any = await resposta.json().catch(() => null);
+    return { status: resposta.status, dados: dados && typeof dados === 'object' ? dados : null };
+  } catch {
+    console.warn(`[consulta-cnpj] ${fonte} não respondeu (rede/timeout)`);
+    return { status: 0, dados: null };
+  }
+}
+
+export async function consultarCnpjEmpresa(req: Request, res: Response) {
+  const cnpj = somenteDigitos(req.params.cnpj);
+  if (!cnpjValido(cnpj)) {
+    res.status(400).json({ error: 'CNPJ inválido. Confira os números digitados.' });
+    return;
+  }
+
+  // Fonte principal: BrasilAPI. Se ela falhar (erro HTTP, limite
+  // ou timeout), tenta a reserva gratuita ReceitaWS antes de
+  // desistir — o cadastro manual continua sendo o último caminho.
+  const principal = await tentarFonteCnpj(
+    'BrasilAPI',
+    `https://brasilapi.com.br/api/cnpj/v1/${cnpj}`,
+  );
+  if (principal.status >= 200 && principal.status < 300 && principal.dados) {
+    res.status(200).json({ cnpj, ...mapearBrasilApi(principal.dados) });
+    return;
+  }
+
+  const reserva = await tentarFonteCnpj(
+    'ReceitaWS',
+    `https://receitaws.com.br/v1/cnpj/${cnpj}`,
+  );
+  // ReceitaWS sinaliza erro no corpo (status: "ERROR"), mesmo com
+  // HTTP 200 — só aceita resposta marcada como OK.
+  if (
+    reserva.status >= 200 &&
+    reserva.status < 300 &&
+    reserva.dados &&
+    reserva.dados.status === 'OK'
+  ) {
+    res.status(200).json({ cnpj, ...mapearReceitaWs(reserva.dados) });
+    return;
+  }
+
+  // Nenhuma fonte respondeu com a empresa: traduz o motivo mais
+  // provável a partir dos status recebidos.
+  const naoEncontrado =
+    principal.status === 404 ||
+    reserva.status === 404 ||
+    (reserva.dados && reserva.dados.status === 'ERROR');
+  if (naoEncontrado && principal.status !== 429 && reserva.status !== 429) {
+    res.status(404).json({
+      error: 'CNPJ não encontrado na Receita Federal. Confira o número ou preencha os dados na mão.',
+    });
+    return;
+  }
+  if (principal.status === 429 || reserva.status === 429) {
+    res.status(429).json({
+      error: 'Muitas consultas seguidas ao serviço de CNPJ. Aguarde um pouco ou preencha os dados na mão.',
+    });
+    return;
+  }
+  res.status(502).json({
+    error: 'Não foi possível consultar o CNPJ agora. Preencha os dados na mão ou tente de novo em instantes.',
   });
 }
