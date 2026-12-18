@@ -42,6 +42,13 @@
 // Etapa 11: "+ Cadastrar NF-e" abre MODAL sobreposto (antes
 // abria um painel embutido abaixo da dobra e parecia que
 // nada tinha acontecido). Mesma lógica, só apresentação.
+// Etapa 12: o modal abre com os campos de preenchimento da
+// NF (rascunho avulso), sem ir para outro menu.
+// Etapa 13: as 8 etapas do SG no modal, na ordem e com os
+// nomes dele: Dados cadastrais, Volume/Peso,
+// Destinatário/Remetente, Itens da NF-e, Informações
+// adicionais, RTC, Agricultura/Pecuária/Florestal e
+// CPF/CNPJ autorizados a baixar o XML.
 // ============================================================
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -128,7 +135,7 @@ interface Nota {
   motivoSefaz: string | null;
   teste?: { erros: string[]; avisos: string[]; testadoEm?: string } | null;
   editadoManualmente?: boolean;
-  ajustes?: { informacoesAdicionais?: string } | null;
+  ajustes?: any | null; // Etapa 13: grupos das 8 etapas do SG
   linkXml: string | null;
   linkDanfe: string | null;
   criadoEm: string | null;
@@ -705,6 +712,76 @@ export default function NotasFiscaisPage() {
       desconto: centavosParaTexto(nota.descontoCentavos),
       frete: centavosParaTexto(nota.freteCentavos),
       informacoesAdicionais: nota.ajustes?.informacoesAdicionais || '',
+      // Etapa 13 — 8 etapas do SG, lidas dos ajustes salvos.
+      naturezaOperacao: nota.ajustes?.dadosCadastrais?.naturezaOperacao || '',
+      dataSaidaEntrada: nota.ajustes?.dadosCadastrais?.dataSaidaEntrada || '',
+      tipoOperacao: nota.ajustes?.dadosCadastrais?.tipoOperacao || '1',
+      finalidade: nota.ajustes?.dadosCadastrais?.finalidade || '1',
+      tipoImpressaoDanfe: nota.ajustes?.dadosCadastrais?.tipoImpressaoDanfe || '1',
+      indicadorPresenca: nota.ajustes?.dadosCadastrais?.indicadorPresenca || '2',
+      consumidorFinal:
+        nota.ajustes?.dadosCadastrais?.consumidorFinal === undefined
+          ? ''
+          : nota.ajustes.dadosCadastrais.consumidorFinal
+            ? 'sim'
+            : 'nao',
+      processoEmissao: nota.ajustes?.dadosCadastrais?.processoEmissao || '0',
+      intermediador: nota.ajustes?.dadosCadastrais?.intermediador || '0',
+      contingencia: nota.ajustes?.dadosCadastrais?.contingencia || '1',
+      docRefTipo: nota.ajustes?.dadosCadastrais?.documentoReferenciado?.tipo || '',
+      docRefChave: nota.ajustes?.dadosCadastrais?.documentoReferenciado?.chave || '',
+      docRefNumero: nota.ajustes?.dadosCadastrais?.documentoReferenciado?.numero || '',
+      volumeQuantidade: nota.ajustes?.volumePeso?.quantidade ? String(nota.ajustes.volumePeso.quantidade) : '',
+      volumeEspecie: nota.ajustes?.volumePeso?.especie || '',
+      volumeMarca: nota.ajustes?.volumePeso?.marca || '',
+      volumeNumeracao: nota.ajustes?.volumePeso?.numeracao || '',
+      pesoBruto: nota.ajustes?.volumePeso?.pesoBrutoKg ? String(nota.ajustes.volumePeso.pesoBrutoKg).replace('.', ',') : '',
+      pesoLiquido: nota.ajustes?.volumePeso?.pesoLiquidoKg ? String(nota.ajustes.volumePeso.pesoLiquidoKg).replace('.', ',') : '',
+      modalidadeFrete: nota.ajustes?.transporte?.modalidadeFrete || '',
+      transpNome: nota.ajustes?.transporte?.transportadoraNome || '',
+      transpDocumento: nota.ajustes?.transporte?.transportadoraDocumento || '',
+      transpIe: nota.ajustes?.transporte?.transportadoraIe || '',
+      transpEndereco: nota.ajustes?.transporte?.transportadoraEndereco || '',
+      transpCidade: nota.ajustes?.transporte?.transportadoraCidade || '',
+      transpUf: nota.ajustes?.transporte?.transportadoraUf || '',
+      rntrc: nota.ajustes?.transporte?.rntrc || '',
+      placa: nota.ajustes?.transporte?.placa || '',
+      ufPlaca: nota.ajustes?.transporte?.ufPlaca || '',
+      valorServico: centavosParaTexto(nota.ajustes?.transporte?.valorServicoCentavos || 0),
+      valorPedagio: centavosParaTexto(nota.ajustes?.transporte?.valorPedagioCentavos || 0),
+      formaPagamento: nota.ajustes?.financeiro?.formaPagamento || '',
+      parcelamentoQuantidade: nota.ajustes?.financeiro?.parcelamentoQuantidade
+        ? String(nota.ajustes.financeiro.parcelamentoQuantidade)
+        : '1',
+      faturaNumero: nota.ajustes?.financeiro?.faturaNumero || '',
+      faturaValorOriginal: centavosParaTexto(nota.ajustes?.financeiro?.faturaValorOriginalCentavos || 0),
+      faturaDesconto: centavosParaTexto(nota.ajustes?.financeiro?.faturaDescontoCentavos || 0),
+      parcelas: (nota.ajustes?.financeiro?.parcelas || []).map((parcela: any) => ({
+        numero: parcela.numero || '',
+        vencimento: parcela.vencimento || '',
+        valor: centavosParaTexto(parcela.valorCentavos || 0),
+      })),
+      informacoesFisco: nota.ajustes?.informacoesFisco || '',
+      rtcCst: nota.ajustes?.rtc?.cst || '',
+      rtcClassificacao: nota.ajustes?.rtc?.classificacaoTributaria || '',
+      rtcAliquotaIbs: nota.ajustes?.rtc?.aliquotaIbs || '',
+      rtcAliquotaCbs: nota.ajustes?.rtc?.aliquotaCbs || '',
+      rtcObservacao: nota.ajustes?.rtc?.observacao || '',
+      agroGuia: nota.ajustes?.agro?.guiaTransito || '',
+      agroDefensivo: nota.ajustes?.agro?.defensivo || '',
+      agroPedidoCompra: nota.ajustes?.agro?.pedidoCompra || '',
+      agroObservacao: nota.ajustes?.agro?.observacao || '',
+      autorizadosXmlTexto: (nota.ajustes?.autorizadosXml || []).join('\n'),
+      entregaDocumento: nota.ajustes?.destinatario?.localEntrega?.documento || '',
+      entregaNome: nota.ajustes?.destinatario?.localEntrega?.nome || '',
+      entregaLogradouro: nota.ajustes?.destinatario?.localEntrega?.logradouro || '',
+      entregaNumero: nota.ajustes?.destinatario?.localEntrega?.numero || '',
+      entregaComplemento: nota.ajustes?.destinatario?.localEntrega?.complemento || '',
+      entregaBairro: nota.ajustes?.destinatario?.localEntrega?.bairro || '',
+      entregaCidade: nota.ajustes?.destinatario?.localEntrega?.cidade || '',
+      entregaUf: nota.ajustes?.destinatario?.localEntrega?.uf || '',
+      entregaCep: nota.ajustes?.destinatario?.localEntrega?.cep || '',
+      entregaIbge: nota.ajustes?.destinatario?.localEntrega?.codigoIbge || '',
       itens: (nota.itens || []).map((item: any) => ({
         produtoId: item.produtoId || '',
         descricao: item.descricao || '',
@@ -914,6 +991,18 @@ export default function NotasFiscaisPage() {
                   cep: formEdicao.cep,
                   codigoIbge: formEdicao.codigoIbge,
                 },
+                localEntrega: {
+                  documento: formEdicao.entregaDocumento || '',
+                  nome: formEdicao.entregaNome || '',
+                  logradouro: formEdicao.entregaLogradouro || '',
+                  numero: formEdicao.entregaNumero || '',
+                  complemento: formEdicao.entregaComplemento || '',
+                  bairro: formEdicao.entregaBairro || '',
+                  cidade: formEdicao.entregaCidade || '',
+                  uf: formEdicao.entregaUf || '',
+                  cep: formEdicao.entregaCep || '',
+                  codigoIbge: formEdicao.entregaIbge || '',
+                },
               },
               itens: formEdicao.itens.map((item: any) => ({
                 produtoId: item.produtoId || undefined,
@@ -925,6 +1014,79 @@ export default function NotasFiscaisPage() {
               descontoCentavos: textoParaCentavos(formEdicao.desconto),
               freteCentavos: textoParaCentavos(formEdicao.frete),
               informacoesAdicionais: formEdicao.informacoesAdicionais || '',
+              // Etapa 13 — grupos das 8 etapas do SG.
+              dadosCadastrais: {
+                naturezaOperacao: formEdicao.naturezaOperacao || '',
+                dataSaidaEntrada: formEdicao.dataSaidaEntrada || '',
+                tipoOperacao: formEdicao.tipoOperacao,
+                finalidade: formEdicao.finalidade,
+                tipoImpressaoDanfe: formEdicao.tipoImpressaoDanfe,
+                indicadorPresenca: formEdicao.indicadorPresenca,
+                consumidorFinal:
+                  formEdicao.consumidorFinal === ''
+                    ? undefined
+                    : formEdicao.consumidorFinal === 'sim',
+                processoEmissao: formEdicao.processoEmissao,
+                intermediador: formEdicao.intermediador,
+                contingencia: formEdicao.contingencia,
+                documentoReferenciado: {
+                  tipo: formEdicao.docRefTipo || '',
+                  chave: formEdicao.docRefChave || '',
+                  numero: formEdicao.docRefNumero || '',
+                },
+              },
+              volumePeso: {
+                quantidade: Number(formEdicao.volumeQuantidade) || 0,
+                especie: formEdicao.volumeEspecie || '',
+                marca: formEdicao.volumeMarca || '',
+                numeracao: formEdicao.volumeNumeracao || '',
+                pesoBrutoKg: Number(String(formEdicao.pesoBruto || '').replace(',', '.')) || 0,
+                pesoLiquidoKg: Number(String(formEdicao.pesoLiquido || '').replace(',', '.')) || 0,
+              },
+              transporte: {
+                modalidadeFrete: formEdicao.modalidadeFrete || '',
+                transportadoraNome: formEdicao.transpNome || '',
+                transportadoraDocumento: formEdicao.transpDocumento || '',
+                transportadoraIe: formEdicao.transpIe || '',
+                transportadoraEndereco: formEdicao.transpEndereco || '',
+                transportadoraCidade: formEdicao.transpCidade || '',
+                transportadoraUf: formEdicao.transpUf || '',
+                rntrc: formEdicao.rntrc || '',
+                placa: formEdicao.placa || '',
+                ufPlaca: formEdicao.ufPlaca || '',
+                valorServicoCentavos: textoParaCentavos(formEdicao.valorServico),
+                valorPedagioCentavos: textoParaCentavos(formEdicao.valorPedagio),
+              },
+              financeiro: {
+                formaPagamento: formEdicao.formaPagamento || '',
+                parcelamentoQuantidade: Number(formEdicao.parcelamentoQuantidade) || 0,
+                faturaNumero: formEdicao.faturaNumero || '',
+                faturaValorOriginalCentavos: textoParaCentavos(formEdicao.faturaValorOriginal),
+                faturaDescontoCentavos: textoParaCentavos(formEdicao.faturaDesconto),
+                parcelas: (formEdicao.parcelas || []).map((parcela: any) => ({
+                  numero: parcela.numero || '',
+                  vencimento: parcela.vencimento || '',
+                  valorCentavos: textoParaCentavos(parcela.valor),
+                })),
+              },
+              informacoesFisco: formEdicao.informacoesFisco || '',
+              rtc: {
+                cst: formEdicao.rtcCst || '',
+                classificacaoTributaria: formEdicao.rtcClassificacao || '',
+                aliquotaIbs: formEdicao.rtcAliquotaIbs || '',
+                aliquotaCbs: formEdicao.rtcAliquotaCbs || '',
+                observacao: formEdicao.rtcObservacao || '',
+              },
+              agro: {
+                guiaTransito: formEdicao.agroGuia || '',
+                defensivo: formEdicao.agroDefensivo || '',
+                pedidoCompra: formEdicao.agroPedidoCompra || '',
+                observacao: formEdicao.agroObservacao || '',
+              },
+              autorizadosXml: String(formEdicao.autorizadosXmlTexto || '')
+                .split(/[\n,;]+/)
+                .map((doc: string) => doc.trim())
+                .filter(Boolean),
             },
           }
         );
@@ -1010,12 +1172,27 @@ export default function NotasFiscaisPage() {
           (Number(String(item.quantidade).replace(',', '.')) || 0) > 0 &&
           textoParaCentavos(item.preco) > 0
       );
+    const pesoBruto = Number(String(formEdicao.pesoBruto || '').replace(',', '.')) || 0;
+    const pesoLiquido = Number(String(formEdicao.pesoLiquido || '').replace(',', '.')) || 0;
+    const autorizadosOk = String(formEdicao.autorizadosXmlTexto || '')
+      .split(/[\n,;]+/)
+      .map((doc: string) => doc.replace(/\D/g, ''))
+      .filter(Boolean)
+      .every((doc: string) => doc.length === 11 || doc.length === 14);
+    // Etapa 13: as 8 etapas do SG, na ordem e com os nomes dele.
     return [
-      { id: 'nf-dados', rotulo: 'Dados da nota', ok: Boolean(formEdicao.naturezaTipo) },
-      { id: 'nf-destinatario', rotulo: 'Destinatário', ok: destinatarioOk },
+      { id: 'nf-dados', rotulo: 'Dados cadastrais', ok: Boolean(formEdicao.naturezaTipo) },
+      { id: 'nf-volume', rotulo: 'Volume/Peso', ok: !(pesoLiquido > pesoBruto && pesoBruto > 0) },
+      { id: 'nf-destinatario', rotulo: 'Destinatário/Remetente', ok: destinatarioOk },
       { id: 'nf-itens', rotulo: 'Itens da NF-e', ok: itensOk },
-      { id: 'nf-totais', rotulo: 'Totais e frete', ok: itensOk },
       { id: 'nf-adicionais', rotulo: 'Informações adicionais', ok: true },
+      { id: 'nf-rtc', rotulo: 'Reforma Tributária do Consumo (RTC)', ok: true },
+      {
+        id: 'nf-agro',
+        rotulo: 'Informações de produtos da agricultura, pecuária e produção florestal',
+        ok: true,
+      },
+      { id: 'nf-autorizados', rotulo: 'CPF/CNPJ autorizados a baixar o XML', ok: autorizadosOk },
     ];
   }, [formEdicao]);
   const edicaoAberta = painelAcao?.tipo === 'editar' && Boolean(formEdicao);
@@ -1041,8 +1218,8 @@ export default function NotasFiscaisPage() {
     );
     const itensOk = conferencia.nota.itens.length > 0;
     return [
-      { id: 'conf-dados', rotulo: 'Dados da nota', ok: true },
-      { id: 'conf-destinatario', rotulo: 'Destinatário', ok: destinatarioOk },
+      { id: 'conf-dados', rotulo: 'Dados cadastrais', ok: true },
+      { id: 'conf-destinatario', rotulo: 'Destinatário/Remetente', ok: destinatarioOk },
       { id: 'conf-itens', rotulo: 'Itens da NF-e', ok: itensOk },
       {
         id: 'conf-totais',
@@ -1328,7 +1505,59 @@ export default function NotasFiscaisPage() {
   const transmitindo = conferencia?.notasExistentes.some((n) => n.status === 'transmitindo');
 
   // Formulário da nota (edição e cadastro no modal, Etapa 12)
-  const formularioNota = (nota: Nota) => (
+  const formularioNota = (nota: Nota) => {
+    // Etapa 13 — helpers dos campos das 8 etapas do SG.
+    const campo = (rotulo: string, chave: string, extra: any = {}) => (
+      <label className={rotuloClasse}>{rotulo}
+        <input
+          className={inputClasse}
+          value={formEdicao[chave] || ''}
+          onChange={(e) => setFormEdicao({
+            ...formEdicao,
+            [chave]: chave === 'uf' || chave.endsWith('Uf') || chave === 'placa'
+              ? e.target.value.toUpperCase()
+              : e.target.value,
+          })}
+          {...extra}
+        />
+      </label>
+    );
+    const selecao = (rotulo: string, chave: string, opcoes: [string, string][]) => (
+      <label className={rotuloClasse}>{rotulo}
+        <select
+          className={inputClasse}
+          value={formEdicao[chave] ?? ''}
+          onChange={(e) => setFormEdicao({ ...formEdicao, [chave]: e.target.value })}
+        >
+          {opcoes.map(([valor, texto]) => (
+            <option key={valor} value={valor}>{texto}</option>
+          ))}
+        </select>
+      </label>
+    );
+    const subTitulo = (texto: string) => (
+      <p className="text-[11px] font-black uppercase tracking-wider text-emerald-900 pt-2">{texto}</p>
+    );
+    // No SG o produto fica travado até escolher o destinatário.
+    const destinatarioPronto =
+      String(formEdicao.nome || '').trim().length >= 2 &&
+      [11, 14].includes(String(formEdicao.documento || '').replace(/\D/g, '').length);
+    const gerarParcelas = () => {
+      const quantidade = Math.min(60, Math.max(1, Number(formEdicao.parcelamentoQuantidade) || 1));
+      const total = totaisEdicao.total;
+      const baseParcela = Math.floor(total / quantidade);
+      const parcelas = Array.from({ length: quantidade }, (_, i) => ({
+        numero: String(i + 1).padStart(3, '0'),
+        vencimento: '',
+        valor: centavosParaTexto(i === quantidade - 1 ? total - baseParcela * (quantidade - 1) : baseParcela),
+      }));
+      setFormEdicao({
+        ...formEdicao,
+        parcelas,
+        faturaValorOriginal: centavosParaTexto(total),
+      });
+    };
+    return (
         <div className="bg-zinc-50/70 border border-zinc-200 rounded-2xl p-5">
           {/* Indicadores no topo (padrão SG) */}
           <div className="flex flex-wrap items-center gap-x-5 gap-y-1 pb-3 border-b border-zinc-200">
@@ -1356,107 +1585,202 @@ export default function NotasFiscaisPage() {
             className={`grid gap-4 ${menuEdicaoAberto ? 'lg:grid-cols-[1fr_210px]' : ''}`}
           >
             <div className="space-y-8 min-w-0">
-              <SecaoEtapa id="nf-dados" titulo="Dados da nota" ok={etapasEdicao[0]?.ok ?? true}>
-          {/* Etapa 12: origem opcional sem sair do modal */}
-          <div className="grid sm:grid-cols-3 gap-3 pb-1">
-            <label className={rotuloClasse}>Cliente cadastrado
-              <select className={inputClasse} defaultValue="" onChange={(e) => {
-                const cliente = origens.clientes.find((c: any) => c.id === e.target.value);
-                if (cliente) preencherDestinatario(cliente);
-                e.target.value = '';
-              }}>
-                <option value="">Preencher à mão…</option>
-                {origens.clientes.map((c: any) => (
-                  <option key={c.id} value={c.id}>{c.nome}{c.documento ? ` · ${c.documento}` : ''}</option>
-                ))}
-              </select>
-            </label>
-            <label className={rotuloClasse}>Carregar de orçamento aprovado
-              <select className={inputClasse} defaultValue="" onChange={(e) => {
-                const orc = origens.orcamentos.find((o: any) => o.id === e.target.value);
-                if (orc) preencherDaOrigem(orc, 'orcamento');
-                e.target.value = '';
-              }}>
-                <option value="">Nenhum…</option>
-                {origens.orcamentos.map((o: any) => (
-                  <option key={o.id} value={o.id}>{o.numero || o.id} · {o.cliente?.nome || ''} · {reais(o.totalCentavos)}</option>
-                ))}
-              </select>
-            </label>
-            <label className={rotuloClasse}>Carregar de pedido pago
-              <select className={inputClasse} defaultValue="" onChange={(e) => {
-                const ped = origens.pedidos.find((x: any) => x.id === e.target.value);
-                if (ped) preencherDaOrigem(ped, 'pedido');
-                e.target.value = '';
-              }}>
-                <option value="">Nenhum…</option>
-                {origens.pedidos.map((x: any) => (
-                  <option key={x.id} value={x.id}>{x.numero || x.id} · {x.comprador?.nome || ''} · {reais(x.totalCentavos)}</option>
-                ))}
-              </select>
-            </label>
-          </div>
-                <div className="grid sm:grid-cols-2 gap-3">
-                  <label className={rotuloClasse}>Natureza
+              {/* Etapa 13 — 1. Dados cadastrais (modelo SG) */}
+              <SecaoEtapa id="nf-dados" titulo="Dados cadastrais" ok={etapasEdicao[0]?.ok ?? true}>
+                {/* Origem opcional sem sair do modal */}
+                <div className="grid sm:grid-cols-3 gap-3 pb-1">
+                  <label className={rotuloClasse}>Cliente cadastrado
+                    <select className={inputClasse} defaultValue="" onChange={(e) => {
+                      const cliente = origens.clientes.find((c: any) => c.id === e.target.value);
+                      if (cliente) preencherDestinatario(cliente);
+                      e.target.value = '';
+                    }}>
+                      <option value="">Preencher à mão…</option>
+                      {origens.clientes.map((c: any) => (
+                        <option key={c.id} value={c.id}>{c.nome}{c.documento ? ` · ${c.documento}` : ''}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className={rotuloClasse}>Carregar de orçamento aprovado
+                    <select className={inputClasse} defaultValue="" onChange={(e) => {
+                      const orc = origens.orcamentos.find((o: any) => o.id === e.target.value);
+                      if (orc) preencherDaOrigem(orc, 'orcamento');
+                      e.target.value = '';
+                    }}>
+                      <option value="">Nenhum…</option>
+                      {origens.orcamentos.map((o: any) => (
+                        <option key={o.id} value={o.id}>{o.numero || o.id} · {o.cliente?.nome || ''} · {reais(o.totalCentavos)}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className={rotuloClasse}>Carregar de pedido pago
+                    <select className={inputClasse} defaultValue="" onChange={(e) => {
+                      const ped = origens.pedidos.find((x: any) => x.id === e.target.value);
+                      if (ped) preencherDaOrigem(ped, 'pedido');
+                      e.target.value = '';
+                    }}>
+                      <option value="">Nenhum…</option>
+                      {origens.pedidos.map((x: any) => (
+                        <option key={x.id} value={x.id}>{x.numero || x.id} · {x.comprador?.nome || ''} · {reais(x.totalCentavos)}</option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+                <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                  <label className={rotuloClasse}>Natureza (cliente)
                     <select className={inputClasse} value={formEdicao.naturezaTipo} onChange={(e) => setFormEdicao({ ...formEdicao, naturezaTipo: e.target.value })}>
                       <option value="VENDA_USUARIO_FINAL">Venda — usuário final</option>
                       <option value="VENDA_CONTRIBUINTE">Venda — contribuinte do ICMS</option>
                     </select>
                   </label>
+                  {campo('Natureza da operação (texto)', 'naturezaOperacao', { placeholder: 'VENDA DE MERCADORIA…' })}
                   <div className={rotuloClasse}>
-                    Ambiente e série
+                    Ambiente · Série · Número
                     <p className="min-h-11 flex items-center gap-2 text-sm font-medium text-zinc-700">
-                      {nota.ambiente === 'producao' ? 'Produção' : 'Homologação (teste)'} · série {nota.serie}
+                      {nota.ambiente === 'producao' ? 'Produção' : 'Homologação (teste)'} · série {nota.serie} · {nota.numero ? `nº ${nota.numero}` : 'número na transmissão'}
                     </p>
                   </div>
+                  {campo('Data/hora de saída/entrada', 'dataSaidaEntrada', { type: 'datetime-local' })}
+                  {selecao('Tipo de operação', 'tipoOperacao', [['1', '1 — Saída'], ['0', '0 — Entrada']])}
+                  {selecao('Finalidade', 'finalidade', [['1', '1 — Normal'], ['2', '2 — Complementar'], ['3', '3 — Ajuste'], ['4', '4 — Devolução']])}
+                  <div className={rotuloClasse}>
+                    Modelo
+                    <p className="min-h-11 flex items-center text-sm font-medium text-zinc-700">55 — NF-e</p>
+                  </div>
+                  {selecao('Tipo de impressão DANFE', 'tipoImpressaoDanfe', [['1', '1 — Retrato'], ['2', '2 — Paisagem'], ['0', '0 — Sem DANFE']])}
+                  {selecao('Indicador de presença', 'indicadorPresenca', [['2', '2 — Não presencial (internet/telefone)'], ['1', '1 — Presencial'], ['3', '3 — Teleatendimento'], ['4', '4 — Entrega a domicílio'], ['9', '9 — Outros']])}
+                  {selecao('Consumidor final', 'consumidorFinal', [['', 'Automático pelo cliente'], ['sim', 'Sim'], ['nao', 'Não']])}
+                  {selecao('Processo de emissão', 'processoEmissao', [['0', '0 — Aplicativo do contribuinte'], ['1', '1 — Avulsa pelo Fisco'], ['2', '2 — Avulsa (certificado)'], ['3', '3 — Aplicativo do Fisco']])}
+                  {selecao('Intermediador', 'intermediador', [['0', '0 — Sem intermediador'], ['1', '1 — Com intermediador']])}
+                  {selecao('Contingência', 'contingencia', [['1', '1 — Normal'], ['4', '4 — EPEC'], ['5', '5 — FS-DA'], ['6', '6 — SVC-AN'], ['7', '7 — SVC-RS']])}
+                </div>
+                {subTitulo('Documento referenciado')}
+                <div className="grid sm:grid-cols-3 gap-3">
+                  {campo('Tipo', 'docRefTipo', { placeholder: 'Ex.: NF-e' })}
+                  {campo('Chave de acesso (44 dígitos)', 'docRefChave', { inputMode: 'numeric' })}
+                  {campo('Número', 'docRefNumero')}
+                </div>
+                {subTitulo('Transporte')}
+                <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                  {selecao('Modalidade do frete', 'modalidadeFrete', [['', 'Automática pelo valor do frete'], ['0', '0 — Por conta do emitente (CIF)'], ['1', '1 — Por conta do destinatário (FOB)'], ['2', '2 — Por conta de terceiros'], ['3', '3 — Próprio do emitente'], ['4', '4 — Próprio do destinatário'], ['9', '9 — Sem frete']])}
+                  {campo('Frete da nota (R$)', 'frete', { inputMode: 'decimal' })}
+                  {campo('Transportadora', 'transpNome')}
+                  {campo('CPF/CNPJ da transportadora', 'transpDocumento', { inputMode: 'numeric' })}
+                  {campo('IE da transportadora', 'transpIe')}
+                  {campo('Endereço da transportadora', 'transpEndereco')}
+                  {campo('Cidade da transportadora', 'transpCidade')}
+                  {campo('UF da transportadora', 'transpUf', { maxLength: 2 })}
+                  {campo('RNTRC', 'rntrc', { inputMode: 'numeric' })}
+                  {campo('Placa do veículo', 'placa', { maxLength: 7 })}
+                  {campo('UF da placa', 'ufPlaca', { maxLength: 2 })}
+                  {campo('Valor do serviço de transporte (R$)', 'valorServico', { inputMode: 'decimal' })}
+                  {campo('Valor do pedágio (R$)', 'valorPedagio', { inputMode: 'decimal' })}
+                </div>
+                {subTitulo('Financeiro')}
+                <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                  {selecao('Forma de pagamento', 'formaPagamento', [['', 'Automática (Pix/combinado)'], ['17', '17 — Pix'], ['01', '01 — Dinheiro'], ['03', '03 — Cartão de crédito'], ['04', '04 — Cartão de débito'], ['15', '15 — Boleto'], ['99', '99 — Outros/combinado']])}
+                  {campo('Parcelamento (nº de parcelas)', 'parcelamentoQuantidade', { inputMode: 'numeric' })}
+                  {campo('Fatura — número', 'faturaNumero')}
+                  {campo('Fatura — valor original (R$)', 'faturaValorOriginal', { inputMode: 'decimal' })}
+                  {campo('Fatura — desconto (R$)', 'faturaDesconto', { inputMode: 'decimal' })}
+                  <div className="flex items-end">
+                    <button type="button" onClick={gerarParcelas} className={botaoSecundario}>
+                      Gerar parcelas do total
+                    </button>
+                  </div>
+                </div>
+                {(formEdicao.parcelas || []).length > 0 && (
+                  <div className="space-y-2">
+                    {formEdicao.parcelas.map((parcela: any, indice: number) => (
+                      <div key={indice} className="grid grid-cols-3 gap-3">
+                        <label className={rotuloClasse}>Parcela
+                          <input className={inputClasse} value={parcela.numero} onChange={(e) => {
+                            const parcelas = [...formEdicao.parcelas];
+                            parcelas[indice] = { ...parcelas[indice], numero: e.target.value };
+                            setFormEdicao({ ...formEdicao, parcelas });
+                          }} />
+                        </label>
+                        <label className={rotuloClasse}>Vencimento
+                          <input className={inputClasse} type="date" value={parcela.vencimento} onChange={(e) => {
+                            const parcelas = [...formEdicao.parcelas];
+                            parcelas[indice] = { ...parcelas[indice], vencimento: e.target.value };
+                            setFormEdicao({ ...formEdicao, parcelas });
+                          }} />
+                        </label>
+                        <label className={rotuloClasse}>Valor (R$)
+                          <input className={inputClasse} inputMode="decimal" value={parcela.valor} onChange={(e) => {
+                            const parcelas = [...formEdicao.parcelas];
+                            parcelas[indice] = { ...parcelas[indice], valor: e.target.value };
+                            setFormEdicao({ ...formEdicao, parcelas });
+                          }} />
+                        </label>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </SecaoEtapa>
+
+              {/* Etapa 13 — 2. Volume/Peso */}
+              <SecaoEtapa id="nf-volume" titulo="Volume/Peso" ok={etapasEdicao[1]?.ok ?? true}>
+                <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                  {campo('Quantidade de volumes', 'volumeQuantidade', { inputMode: 'numeric' })}
+                  {campo('Espécie', 'volumeEspecie', { placeholder: 'Ex.: feixe, carga' })}
+                  {campo('Marca', 'volumeMarca')}
+                  {campo('Numeração', 'volumeNumeracao')}
+                  {campo('Peso bruto (kg)', 'pesoBruto', { inputMode: 'decimal' })}
+                  {campo('Peso líquido (kg)', 'pesoLiquido', { inputMode: 'decimal' })}
                 </div>
               </SecaoEtapa>
 
-              <SecaoEtapa id="nf-destinatario" titulo="Destinatário" ok={etapasEdicao[1]?.ok ?? true}>
+              {/* Etapa 13 — 3. Destinatário/Remetente */}
+              <SecaoEtapa id="nf-destinatario" titulo="Destinatário/Remetente" ok={etapasEdicao[2]?.ok ?? true}>
                 <div className="grid sm:grid-cols-2 gap-3">
-                  <label className={rotuloClasse}>Nome do destinatário *
-                    <input className={inputClasse} value={formEdicao.nome} onChange={(e) => setFormEdicao({ ...formEdicao, nome: e.target.value })} />
-                  </label>
-                  <label className={rotuloClasse}>CPF/CNPJ *
-                    <input className={inputClasse} value={formEdicao.documento} onChange={(e) => setFormEdicao({ ...formEdicao, documento: e.target.value })} />
-                  </label>
-                  <label className={rotuloClasse}>Inscrição estadual (ou ISENTO)
-                    <input className={inputClasse} value={formEdicao.inscricaoEstadual} onChange={(e) => setFormEdicao({ ...formEdicao, inscricaoEstadual: e.target.value })} />
-                  </label>
-                  <label className={rotuloClasse}>E-mail
-                    <input className={inputClasse} value={formEdicao.email} onChange={(e) => setFormEdicao({ ...formEdicao, email: e.target.value })} />
-                  </label>
-                  <label className={rotuloClasse}>Telefone/WhatsApp
-                    <input className={inputClasse} value={formEdicao.telefone} onChange={(e) => setFormEdicao({ ...formEdicao, telefone: e.target.value })} />
-                  </label>
-                  <label className={rotuloClasse}>Logradouro *
-                    <input className={inputClasse} value={formEdicao.logradouro} onChange={(e) => setFormEdicao({ ...formEdicao, logradouro: e.target.value })} />
-                  </label>
-                  <label className={rotuloClasse}>Número *
-                    <input className={inputClasse} value={formEdicao.numero} onChange={(e) => setFormEdicao({ ...formEdicao, numero: e.target.value })} />
-                  </label>
-                  <label className={rotuloClasse}>Complemento
-                    <input className={inputClasse} value={formEdicao.complemento} onChange={(e) => setFormEdicao({ ...formEdicao, complemento: e.target.value })} />
-                  </label>
-                  <label className={rotuloClasse}>Bairro *
-                    <input className={inputClasse} value={formEdicao.bairro} onChange={(e) => setFormEdicao({ ...formEdicao, bairro: e.target.value })} />
-                  </label>
-                  <label className={rotuloClasse}>Cidade *
-                    <input className={inputClasse} value={formEdicao.cidade} onChange={(e) => setFormEdicao({ ...formEdicao, cidade: e.target.value })} />
-                  </label>
-                  <label className={rotuloClasse}>UF *
-                    <input className={inputClasse} maxLength={2} value={formEdicao.uf} onChange={(e) => setFormEdicao({ ...formEdicao, uf: e.target.value.toUpperCase() })} />
-                  </label>
-                  <label className={rotuloClasse}>CEP *
-                    <input className={inputClasse} value={formEdicao.cep} onChange={(e) => setFormEdicao({ ...formEdicao, cep: e.target.value })} />
-                  </label>
-                  <label className={rotuloClasse}>Código IBGE do município
-                    <input className={inputClasse} value={formEdicao.codigoIbge} onChange={(e) => setFormEdicao({ ...formEdicao, codigoIbge: e.target.value })} />
-                  </label>
+                  <div className={rotuloClasse}>
+                    Tipo de pessoa
+                    <p className="min-h-11 flex items-center text-sm font-medium text-zinc-700">
+                      {String(formEdicao.documento || '').replace(/\D/g, '').length === 14
+                        ? 'Pessoa jurídica'
+                        : String(formEdicao.documento || '').replace(/\D/g, '').length === 11
+                          ? 'Pessoa física'
+                          : 'Pelo CPF/CNPJ informado'}
+                    </p>
+                  </div>
+                  {campo('Nome do destinatário *', 'nome')}
+                  {campo('CPF/CNPJ *', 'documento', { inputMode: 'numeric' })}
+                  {campo('Inscrição estadual (ou ISENTO)', 'inscricaoEstadual')}
+                  {campo('E-mail', 'email', { type: 'email' })}
+                  {campo('Telefone/WhatsApp', 'telefone', { inputMode: 'tel' })}
+                  {campo('Logradouro *', 'logradouro')}
+                  {campo('Número *', 'numero')}
+                  {campo('Complemento', 'complemento')}
+                  {campo('Bairro *', 'bairro')}
+                  {campo('Cidade *', 'cidade')}
+                  {campo('UF *', 'uf', { maxLength: 2 })}
+                  {campo('CEP *', 'cep', { inputMode: 'numeric' })}
+                  {campo('Código IBGE do município', 'codigoIbge', { inputMode: 'numeric' })}
+                </div>
+                {subTitulo('Local de entrega (opcional, se diferente do destinatário)')}
+                <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                  {campo('CPF/CNPJ do local', 'entregaDocumento', { inputMode: 'numeric' })}
+                  {campo('Nome do local', 'entregaNome')}
+                  {campo('Logradouro', 'entregaLogradouro')}
+                  {campo('Número', 'entregaNumero')}
+                  {campo('Complemento', 'entregaComplemento')}
+                  {campo('Bairro', 'entregaBairro')}
+                  {campo('Cidade', 'entregaCidade')}
+                  {campo('UF', 'entregaUf', { maxLength: 2 })}
+                  {campo('CEP', 'entregaCep', { inputMode: 'numeric' })}
+                  {campo('Código IBGE', 'entregaIbge', { inputMode: 'numeric' })}
                 </div>
               </SecaoEtapa>
 
-              <SecaoEtapa id="nf-itens" titulo="Itens da NF-e" ok={etapasEdicao[2]?.ok ?? true}>
+              {/* Etapa 13 — 4. Itens da NF-e (totais dentro, como no SG) */}
+              <SecaoEtapa id="nf-itens" titulo="Itens da NF-e" ok={etapasEdicao[3]?.ok ?? true}>
+                {!destinatarioPronto && (
+                  <p className="text-sm text-zinc-500 border border-dashed border-zinc-300 rounded-2xl px-4 py-3">
+                    Escolha o destinatário primeiro (nome e CPF/CNPJ) para liberar os produtos, como no SG.
+                  </p>
+                )}
                 {formEdicao.itens.length === 0 && (
                   <p className="text-sm text-zinc-500 border border-dashed border-zinc-300 rounded-2xl px-4 py-5 text-center">
                     Nenhum item na nota. Toque em “Selecionar produtos” para escolher do catálogo.
@@ -1512,32 +1836,30 @@ export default function NotasFiscaisPage() {
                   ))}
                 </div>
                 <div className="flex flex-wrap gap-2">
-                  <button type="button" onClick={() => setSelecaoAberta(true)} className={botaoPrimario}>
+                  <button type="button" disabled={!destinatarioPronto} onClick={() => setSelecaoAberta(true)} className={`${botaoPrimario} disabled:opacity-40`}>
                     <ListPlus className="w-4 h-4" /> Selecionar produtos
                   </button>
-                  <button type="button" onClick={adicionarItemLivreNota} className={botaoSecundario}>
+                  <button type="button" disabled={!destinatarioPronto} onClick={adicionarItemLivreNota} className={`${botaoSecundario} disabled:opacity-40`}>
                     <Plus className="w-4 h-4" /> Item livre
                   </button>
                 </div>
-              </SecaoEtapa>
-
-              <SecaoEtapa id="nf-totais" titulo="Totais e frete" ok={etapasEdicao[3]?.ok ?? true}>
+                {subTitulo('Totais')}
                 <div className="grid sm:grid-cols-2 gap-3">
-                  <label className={rotuloClasse}>Desconto total (R$)
-                    <input className={inputClasse} inputMode="decimal" value={formEdicao.desconto} onChange={(e) => setFormEdicao({ ...formEdicao, desconto: e.target.value })} />
-                  </label>
-                  <label className={rotuloClasse}>Frete (R$)
-                    <input className={inputClasse} inputMode="decimal" value={formEdicao.frete} onChange={(e) => setFormEdicao({ ...formEdicao, frete: e.target.value })} />
-                  </label>
+                  {campo('Desconto total (R$)', 'desconto', { inputMode: 'decimal' })}
+                  {campo('Frete (R$)', 'frete', { inputMode: 'decimal' })}
                 </div>
                 <div className="bg-emerald-50 border border-emerald-100 rounded-2xl p-4 text-sm font-medium text-zinc-700 space-y-1.5">
+                  <p>Qtd. itens: <strong>{totaisEdicao.qtdItens}</strong></p>
                   <p>Total produtos: <strong>{reais(totaisEdicao.subtotal)}</strong></p>
+                  <p>Desconto: <strong>{reais(Math.min(textoParaCentavos(formEdicao.desconto), totaisEdicao.subtotal))}</strong> · Frete: <strong>{reais(textoParaCentavos(formEdicao.frete))}</strong></p>
                   <p>Total NF-e: <strong className="text-emerald-800">{reais(totaisEdicao.total)}</strong></p>
+                  <p className="text-xs text-zinc-500">Impostos do Simples (ICMS CSOSN, PIS/COFINS) seguem o cadastro fiscal de cada produto, sem destaque na nota.</p>
                 </div>
               </SecaoEtapa>
 
-              <SecaoEtapa id="nf-adicionais" titulo="Informações adicionais" ok>
-                <label className={rotuloClasse}>Texto que sai na nota (opcional)
+              {/* Etapa 13 — 5. Informações adicionais */}
+              <SecaoEtapa id="nf-adicionais" titulo="Informações adicionais" ok={etapasEdicao[4]?.ok ?? true}>
+                <label className={rotuloClasse}>Informações complementares (sai na nota, opcional)
                   <textarea
                     className={inputClasse}
                     rows={3}
@@ -1545,6 +1867,59 @@ export default function NotasFiscaisPage() {
                     value={formEdicao.informacoesAdicionais}
                     onChange={(e) => setFormEdicao({ ...formEdicao, informacoesAdicionais: e.target.value })}
                     placeholder="Ex.: Entrega combinada no WhatsApp; pedido do cliente..."
+                  />
+                </label>
+                <label className={rotuloClasse}>Informações de interesse do Fisco (opcional)
+                  <textarea
+                    className={inputClasse}
+                    rows={2}
+                    maxLength={500}
+                    value={formEdicao.informacoesFisco || ''}
+                    onChange={(e) => setFormEdicao({ ...formEdicao, informacoesFisco: e.target.value })}
+                  />
+                </label>
+              </SecaoEtapa>
+
+              {/* Etapa 13 — 6. RTC (salvo; envio aguarda campo na Notaas) */}
+              <SecaoEtapa id="nf-rtc" titulo="Reforma Tributária do Consumo (RTC)" ok={etapasEdicao[5]?.ok ?? true}>
+                <p className="text-xs text-zinc-500">
+                  Campos salvos no rascunho. O envio à Notaas/SEFAZ aguarda campo confirmado na API — nada aqui é transmitido ainda.
+                </p>
+                <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                  {campo('CST (IBS/CBS)', 'rtcCst')}
+                  {campo('Classificação tributária', 'rtcClassificacao')}
+                  {campo('Alíquota IBS (%)', 'rtcAliquotaIbs', { inputMode: 'decimal' })}
+                  {campo('Alíquota CBS (%)', 'rtcAliquotaCbs', { inputMode: 'decimal' })}
+                </div>
+                <label className={rotuloClasse}>Observação RTC
+                  <textarea className={inputClasse} rows={2} maxLength={500} value={formEdicao.rtcObservacao || ''} onChange={(e) => setFormEdicao({ ...formEdicao, rtcObservacao: e.target.value })} />
+                </label>
+              </SecaoEtapa>
+
+              {/* Etapa 13 — 7. Agricultura/Pecuária/Florestal */}
+              <SecaoEtapa id="nf-agro" titulo="Informações de produtos da agricultura, pecuária e produção florestal" ok={etapasEdicao[6]?.ok ?? true}>
+                <p className="text-xs text-zinc-500">
+                  Campos salvos no rascunho. O envio à Notaas/SEFAZ aguarda campo confirmado na API — nada aqui é transmitido ainda.
+                </p>
+                <div className="grid sm:grid-cols-3 gap-3">
+                  {campo('Guia de trânsito', 'agroGuia')}
+                  {campo('Defensivo', 'agroDefensivo')}
+                  {campo('Pedido de compra', 'agroPedidoCompra')}
+                </div>
+                <label className={rotuloClasse}>Observação
+                  <textarea className={inputClasse} rows={2} maxLength={500} value={formEdicao.agroObservacao || ''} onChange={(e) => setFormEdicao({ ...formEdicao, agroObservacao: e.target.value })} />
+                </label>
+              </SecaoEtapa>
+
+              {/* Etapa 13 — 8. Autorizados a baixar o XML */}
+              <SecaoEtapa id="nf-autorizados" titulo="CPF/CNPJ autorizados a baixar o XML" ok={etapasEdicao[7]?.ok ?? true}>
+                <label className={rotuloClasse}>Um CPF/CNPJ por linha (ex.: contador, transportadora)
+                  <textarea
+                    className={inputClasse}
+                    rows={3}
+                    value={formEdicao.autorizadosXmlTexto || ''}
+                    onChange={(e) => setFormEdicao({ ...formEdicao, autorizadosXmlTexto: e.target.value })}
+                    placeholder="00.000.000/0001-00"
                   />
                 </label>
               </SecaoEtapa>
@@ -1582,7 +1957,8 @@ export default function NotasFiscaisPage() {
             </button>
           </div>
         </div>
-  );
+    );
+  };
 
   return (
     <div className="max-w-5xl mx-auto px-4 py-6 space-y-6">
@@ -1956,7 +2332,7 @@ export default function NotasFiscaisPage() {
             className={`grid gap-4 ${menuConfAberto ? 'lg:grid-cols-[1fr_210px]' : ''}`}
           >
             <div className="space-y-8 min-w-0">
-              <SecaoEtapa id="conf-dados" titulo="Dados da nota" ok={etapasConferencia[0]?.ok ?? true}>
+              <SecaoEtapa id="conf-dados" titulo="Dados cadastrais" ok={etapasConferencia[0]?.ok ?? true}>
                 <p className="text-sm text-zinc-700">
                   Natureza:{' '}
                   <strong>
@@ -1970,7 +2346,7 @@ export default function NotasFiscaisPage() {
                 </p>
               </SecaoEtapa>
 
-              <SecaoEtapa id="conf-destinatario" titulo="Destinatário" ok={etapasConferencia[1]?.ok ?? true}>
+              <SecaoEtapa id="conf-destinatario" titulo="Destinatário/Remetente" ok={etapasConferencia[1]?.ok ?? true}>
           <div className="text-sm text-zinc-700 space-y-1">
             <p>
               <strong>Destinatário:</strong> {conferencia.nota.destinatario.nome} ·{' '}
