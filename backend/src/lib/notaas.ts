@@ -137,7 +137,30 @@
 
 import crypto from 'crypto';
 
-const BASE_URL = (process.env.NOTAAS_API_URL || 'https://platform.notaas.com.br/api/v1').replace(/\/+$/, '');
+// Etapa 29: a base é SEMPRE https://platform.notaas.com.br/api/v1,
+// mesmo se NOTAAS_API_URL no Render estiver sem o prefixo
+// (host puro ou .../api) — sem isso, emissão/status/documento
+// caem em rotas 404 fora da API. Normaliza uma vez, aqui.
+function normalizarBaseNotaas(bruta: string | undefined): string {
+  const limpa = (bruta || 'https://platform.notaas.com.br/api/v1')
+    .trim()
+    .replace(/\/+$/, '');
+  if (/\/api\/v1$/i.test(limpa)) return limpa;
+  if (/\/api$/i.test(limpa)) return `${limpa}/v1`;
+  try {
+    if (new URL(limpa).pathname === '/') return `${limpa}/api/v1`;
+  } catch { /* mantém como veio */ }
+  return limpa;
+}
+
+const BASE_URL = normalizarBaseNotaas(process.env.NOTAAS_API_URL);
+
+// Etapa 29: TODA chamada à API (emissão, consulta de status,
+// eventos e documento) monta a URL por aqui — caminho sempre
+// relativo à base com /api/v1, nunca absoluto na origem.
+function urlApiNotaas(caminho: string): string {
+  return `${BASE_URL}/${caminho.replace(/^\/+/, '')}`;
+}
 
 export type AmbienteNfe = 'homologacao' | 'producao';
 
@@ -168,7 +191,7 @@ async function chamarNotaas(
     };
   }
   try {
-    const resposta = await fetch(`${BASE_URL}${caminho}`, {
+    const resposta = await fetch(urlApiNotaas(caminho), {
       method: metodo,
       headers: {
         // Auth oficial: só x-api-key (docs.notaas.com.br/authentication).
@@ -539,8 +562,14 @@ function urlDocumento(valor: string | null): string | null {
     return valor;
   }
   if (valor.startsWith('/')) {
+    // Etapa 29: link relativo da API ("/invoices/{id}/pdf")
+    // precisa do prefixo /api/v1 — absolutizar só na origem
+    // descartava o prefixo e a rota respondia 404. Se já
+    // vier com /api/v1, só junta a origem.
     try {
-      return `${new URL(BASE_URL).origin}${valor}`;
+      return /^\/api\/v1(\/|$)/i.test(valor)
+        ? `${new URL(BASE_URL).origin}${valor}`
+        : urlApiNotaas(valor);
     } catch {
       return null;
     }
@@ -640,11 +669,12 @@ export function lerEstadoNota(dados: any): EstadoNotaNotaas {
 //  - GET /recebidas/nfe/{chave}/pdf|xml gera DANFE/XML pela
 //    chave (notas recebidas; a prova foi emitida para a
 //    própria Ark, então pode constar como recebida).
-// Ordem das tentativas: links do status/consolidado ->
-// padrão CDN documentado -> recebidas pela chave ->
-// /nfe/invoices/{id}/ext -> rotas que deram 404 (últimas,
-// caso a Notaas as libere). Conteúdo é validado (%PDF/<)
-// para um 200 errado não virar arquivo quebrado.
+// Ordem das tentativas (Etapa 29, tudo sob /api/v1):
+// links do status/consolidado -> /invoices/{id}/pdf|xml
+// (redirect 302) -> padrão CDN documentado -> recebidas
+// pela chave -> /nfe/invoices/{id}/ext ->
+// /emitidas/nfe/invoices/{id}/ext. Conteúdo é validado
+// (%PDF/<) para um 200 errado não virar arquivo quebrado.
 export interface DocumentoNotaas {
   ok: boolean;
   url: string | null; // redirect CDN descoberto (link público)
@@ -727,25 +757,46 @@ export async function baixarDocumentoNotaas(
     return null;
   };
 
+  // Etapa 29: rótulo de tentativa mostra o caminho COMPLETO
+  // com /api/v1 — antes o erro listava só "/invoices/{id}/pdf"
+  // e parecia chamada fora da API, escondendo a base real.
+  const rotuloApi = (caminho: string): string => {
+    try {
+      return new URL(urlApiNotaas(caminho)).pathname;
+    } catch {
+      return caminho;
+    }
+  };
+
   // 1) Links oficiais do status/consolidado (pdfUrl/xmlUrl/
-  // cancelXmlUrl quando documentsCached=true).
+  // cancelXmlUrl quando documentsCached=true), via
+  // GET /api/v1/invoices/{id}/status.
   for (const caminho of [`/invoices/${id}/status`, `/emitidas/nfe/invoices/${id}`]) {
     const consulta = await chamarNotaas('GET', caminho);
     if (consulta.ok) {
       const estado = lerEstadoNota(consulta.dados);
       const link = tipo === 'danfe' ? estado.danfeUrl : estado.xmlUrl;
       if (link) {
-        const doc = await tentarUrl(link, `link ${caminho}`);
+        const doc = await tentarUrl(link, `link ${rotuloApi(caminho)}`);
         if (doc) return doc;
       } else {
-        tentativas.push(`${caminho} -> sem ${tipo === 'danfe' ? 'pdfUrl' : 'xmlUrl'}`);
+        tentativas.push(`${rotuloApi(caminho)} -> sem ${tipo === 'danfe' ? 'pdfUrl' : 'xmlUrl'}`);
       }
     } else {
-      tentativas.push(`${caminho} -> HTTP ${consulta.httpStatus}`);
+      tentativas.push(`${rotuloApi(caminho)} -> HTTP ${consulta.httpStatus}`);
     }
   }
 
-  // 2) Padrão documentado (doc oficial, exemplo do status):
+  // 2) Rota documentada de documento, na mesma base da
+  // emissão: GET /api/v1/invoices/{id}/pdf|xml, seguindo o
+  // redirect 302 para o CDN (tentarUrl devolve a URL final).
+  const direto = await tentarUrl(
+    urlApiNotaas(`/invoices/${id}/${extensao}`),
+    rotuloApi(`/invoices/${id}/${extensao}`)
+  );
+  if (direto) return direto;
+
+  // 3) Padrão documentado (doc oficial, exemplo do status):
   // documents.notaas.com.br/pdf/{invoiceId}.pdf | xml/{id}.xml
   // (Etapa 28: nunca cdn.notaas.com.br — host inexistente.)
   const documentos = await tentarUrl(
@@ -754,17 +805,16 @@ export async function baixarDocumentoNotaas(
   );
   if (documentos) return documentos;
 
-  // 3) Rotas autenticadas, da mais provável à que já deu 404.
+  // 4) Alternativas autenticadas, todas sob /api/v1.
   const caminhos = [
     ...(chaveAcesso && /^\d{44}$/.test(chaveAcesso)
       ? [`/recebidas/nfe/${chaveAcesso}/${extensao}`]
       : []),
     `/nfe/invoices/${id}/${extensao}`,
     `/emitidas/nfe/invoices/${id}/${extensao}`,
-    `/invoices/${id}/${extensao}`,
   ];
   for (const caminho of caminhos) {
-    const doc = await tentarUrl(`${BASE_URL}${caminho}`, caminho);
+    const doc = await tentarUrl(urlApiNotaas(caminho), rotuloApi(caminho));
     if (doc) return doc;
   }
   return {
