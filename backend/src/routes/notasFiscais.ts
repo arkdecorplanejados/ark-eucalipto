@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { autenticarAdmin } from '../middleware/auth.js';
 import {
   cancelarNota,
+  criarRascunhoNota,
   editarNota,
   excluirNota,
   cartaCorrecaoNota,
@@ -10,6 +11,7 @@ import {
   detalheNota,
   emitirNota,
   listarNotas,
+  origensNota,
   reenviarNota,
   testarNota,
   webhookNotaas,
@@ -26,6 +28,8 @@ router.post('/webhook/notaas', webhookNotaas);
 router.use(autenticarAdmin);
 
 router.get('/', listarNotas);
+router.get('/origens', origensNota);
+router.post('/rascunho', criarRascunhoNota);
 router.get('/pedido/:pedidoId', conferirPedido);
 router.post('/testar', testarNota);
 router.post('/emitir', emitirNota);
