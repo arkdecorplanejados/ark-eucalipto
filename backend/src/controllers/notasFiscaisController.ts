@@ -46,6 +46,7 @@ import {
   montarNotaAvulsa,
   montarNotaDoPedido,
   payloadNotaas,
+  resolverCodigosMunicipioNota,
   testarNotaMontada,
   traduzirMotivoSefaz,
   AjustesNota,
@@ -164,6 +165,10 @@ async function montarContexto(pedidoId: string): Promise<ContextoNota | null> {
     );
   const ajustes: AjustesNota | null = comAjustes?.ajustes || null;
   const nota = aplicarAjustesNota(montada, ajustes, fiscais);
+  // Etapa 20: código IBGE do município (destinatário e
+  // local de entrega) resolvido antes do teste — a Notaas
+  // exige codigoMunicipio de 7 dígitos.
+  await resolverCodigosMunicipioNota(nota);
   const teste = testarNotaMontada(nota, pedido, empresa);
   if (ajustes) {
     teste.avisos.push(
@@ -203,6 +208,9 @@ async function montarContextoAvulso(
   const ajustes: AjustesNota | null =
     ajustesOverride !== undefined ? ajustesOverride : notaDoc.ajustes || null;
   const nota = montarNotaAvulsa(empresa, fiscais, ajustes);
+  // Etapa 20: código IBGE do município resolvido antes do
+  // teste/transmissão (ver montarContexto).
+  await resolverCodigosMunicipioNota(nota);
   const teste = testarNotaMontada(nota, null, empresa);
   if (notaDoc.pedidoOrigemId) {
     const irmas = await notasDoPedido(String(notaDoc.pedidoOrigemId), nota.ambiente);
