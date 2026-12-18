@@ -503,7 +503,10 @@ export default function Pedidos() {
                         <p className="text-zinc-500">Endereço não informado.</p>
                       )}
                       <p className="text-zinc-500">
-                        Pagamento: Pix (Mercado Pago)
+                        Pagamento:{' '}
+                        {pedido.formaPagamentoOrcamento === 'COMBINADO'
+                          ? `combinado${pedido.orcamentoNumero ? ` (orçamento ${pedido.orcamentoNumero})` : ''}`
+                          : 'Pix (Mercado Pago)'}
                         {pedido.pagamento?.pagamentoId ? ` · MP #${pedido.pagamento.pagamentoId}` : ''}
                         {pedido.pagoEm ? ` · pago em ${formatarData(pedido.pagoEm)}` : ''}
                       </p>
