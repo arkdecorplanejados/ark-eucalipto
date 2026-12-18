@@ -172,8 +172,12 @@ const STATUS_ROTULO: Record<string, { texto: string; classe: string }> = {
   cancelada: { texto: 'Cancelada', classe: 'bg-zinc-200 text-zinc-600' },
 };
 
+// Etapa 14 — redesign visual do modal Cadastrar NF-e (padrão
+// Ark: verde-escuro, dourado discreto, fundo quente, serifada
+// elegante). Só apresentação; lógica, campos e endpoints
+// intactos.
 const inputClasse =
-  'w-full min-h-11 px-3 py-2.5 rounded-xl border border-zinc-200 bg-white text-base sm:text-sm text-zinc-800 outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100';
+  'w-full min-h-11 px-3.5 py-2.5 rounded-xl border border-stone-200 bg-white text-base sm:text-sm font-medium text-stone-800 placeholder:font-normal placeholder:text-stone-400 shadow-[inset_0_1px_2px_rgba(28,25,23,0.04)] outline-none transition focus:border-emerald-700 focus:ring-4 focus:ring-emerald-700/10';
 // Etapa 8 — redesign visual no padrão da tela Fiscal: títulos
 // em serifada verde-escura, verde-escuro como ação principal,
 // selos calmos e respiro generoso. Só apresentação; nenhuma
@@ -182,11 +186,11 @@ const tituloPaginaClasse =
   'font-serif text-2xl font-black text-emerald-950 tracking-tight';
 const tituloSecaoClasse = 'font-serif text-lg font-black text-emerald-950';
 const rotuloClasse =
-  'block text-[11px] font-black uppercase tracking-wider text-zinc-500 mb-1';
+  'flex flex-col gap-1.5 text-[11px] font-black uppercase tracking-[0.08em] text-stone-500';
 const botaoPrimario =
-  'min-h-11 inline-flex items-center justify-center gap-1.5 bg-emerald-800 hover:bg-emerald-900 disabled:opacity-50 text-white text-xs font-black uppercase tracking-wider px-4 rounded-xl transition-all shadow-sm';
+  'min-h-11 inline-flex items-center justify-center gap-1.5 bg-emerald-900 hover:bg-emerald-950 disabled:opacity-50 text-white text-xs font-black uppercase tracking-wider px-5 rounded-full transition-all shadow-md shadow-emerald-950/20';
 const botaoSecundario =
-  'min-h-11 inline-flex items-center justify-center gap-1.5 bg-white border border-zinc-200 hover:bg-emerald-50 hover:border-emerald-200 disabled:opacity-50 text-zinc-700 text-xs font-bold px-4 rounded-xl transition-all';
+  'min-h-11 inline-flex items-center justify-center gap-1.5 bg-white border border-stone-200 hover:bg-emerald-50 hover:border-emerald-700/40 hover:text-emerald-950 disabled:opacity-50 text-stone-700 text-xs font-bold px-4 rounded-full transition-all shadow-sm';
 // Destrutivo discreto: neutro em repouso, vermelho só no hover
 // (a confirmação continua vermelha, de propósito).
 const botaoDiscreto =
@@ -265,25 +269,37 @@ function MenuEtapas({
   aoIr: (id: string) => void;
 }) {
   return (
-    <nav aria-label="Etapas da nota" className="flex flex-col gap-1">
-      {etapas.map((etapa) => (
+    <nav aria-label="Etapas da nota" className="flex flex-col gap-1.5 rounded-3xl border border-stone-200/80 bg-white p-2.5 shadow-[0_1px_3px_rgba(6,40,30,0.06)]">
+      <p className="px-2.5 pt-1.5 pb-1 text-[10px] font-black uppercase tracking-[0.14em] text-amber-700">
+        Etapas da nota
+      </p>
+      {etapas.map((etapa, indice) => (
         <button
           key={etapa.id}
           type="button"
           onClick={() => aoIr(etapa.id)}
-          className={`min-h-11 w-full inline-flex items-center gap-2 text-left text-[11px] font-black uppercase tracking-wider px-3 rounded-xl transition-all ${
+          className={`min-h-11 w-full inline-flex items-center gap-2.5 text-left text-[11px] font-black uppercase tracking-wider px-2.5 py-2 rounded-2xl transition-all ${
             ativa === etapa.id
-              ? 'bg-emerald-900 text-white shadow-sm'
-              : 'bg-white border border-zinc-200 text-zinc-600 hover:bg-emerald-50 hover:border-emerald-200'
+              ? 'bg-emerald-950 text-white shadow-md shadow-emerald-950/25'
+              : 'text-stone-600 hover:bg-emerald-50 hover:text-emerald-950'
           }`}
         >
           <span
-            className={`w-2.5 h-2.5 rounded-full shrink-0 ${
+            className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full font-serif text-[11px] font-black ${
+              ativa === etapa.id
+                ? 'bg-amber-400 text-emerald-950'
+                : 'bg-emerald-950/[0.06] text-emerald-900'
+            }`}
+          >
+            {indice + 1}
+          </span>
+          <span className="flex-1 leading-snug">{etapa.rotulo}</span>
+          <span
+            className={`w-2 h-2 rounded-full shrink-0 ${
               etapa.ok ? 'bg-emerald-500' : 'bg-red-500'
-            } ${ativa === etapa.id ? 'ring-2 ring-white/60' : ''}`}
+            } ${ativa === etapa.id ? 'ring-2 ring-white/50' : ''}`}
             title={etapa.ok ? 'Seção completa' : 'Alguns campos são obrigatórios'}
           />
-          {etapa.rotulo}
         </button>
       ))}
     </nav>
@@ -305,9 +321,9 @@ function BotaoHamburguerEtapas({
       aria-expanded={aberto}
       aria-label={aberto ? 'Fechar menu de etapas da nota' : 'Abrir menu de etapas da nota'}
       title="Etapas de preenchimento da nota"
-      className="min-h-11 inline-flex items-center gap-2 bg-white border border-zinc-200 hover:bg-emerald-50 hover:border-emerald-200 text-zinc-700 text-xs font-black uppercase tracking-wider px-3 rounded-xl transition-all"
+      className="min-h-11 inline-flex items-center gap-2 bg-emerald-950 hover:bg-emerald-900 text-white text-xs font-black uppercase tracking-wider px-4 rounded-full transition-all shadow-md shadow-emerald-950/20 shrink-0"
     >
-      {aberto ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+      {aberto ? <X className="w-5 h-5 text-amber-400" /> : <Menu className="w-5 h-5 text-amber-400" />}
       Etapas
     </button>
   );
@@ -336,18 +352,18 @@ function PainelEtapas({
         type="button"
         aria-label="Fechar menu de etapas"
         onClick={aoFechar}
-        className="fixed inset-0 z-40 bg-zinc-950/50 lg:hidden"
+        className="fixed inset-0 z-40 bg-emerald-950/60 backdrop-blur-[2px] lg:hidden"
       />
-      <div className="fixed inset-y-0 right-0 z-50 w-72 max-w-[85vw] overflow-y-auto bg-white shadow-2xl p-4 lg:static lg:z-auto lg:w-auto lg:max-w-none lg:overflow-visible lg:bg-transparent lg:shadow-none lg:p-0">
+      <div className="fixed inset-y-0 right-0 z-50 w-80 max-w-[88vw] overflow-y-auto bg-[#f7f5ef] shadow-2xl p-4 lg:static lg:z-auto lg:w-auto lg:max-w-none lg:overflow-visible lg:bg-transparent lg:shadow-none lg:p-0">
         <div className="flex items-center justify-between pb-3 lg:hidden">
-          <p className="text-xs font-black uppercase tracking-wider text-zinc-700">
+          <p className="font-serif text-base font-black text-emerald-950">
             Etapas da nota
           </p>
           <button
             type="button"
             aria-label="Fechar menu de etapas"
             onClick={aoFechar}
-            className="min-h-11 min-w-11 inline-flex items-center justify-center rounded-xl border border-zinc-200 text-zinc-700"
+            className="min-h-11 min-w-11 inline-flex items-center justify-center rounded-full border border-stone-200 bg-white text-stone-700 shadow-sm"
           >
             <X className="w-5 h-5" />
           </button>
@@ -373,24 +389,39 @@ function SecaoEtapa({
   id,
   titulo,
   ok,
+  numero,
   children,
 }: {
   id: string;
   titulo: string;
   ok: boolean;
+  numero?: number;
   children: React.ReactNode;
 }) {
   return (
-    <section id={id} className="scroll-mt-24 space-y-4">
-      <h4 className="flex items-center gap-2.5 font-serif text-base font-black text-emerald-950">
+    <section
+      id={id}
+      className="scroll-mt-28 space-y-5 rounded-3xl border border-stone-200/80 bg-white p-5 shadow-[0_1px_3px_rgba(6,40,30,0.06)] sm:p-6"
+    >
+      <h4 className="flex items-center gap-3 border-b border-stone-100 pb-4 font-serif text-lg font-black leading-snug text-emerald-950">
+        {numero ? (
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-emerald-950 font-serif text-sm font-black text-amber-400">
+            {numero}
+          </span>
+        ) : (
+          <span
+            className={`w-2.5 h-2.5 rounded-full shrink-0 ${ok ? 'bg-emerald-500' : 'bg-red-500'}`}
+            title={ok ? 'Seção completa' : 'Alguns campos são obrigatórios'}
+          />
+        )}
+        <span className="flex-1">{titulo}</span>
         <span
-          className={`w-2.5 h-2.5 rounded-full ${ok ? 'bg-emerald-500' : 'bg-red-500'}`}
+          className={`w-2.5 h-2.5 rounded-full shrink-0 ${ok ? 'bg-emerald-500' : 'bg-red-500'}`}
           title={ok ? 'Seção completa' : 'Alguns campos são obrigatórios'}
         />
-        {titulo}
         {!ok && (
-          <span className="text-[11px] font-sans font-medium text-red-600">
-            alguns campos são obrigatórios
+          <span className="hidden text-[11px] font-sans font-bold text-red-600 sm:inline">
+            campos obrigatórios
           </span>
         )}
       </h4>
@@ -1536,7 +1567,10 @@ export default function NotasFiscaisPage() {
       </label>
     );
     const subTitulo = (texto: string) => (
-      <p className="text-[11px] font-black uppercase tracking-wider text-emerald-900 pt-2">{texto}</p>
+      <p className="flex items-center gap-2.5 pt-3 text-[11px] font-black uppercase tracking-[0.12em] text-emerald-950">
+        <span className="h-[2px] w-6 shrink-0 rounded-full bg-amber-500" />
+        {texto}
+      </p>
     );
     // No SG o produto fica travado até escolher o destinatário.
     const destinatarioPronto =
@@ -1558,37 +1592,51 @@ export default function NotasFiscaisPage() {
       });
     };
     return (
-        <div className="bg-zinc-50/70 border border-zinc-200 rounded-2xl p-5">
-          {/* Indicadores no topo (padrão SG) */}
-          <div className="flex flex-wrap items-center gap-x-5 gap-y-1 pb-3 border-b border-zinc-200">
-            <BotaoHamburguerEtapas
-              aberto={menuEdicaoAberto}
-              aoAlternar={() => setMenuEdicaoAberto((v) => !v)}
-            />
-            <p className={tituloSecaoClasse}>{notaNovaId === nota.id ? 'Cadastrar NF-e' : 'Editar rascunho da nota'}</p>
-            <p className="text-xs font-bold text-zinc-500">
-              Qtd. itens: <strong className="text-zinc-900">{totaisEdicao.qtdItens}</strong>
-            </p>
-            <p className="text-xs font-bold text-zinc-500">
-              Total produtos: <strong className="text-zinc-900">{reais(totaisEdicao.subtotal)}</strong>
-            </p>
-            <p className="text-xs font-bold text-zinc-500">
-              Total NF-e: <strong className="text-emerald-800">{reais(totaisEdicao.total)}</strong>
-            </p>
-            <SeloAmbiente ambiente={nota.ambiente} />
+        <div className="space-y-5">
+          {/* Indicadores no topo (padrão SG), em cartões */}
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center gap-3">
+              <BotaoHamburguerEtapas
+                aberto={menuEdicaoAberto}
+                aoAlternar={() => setMenuEdicaoAberto((v) => !v)}
+              />
+              <div className="min-w-0 flex-1">
+                <p className="font-serif text-2xl font-black leading-tight tracking-tight text-emerald-950 sm:text-[28px]">
+                  {notaNovaId === nota.id ? 'Cadastrar NF-e' : 'Editar rascunho da nota'}
+                </p>
+                <p className="text-[11px] font-black uppercase tracking-[0.14em] text-amber-700">
+                  Ark Eucalipto · Nota fiscal eletrônica
+                </p>
+              </div>
+              <SeloAmbiente ambiente={nota.ambiente} />
+            </div>
+            <div className="grid grid-cols-3 gap-2.5 sm:gap-3">
+              <div className="rounded-2xl border border-stone-200/80 bg-white px-3.5 py-3 shadow-[0_1px_3px_rgba(6,40,30,0.06)] sm:px-4">
+                <p className="text-[10px] font-black uppercase tracking-[0.12em] text-stone-500">Qtd. itens</p>
+                <p className="mt-0.5 font-serif text-xl font-black text-emerald-950 sm:text-2xl">{totaisEdicao.qtdItens}</p>
+              </div>
+              <div className="rounded-2xl border border-stone-200/80 bg-white px-3.5 py-3 shadow-[0_1px_3px_rgba(6,40,30,0.06)] sm:px-4">
+                <p className="text-[10px] font-black uppercase tracking-[0.12em] text-stone-500">Total produtos</p>
+                <p className="mt-0.5 truncate font-serif text-xl font-black text-emerald-950 sm:text-2xl">{reais(totaisEdicao.subtotal)}</p>
+              </div>
+              <div className="rounded-2xl bg-emerald-950 px-3.5 py-3 shadow-md shadow-emerald-950/25 sm:px-4">
+                <p className="text-[10px] font-black uppercase tracking-[0.12em] text-amber-400">Total NF-e</p>
+                <p className="mt-0.5 truncate font-serif text-xl font-black text-white sm:text-2xl">{reais(totaisEdicao.total)}</p>
+              </div>
+            </div>
           </div>
-          <p className="text-xs text-zinc-500 py-2">
+          <p className="text-[13px] leading-relaxed text-stone-500">
             {notaNovaId === nota.id ? 'Preencha os campos, teste e só transmita quando estiver tudo certo. O rascunho fica salvo na lista.' : 'Vale só para esta nota, antes de transmitir. Ao salvar, o teste roda de novo e mostra erros e avisos.'}
           </p>
 
           <div
-            className={`grid gap-4 ${menuEdicaoAberto ? 'lg:grid-cols-[1fr_210px]' : ''}`}
+            className={`grid gap-5 ${menuEdicaoAberto ? 'lg:grid-cols-[minmax(0,1fr)_248px]' : ''}`}
           >
-            <div className="space-y-8 min-w-0">
+            <div className="space-y-5 min-w-0">
               {/* Etapa 13 — 1. Dados cadastrais (modelo SG) */}
-              <SecaoEtapa id="nf-dados" titulo="Dados cadastrais" ok={etapasEdicao[0]?.ok ?? true}>
+              <SecaoEtapa numero={1} id="nf-dados" titulo="Dados cadastrais" ok={etapasEdicao[0]?.ok ?? true}>
                 {/* Origem opcional sem sair do modal */}
-                <div className="grid sm:grid-cols-3 gap-3 pb-1">
+                <div className="grid gap-3 rounded-2xl border border-emerald-950/10 bg-emerald-50/60 p-4 sm:grid-cols-3">
                   <label className={rotuloClasse}>Cliente cadastrado
                     <select className={inputClasse} defaultValue="" onChange={(e) => {
                       const cliente = origens.clientes.find((c: any) => c.id === e.target.value);
@@ -1626,7 +1674,7 @@ export default function NotasFiscaisPage() {
                     </select>
                   </label>
                 </div>
-                <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                   <label className={rotuloClasse}>Natureza (cliente)
                     <select className={inputClasse} value={formEdicao.naturezaTipo} onChange={(e) => setFormEdicao({ ...formEdicao, naturezaTipo: e.target.value })}>
                       <option value="VENDA_USUARIO_FINAL">Venda — usuário final</option>
@@ -1636,7 +1684,7 @@ export default function NotasFiscaisPage() {
                   {campo('Natureza da operação (texto)', 'naturezaOperacao', { placeholder: 'VENDA DE MERCADORIA…' })}
                   <div className={rotuloClasse}>
                     Ambiente · Série · Número
-                    <p className="min-h-11 flex items-center gap-2 text-sm font-medium text-zinc-700">
+                    <p className="min-h-11 flex items-center gap-2 rounded-xl border border-dashed border-stone-300 bg-stone-50 px-3.5 text-sm font-bold normal-case tracking-normal text-stone-700">
                       {nota.ambiente === 'producao' ? 'Produção' : 'Homologação (teste)'} · série {nota.serie} · {nota.numero ? `nº ${nota.numero}` : 'número na transmissão'}
                     </p>
                   </div>
@@ -1645,7 +1693,7 @@ export default function NotasFiscaisPage() {
                   {selecao('Finalidade', 'finalidade', [['1', '1 — Normal'], ['2', '2 — Complementar'], ['3', '3 — Ajuste'], ['4', '4 — Devolução']])}
                   <div className={rotuloClasse}>
                     Modelo
-                    <p className="min-h-11 flex items-center text-sm font-medium text-zinc-700">55 — NF-e</p>
+                    <p className="min-h-11 flex items-center rounded-xl border border-dashed border-stone-300 bg-stone-50 px-3.5 text-sm font-bold normal-case tracking-normal text-stone-700">55 — NF-e</p>
                   </div>
                   {selecao('Tipo de impressão DANFE', 'tipoImpressaoDanfe', [['1', '1 — Retrato'], ['2', '2 — Paisagem'], ['0', '0 — Sem DANFE']])}
                   {selecao('Indicador de presença', 'indicadorPresenca', [['2', '2 — Não presencial (internet/telefone)'], ['1', '1 — Presencial'], ['3', '3 — Teleatendimento'], ['4', '4 — Entrega a domicílio'], ['9', '9 — Outros']])}
@@ -1655,13 +1703,13 @@ export default function NotasFiscaisPage() {
                   {selecao('Contingência', 'contingencia', [['1', '1 — Normal'], ['4', '4 — EPEC'], ['5', '5 — FS-DA'], ['6', '6 — SVC-AN'], ['7', '7 — SVC-RS']])}
                 </div>
                 {subTitulo('Documento referenciado')}
-                <div className="grid sm:grid-cols-3 gap-3">
+                <div className="grid gap-4 sm:grid-cols-3">
                   {campo('Tipo', 'docRefTipo', { placeholder: 'Ex.: NF-e' })}
                   {campo('Chave de acesso (44 dígitos)', 'docRefChave', { inputMode: 'numeric' })}
                   {campo('Número', 'docRefNumero')}
                 </div>
                 {subTitulo('Transporte')}
-                <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                   {selecao('Modalidade do frete', 'modalidadeFrete', [['', 'Automática pelo valor do frete'], ['0', '0 — Por conta do emitente (CIF)'], ['1', '1 — Por conta do destinatário (FOB)'], ['2', '2 — Por conta de terceiros'], ['3', '3 — Próprio do emitente'], ['4', '4 — Próprio do destinatário'], ['9', '9 — Sem frete']])}
                   {campo('Frete da nota (R$)', 'frete', { inputMode: 'decimal' })}
                   {campo('Transportadora', 'transpNome')}
@@ -1677,7 +1725,7 @@ export default function NotasFiscaisPage() {
                   {campo('Valor do pedágio (R$)', 'valorPedagio', { inputMode: 'decimal' })}
                 </div>
                 {subTitulo('Financeiro')}
-                <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                   {selecao('Forma de pagamento', 'formaPagamento', [['', 'Automática (Pix/combinado)'], ['17', '17 — Pix'], ['01', '01 — Dinheiro'], ['03', '03 — Cartão de crédito'], ['04', '04 — Cartão de débito'], ['15', '15 — Boleto'], ['99', '99 — Outros/combinado']])}
                   {campo('Parcelamento (nº de parcelas)', 'parcelamentoQuantidade', { inputMode: 'numeric' })}
                   {campo('Fatura — número', 'faturaNumero')}
@@ -1692,7 +1740,7 @@ export default function NotasFiscaisPage() {
                 {(formEdicao.parcelas || []).length > 0 && (
                   <div className="space-y-2">
                     {formEdicao.parcelas.map((parcela: any, indice: number) => (
-                      <div key={indice} className="grid grid-cols-3 gap-3">
+                      <div key={indice} className="grid grid-cols-1 gap-4 rounded-2xl border border-stone-200 bg-[#fcfbf8] p-4 min-[420px]:grid-cols-3">
                         <label className={rotuloClasse}>Parcela
                           <input className={inputClasse} value={parcela.numero} onChange={(e) => {
                             const parcelas = [...formEdicao.parcelas];
@@ -1721,8 +1769,8 @@ export default function NotasFiscaisPage() {
               </SecaoEtapa>
 
               {/* Etapa 13 — 2. Volume/Peso */}
-              <SecaoEtapa id="nf-volume" titulo="Volume/Peso" ok={etapasEdicao[1]?.ok ?? true}>
-                <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              <SecaoEtapa numero={2} id="nf-volume" titulo="Volume/Peso" ok={etapasEdicao[1]?.ok ?? true}>
+                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                   {campo('Quantidade de volumes', 'volumeQuantidade', { inputMode: 'numeric' })}
                   {campo('Espécie', 'volumeEspecie', { placeholder: 'Ex.: feixe, carga' })}
                   {campo('Marca', 'volumeMarca')}
@@ -1733,11 +1781,11 @@ export default function NotasFiscaisPage() {
               </SecaoEtapa>
 
               {/* Etapa 13 — 3. Destinatário/Remetente */}
-              <SecaoEtapa id="nf-destinatario" titulo="Destinatário/Remetente" ok={etapasEdicao[2]?.ok ?? true}>
-                <div className="grid sm:grid-cols-2 gap-3">
+              <SecaoEtapa numero={3} id="nf-destinatario" titulo="Destinatário/Remetente" ok={etapasEdicao[2]?.ok ?? true}>
+                <div className="grid gap-4 sm:grid-cols-2">
                   <div className={rotuloClasse}>
                     Tipo de pessoa
-                    <p className="min-h-11 flex items-center text-sm font-medium text-zinc-700">
+                    <p className="min-h-11 flex items-center rounded-xl border border-dashed border-stone-300 bg-stone-50 px-3.5 text-sm font-bold normal-case tracking-normal text-stone-700">
                       {String(formEdicao.documento || '').replace(/\D/g, '').length === 14
                         ? 'Pessoa jurídica'
                         : String(formEdicao.documento || '').replace(/\D/g, '').length === 11
@@ -1760,7 +1808,7 @@ export default function NotasFiscaisPage() {
                   {campo('Código IBGE do município', 'codigoIbge', { inputMode: 'numeric' })}
                 </div>
                 {subTitulo('Local de entrega (opcional, se diferente do destinatário)')}
-                <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                   {campo('CPF/CNPJ do local', 'entregaDocumento', { inputMode: 'numeric' })}
                   {campo('Nome do local', 'entregaNome')}
                   {campo('Logradouro', 'entregaLogradouro')}
@@ -1775,22 +1823,22 @@ export default function NotasFiscaisPage() {
               </SecaoEtapa>
 
               {/* Etapa 13 — 4. Itens da NF-e (totais dentro, como no SG) */}
-              <SecaoEtapa id="nf-itens" titulo="Itens da NF-e" ok={etapasEdicao[3]?.ok ?? true}>
+              <SecaoEtapa numero={4} id="nf-itens" titulo="Itens da NF-e" ok={etapasEdicao[3]?.ok ?? true}>
                 {!destinatarioPronto && (
-                  <p className="text-sm text-zinc-500 border border-dashed border-zinc-300 rounded-2xl px-4 py-3">
+                  <p className="rounded-2xl border border-dashed border-amber-600/40 bg-amber-50 px-4 py-3.5 text-sm font-medium text-amber-900">
                     Escolha o destinatário primeiro (nome e CPF/CNPJ) para liberar os produtos, como no SG.
                   </p>
                 )}
                 {formEdicao.itens.length === 0 && (
-                  <p className="text-sm text-zinc-500 border border-dashed border-zinc-300 rounded-2xl px-4 py-5 text-center">
+                  <p className="rounded-2xl border border-dashed border-stone-300 bg-stone-50 px-4 py-6 text-center text-sm font-medium text-stone-500">
                     Nenhum item na nota. Toque em “Selecionar produtos” para escolher do catálogo.
                   </p>
                 )}
                 <div className="space-y-2">
                   {formEdicao.itens.map((item: any, indice: number) => (
-                    <div key={indice} className="bg-white border border-zinc-200 rounded-2xl p-4 space-y-3 shadow-sm">
+                    <div key={indice} className="space-y-4 rounded-2xl border border-stone-200 bg-[#fcfbf8] p-4 shadow-sm transition hover:border-emerald-700/30 sm:p-5">
                       <div className="flex gap-2 items-start">
-                        <label className={`${rotuloClasse} flex-1 normal-case tracking-normal text-xs font-bold text-zinc-600`}>Descrição *
+                        <label className={`${rotuloClasse} flex-1 normal-case tracking-normal text-xs font-bold text-stone-600`}>Descrição *
                           <input className={inputClasse} value={item.descricao} onChange={(e) => {
                             const itens = [...formEdicao.itens];
                             itens[indice] = { ...itens[indice], descricao: e.target.value };
@@ -1804,12 +1852,12 @@ export default function NotasFiscaisPage() {
                             ...formEdicao,
                             itens: formEdicao.itens.filter((_: any, i: number) => i !== indice),
                           })}
-                          className="min-h-11 min-w-11 mt-5 flex items-center justify-center rounded-xl border border-zinc-200 text-zinc-500 hover:border-red-200 hover:bg-red-50 hover:text-red-700 transition-all"
+                          className="min-h-11 min-w-11 mt-6 flex items-center justify-center rounded-full border border-stone-200 bg-white text-stone-500 shadow-sm hover:border-red-200 hover:bg-red-50 hover:text-red-700 transition-all"
                         >
                           <Trash2 className="w-4 h-4" />
                         </button>
                       </div>
-                      <div className="grid grid-cols-3 gap-3">
+                      <div className="grid grid-cols-1 gap-4 min-[420px]:grid-cols-3">
                         <label className={rotuloClasse}>CFOP *
                           <input className={inputClasse} maxLength={4} value={item.cfop} onChange={(e) => {
                             const itens = [...formEdicao.itens];
@@ -1844,21 +1892,33 @@ export default function NotasFiscaisPage() {
                   </button>
                 </div>
                 {subTitulo('Totais')}
-                <div className="grid sm:grid-cols-2 gap-3">
+                <div className="grid gap-4 sm:grid-cols-2">
                   {campo('Desconto total (R$)', 'desconto', { inputMode: 'decimal' })}
                   {campo('Frete (R$)', 'frete', { inputMode: 'decimal' })}
                 </div>
-                <div className="bg-emerald-50 border border-emerald-100 rounded-2xl p-4 text-sm font-medium text-zinc-700 space-y-1.5">
-                  <p>Qtd. itens: <strong>{totaisEdicao.qtdItens}</strong></p>
-                  <p>Total produtos: <strong>{reais(totaisEdicao.subtotal)}</strong></p>
-                  <p>Desconto: <strong>{reais(Math.min(textoParaCentavos(formEdicao.desconto), totaisEdicao.subtotal))}</strong> · Frete: <strong>{reais(textoParaCentavos(formEdicao.frete))}</strong></p>
-                  <p>Total NF-e: <strong className="text-emerald-800">{reais(totaisEdicao.total)}</strong></p>
-                  <p className="text-xs text-zinc-500">Impostos do Simples (ICMS CSOSN, PIS/COFINS) seguem o cadastro fiscal de cada produto, sem destaque na nota.</p>
+                <div className="space-y-2 rounded-3xl bg-emerald-950 p-5 text-sm font-medium text-emerald-50 shadow-md shadow-emerald-950/25 sm:p-6">
+                  <div className="flex items-baseline justify-between gap-4">
+                    <span className="text-emerald-100/80">Qtd. itens</span>
+                    <strong className="font-serif text-base text-white">{totaisEdicao.qtdItens}</strong>
+                  </div>
+                  <div className="flex items-baseline justify-between gap-4">
+                    <span className="text-emerald-100/80">Total produtos</span>
+                    <strong className="font-serif text-base text-white">{reais(totaisEdicao.subtotal)}</strong>
+                  </div>
+                  <div className="flex items-baseline justify-between gap-4">
+                    <span className="text-emerald-100/80">Desconto · Frete</span>
+                    <strong className="font-serif text-base text-white">{reais(Math.min(textoParaCentavos(formEdicao.desconto), totaisEdicao.subtotal))} · {reais(textoParaCentavos(formEdicao.frete))}</strong>
+                  </div>
+                  <div className="flex items-baseline justify-between gap-4 border-t border-white/15 pt-3">
+                    <span className="text-[11px] font-black uppercase tracking-[0.14em] text-amber-400">Total NF-e</span>
+                    <strong className="font-serif text-2xl font-black text-white">{reais(totaisEdicao.total)}</strong>
+                  </div>
+                  <p className="pt-1 text-xs leading-relaxed text-emerald-100/60">Impostos do Simples (ICMS CSOSN, PIS/COFINS) seguem o cadastro fiscal de cada produto, sem destaque na nota.</p>
                 </div>
               </SecaoEtapa>
 
               {/* Etapa 13 — 5. Informações adicionais */}
-              <SecaoEtapa id="nf-adicionais" titulo="Informações adicionais" ok={etapasEdicao[4]?.ok ?? true}>
+              <SecaoEtapa numero={5} id="nf-adicionais" titulo="Informações adicionais" ok={etapasEdicao[4]?.ok ?? true}>
                 <label className={rotuloClasse}>Informações complementares (sai na nota, opcional)
                   <textarea
                     className={inputClasse}
@@ -1881,11 +1941,11 @@ export default function NotasFiscaisPage() {
               </SecaoEtapa>
 
               {/* Etapa 13 — 6. RTC (salvo; envio aguarda campo na Notaas) */}
-              <SecaoEtapa id="nf-rtc" titulo="Reforma Tributária do Consumo (RTC)" ok={etapasEdicao[5]?.ok ?? true}>
-                <p className="text-xs text-zinc-500">
+              <SecaoEtapa numero={6} id="nf-rtc" titulo="Reforma Tributária do Consumo (RTC)" ok={etapasEdicao[5]?.ok ?? true}>
+                <p className="rounded-2xl border border-amber-600/30 bg-amber-50 px-4 py-3 text-[13px] leading-relaxed text-amber-900">
                   Campos salvos no rascunho. O envio à Notaas/SEFAZ aguarda campo confirmado na API — nada aqui é transmitido ainda.
                 </p>
-                <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
                   {campo('CST (IBS/CBS)', 'rtcCst')}
                   {campo('Classificação tributária', 'rtcClassificacao')}
                   {campo('Alíquota IBS (%)', 'rtcAliquotaIbs', { inputMode: 'decimal' })}
@@ -1897,11 +1957,11 @@ export default function NotasFiscaisPage() {
               </SecaoEtapa>
 
               {/* Etapa 13 — 7. Agricultura/Pecuária/Florestal */}
-              <SecaoEtapa id="nf-agro" titulo="Informações de produtos da agricultura, pecuária e produção florestal" ok={etapasEdicao[6]?.ok ?? true}>
-                <p className="text-xs text-zinc-500">
+              <SecaoEtapa numero={7} id="nf-agro" titulo="Informações de produtos da agricultura, pecuária e produção florestal" ok={etapasEdicao[6]?.ok ?? true}>
+                <p className="rounded-2xl border border-amber-600/30 bg-amber-50 px-4 py-3 text-[13px] leading-relaxed text-amber-900">
                   Campos salvos no rascunho. O envio à Notaas/SEFAZ aguarda campo confirmado na API — nada aqui é transmitido ainda.
                 </p>
-                <div className="grid sm:grid-cols-3 gap-3">
+                <div className="grid gap-4 sm:grid-cols-3">
                   {campo('Guia de trânsito', 'agroGuia')}
                   {campo('Defensivo', 'agroDefensivo')}
                   {campo('Pedido de compra', 'agroPedidoCompra')}
@@ -1912,7 +1972,7 @@ export default function NotasFiscaisPage() {
               </SecaoEtapa>
 
               {/* Etapa 13 — 8. Autorizados a baixar o XML */}
-              <SecaoEtapa id="nf-autorizados" titulo="CPF/CNPJ autorizados a baixar o XML" ok={etapasEdicao[7]?.ok ?? true}>
+              <SecaoEtapa numero={8} id="nf-autorizados" titulo="CPF/CNPJ autorizados a baixar o XML" ok={etapasEdicao[7]?.ok ?? true}>
                 <label className={rotuloClasse}>Um CPF/CNPJ por linha (ex.: contador, transportadora)
                   <textarea
                     className={inputClasse}
@@ -1937,9 +1997,10 @@ export default function NotasFiscaisPage() {
           </div>
 
           {/* Barra inferior fixa de ações (padrão SG) */}
-          <div className="sticky bottom-0 -mx-4 -mb-4 mt-4 px-4 py-3 bg-white/95 backdrop-blur border-t border-zinc-200 rounded-b-2xl flex flex-wrap items-center gap-2">
-            <p className="text-xs font-bold text-zinc-500 flex-1 min-w-36">
-              Total NF-e: <strong className="text-emerald-800">{reais(totaisEdicao.total)}</strong>
+          <div className="sticky bottom-3 z-30 mt-1 flex flex-wrap items-center gap-2 rounded-3xl border border-stone-200/90 bg-white/95 px-4 py-3 shadow-[0_12px_32px_rgba(6,40,30,0.18)] backdrop-blur sm:rounded-full sm:px-5">
+            <p className="min-w-36 flex-1">
+              <span className="block text-[10px] font-black uppercase tracking-[0.14em] text-amber-700">Total NF-e</span>
+              <strong className="font-serif text-xl font-black text-emerald-950">{reais(totaisEdicao.total)}</strong>
             </p>
             <button type="button" onClick={() => (notaNovaId === nota.id ? fecharCadastro() : (setPainelAcao(null), setFormEdicao(null)))} className={botaoSecundario}>
               {notaNovaId === nota.id ? 'Fechar' : 'Voltar'}
@@ -1951,7 +2012,7 @@ export default function NotasFiscaisPage() {
             <button type="button" onClick={() => salvarFormulario(nota, 'testar')} disabled={acaoEmCurso !== null} className={botaoSecundario}>
               Testar
             </button>
-            <button type="button" onClick={() => salvarFormulario(nota, 'transmitir')} disabled={acaoEmCurso !== null} className={botaoPrimario}>
+            <button type="button" onClick={() => salvarFormulario(nota, 'transmitir')} disabled={acaoEmCurso !== null} className={`${botaoPrimario} min-h-12 px-7 text-[13px]`}>
               {acaoEmCurso === `transmitir-${nota.id}` ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
               Transmitir
             </button>
@@ -2841,25 +2902,26 @@ export default function NotasFiscaisPage() {
         } as Nota);
         return (
           <div
-            className="fixed inset-0 z-50 bg-emerald-950/60 p-0 sm:p-4 overflow-y-auto"
+            className="fixed inset-0 z-50 overflow-y-auto bg-emerald-950/70 backdrop-blur-sm p-0 sm:p-6"
             role="dialog"
             aria-modal="true"
             aria-label="Cadastrar NF-e"
             onClick={fecharCadastro}
           >
             <div
-              className="w-full max-w-5xl mx-auto bg-[#f7f5ef] sm:rounded-3xl shadow-xl p-3 sm:p-5 min-h-full sm:min-h-0"
+              className="mx-auto min-h-full w-full max-w-6xl bg-[#f7f5ef] p-4 shadow-2xl ring-1 ring-white/25 sm:min-h-0 sm:rounded-[2rem] sm:p-7"
               onClick={(e) => e.stopPropagation()}
             >
-              <div className="flex items-center justify-between gap-3 px-1 pb-3">
-                <p className="text-xs font-bold text-zinc-500">
+              <div className="flex items-center justify-between gap-3 pb-4">
+                <p className="flex items-center gap-2.5 text-[11px] font-black uppercase tracking-[0.14em] text-stone-500">
+                  <span className="h-[2px] w-6 rounded-full bg-amber-500" />
                   Série {serie || '—'} · {ambiente === 'producao' ? 'Produção' : 'Homologação (teste, sem valor fiscal)'}
                 </p>
                 <button
                   type="button"
                   aria-label="Fechar cadastro"
                   onClick={fecharCadastro}
-                  className="min-h-11 min-w-11 inline-flex items-center justify-center rounded-xl border border-zinc-200 bg-white text-zinc-600 hover:bg-emerald-50 hover:text-emerald-900 transition-all shrink-0"
+                  className="min-h-11 min-w-11 inline-flex items-center justify-center rounded-full border border-stone-200 bg-white text-stone-600 shadow-sm hover:bg-emerald-950 hover:text-amber-400 transition-all shrink-0"
                 >
                   <X className="w-5 h-5" />
                 </button>
