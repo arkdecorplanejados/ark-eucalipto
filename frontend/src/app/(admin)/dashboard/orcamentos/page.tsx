@@ -21,13 +21,27 @@
 //  GET    /:id/pdf          → PDF
 //  POST   /:id/enviar-email { email? }
 //  POST   /:id/converter    { formaPagamento: PIX|COMBINADO }
+// ------------------------------------------------------------
+// TABELA MODELO SG (varredura 18/12/2026, pacote 02): a lista
+// de cartoes virou tabela larga igual a da Etapa 31 (Notas
+// Fiscais): checkbox, colunas ordenaveis, filtro de periodo
+// (padrao mes atual) + status + busca, relatorio rapido,
+// paginacao 20/pagina acima e abaixo, engrenagem de colunas
+// persistida e barra inferior de acoes ao selecionar (so as
+// acoes que ja existiam). Clique na linha abre o detalhe.
 // ============================================================
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
+  ArrowDown,
+  ArrowUp,
+  CalendarDays,
   CheckCircle,
+  ChevronLeft,
+  ChevronRight,
   Copy,
+  Eye,
   FileDown,
   Loader2,
   Mail,
@@ -36,6 +50,7 @@ import {
   Plus,
   RefreshCw,
   Search,
+  Settings,
   Trash2,
   X,
 } from 'lucide-react';
@@ -110,6 +125,49 @@ const STATUS_COR: Record<string, string> = {
   expirado: 'bg-amber-50 text-amber-800 border-amber-200',
 };
 
+// Tabela modelo SG (Etapa 31): periodo, colunas e rotulos.
+function isoLocal(d: Date): string {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+function inicioMesAtual(): string {
+  const d = new Date();
+  return isoLocal(new Date(d.getFullYear(), d.getMonth(), 1));
+}
+function fimMesAtual(): string {
+  const d = new Date();
+  return isoLocal(new Date(d.getFullYear(), d.getMonth() + 1, 0));
+}
+function hojeIso(): string {
+  return isoLocal(new Date());
+}
+function rotuloOrigem(valor: string | null): string {
+  if (!valor) return 'Direto / não registrada';
+  return ORIGENS_VENDA.find((o) => o.valor === valor)?.rotulo || valor;
+}
+function rotuloFrete(o: Orcamento): string {
+  if (o.frete?.tipo === 'RETIRADA') return 'Retirada no pátio';
+  if (o.frete?.tipo === 'CODIGO')
+    return o.frete.codigoFrete ? `Cotação ${o.frete.codigoFrete}` : 'Cotação FRETE';
+  return formatarReais(o.frete?.valorCentavos || 0);
+}
+const COLUNAS_ORC: { id: string; rotulo: string; direita?: boolean }[] = [
+  { id: 'numero', rotulo: 'Nº orçamento' },
+  { id: 'cliente', rotulo: 'Cliente' },
+  { id: 'itens', rotulo: 'Itens', direita: true },
+  { id: 'subtotal', rotulo: 'Subtotal', direita: true },
+  { id: 'desconto', rotulo: 'Desconto', direita: true },
+  { id: 'frete', rotulo: 'Frete' },
+  { id: 'total', rotulo: 'Valor total', direita: true },
+  { id: 'criado', rotulo: 'Data' },
+  { id: 'validade', rotulo: 'Válido até' },
+  { id: 'visualizacoes', rotulo: 'Visto', direita: true },
+  { id: 'origem', rotulo: 'Origem' },
+  { id: 'pedido', rotulo: 'Pedido' },
+  { id: 'status', rotulo: 'Status' },
+];
+const ORCAMENTOS_POR_PAGINA = 20;
+
 function formatarReais(centavos: number): string {
   return (Number(centavos || 0) / 100).toLocaleString('pt-BR', {
     style: 'currency',
@@ -165,6 +223,40 @@ export default function OrcamentosPage() {
   const [erro, setErro] = useState<string | null>(null);
   const [busca, setBusca] = useState('');
   const [filtroStatus, setFiltroStatus] = useState('');
+  // Tabela modelo SG (Etapa 31): padrao inicio do mes ate hoje.
+  const [dataInicial, setDataInicial] = useState(inicioMesAtual);
+  const [dataFinal, setDataFinal] = useState(hojeIso);
+  const [presetPeriodo, setPresetPeriodo] = useState<
+    'mes-atual' | 'total-mes' | 'todos' | 'personalizado'
+  >('mes-atual');
+  const [selecionados, setSelecionados] = useState<string[]>([]);
+  const [pagina, setPagina] = useState(1);
+  const [ordenacao, setOrdenacao] = useState<{ campo: string; direcao: 1 | -1 }>({
+    campo: 'criado',
+    direcao: -1,
+  });
+  const [colunasOcultas, setColunasOcultas] = useState<string[]>(() => {
+    try {
+      const salvo = window.localStorage.getItem('ark-orcamentos-colunas-ocultas');
+      return salvo ? JSON.parse(salvo) : [];
+    } catch {
+      return [];
+    }
+  });
+  const [menuColunasAberto, setMenuColunasAberto] = useState(false);
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(
+        'ark-orcamentos-colunas-ocultas',
+        JSON.stringify(colunasOcultas)
+      );
+    } catch {
+      // Sem persistencia, a escolha vale so nesta visita.
+    }
+  }, [colunasOcultas]);
+  useEffect(() => {
+    setPagina(1);
+  }, [busca, filtroStatus, dataInicial, dataFinal]);
 
   // Editor
   const [editorAberto, setEditorAberto] = useState(false);
@@ -271,14 +363,188 @@ export default function OrcamentosPage() {
 
   const listaFiltrada = useMemo(() => {
     const termo = busca.trim().toLowerCase();
-    return orcamentos.filter((o) => {
+    const inicio = dataInicial ? new Date(`${dataInicial}T00:00:00`) : null;
+    const fim = dataFinal ? new Date(`${dataFinal}T23:59:59.999`) : null;
+    const filtrados = orcamentos.filter((o) => {
       if (filtroStatus && o.status !== filtroStatus) return false;
+      if (inicio || fim) {
+        const data = o.criadoEm ? new Date(o.criadoEm) : null;
+        if (!data || Number.isNaN(data.getTime())) return false;
+        if (inicio && data < inicio) return false;
+        if (fim && data > fim) return false;
+      }
       if (!termo) return true;
-      return `${o.numero} ${o.cliente?.nome || ''} ${o.cliente?.telefone || ''}`
+      return `${o.numero} ${o.cliente?.nome || ''} ${o.cliente?.telefone || ''} ${o.pedidoNumero || ''}`
         .toLowerCase()
         .includes(termo);
     });
-  }, [orcamentos, busca, filtroStatus]);
+    // Ordenacao por coluna, mais recentes primeiro no padrao.
+    const valor = (o: Orcamento): string | number => {
+      switch (ordenacao.campo) {
+        case 'numero':
+          return o.numero || '';
+        case 'cliente':
+          return (o.cliente?.nome || '').toLowerCase();
+        case 'itens':
+          return o.itens?.length || 0;
+        case 'subtotal':
+          return Number(o.subtotalCentavos || 0);
+        case 'desconto':
+          return Number(o.descontoCentavos || 0);
+        case 'frete':
+          return rotuloFrete(o).toLowerCase();
+        case 'total':
+          return Number(o.totalCentavos || 0);
+        case 'validade':
+          return o.validoAte || '';
+        case 'visualizacoes':
+          return Number(o.visualizacoes || 0);
+        case 'origem':
+          return rotuloOrigem(o.origemVenda).toLowerCase();
+        case 'pedido':
+          return o.pedidoNumero || '';
+        case 'status':
+          return STATUS_ROTULO[o.status] || o.status;
+        default:
+          return o.criadoEm || '';
+      }
+    };
+    return [...filtrados].sort((a, b) => {
+      const va = valor(a);
+      const vb = valor(b);
+      const cmp =
+        typeof va === 'number' && typeof vb === 'number'
+          ? va - vb
+          : String(va).localeCompare(String(vb), 'pt-BR');
+      return cmp * ordenacao.direcao;
+    });
+  }, [orcamentos, busca, filtroStatus, dataInicial, dataFinal, ordenacao]);
+
+  const temFiltro = Boolean(
+    busca.trim() || filtroStatus || presetPeriodo !== 'mes-atual'
+  );
+
+  function aplicarPreset(preset: 'mes-atual' | 'total-mes' | 'todos') {
+    setPresetPeriodo(preset);
+    if (preset === 'mes-atual') {
+      setDataInicial(inicioMesAtual());
+      setDataFinal(hojeIso());
+    } else if (preset === 'total-mes') {
+      setDataInicial(inicioMesAtual());
+      setDataFinal(fimMesAtual());
+    } else {
+      setDataInicial('');
+      setDataFinal('');
+    }
+  }
+
+  function limparFiltros() {
+    setBusca('');
+    setFiltroStatus('');
+    aplicarPreset('mes-atual');
+  }
+
+  function rotuloPeriodo(): string {
+    if (dataInicial && dataFinal)
+      return `${dataInicial.split('-').reverse().join('/')} a ${dataFinal.split('-').reverse().join('/')}`;
+    if (dataInicial) return `a partir de ${dataInicial.split('-').reverse().join('/')}`;
+    if (dataFinal) return `até ${dataFinal.split('-').reverse().join('/')}`;
+    return 'todo o período carregado';
+  }
+
+  // Paginacao, selecao e colunas da tabela (Etapa 31).
+  const totalPaginas = Math.max(
+    1,
+    Math.ceil(listaFiltrada.length / ORCAMENTOS_POR_PAGINA)
+  );
+  const paginaAtual = Math.min(pagina, totalPaginas);
+  const orcamentosPagina = listaFiltrada.slice(
+    (paginaAtual - 1) * ORCAMENTOS_POR_PAGINA,
+    paginaAtual * ORCAMENTOS_POR_PAGINA
+  );
+  const colunasVisiveis = COLUNAS_ORC.filter(
+    (c) => !colunasOcultas.includes(c.id)
+  );
+  const orcamentosSelecionados = orcamentos.filter((o) =>
+    selecionados.includes(o.id)
+  );
+  const orcamentoSelecionado =
+    orcamentosSelecionados.length === 1 ? orcamentosSelecionados[0] : null;
+  const todosPaginaSelecionados =
+    orcamentosPagina.length > 0 &&
+    orcamentosPagina.every((o) => selecionados.includes(o.id));
+  function alternarSelecao(id: string) {
+    setSelecionados((v) =>
+      v.includes(id) ? v.filter((x) => x !== id) : [...v, id]
+    );
+  }
+  function alternarOrdenacao(campo: string) {
+    setOrdenacao((v) =>
+      v.campo === campo
+        ? { campo, direcao: v.direcao === 1 ? -1 : 1 }
+        : {
+            campo,
+            direcao:
+              campo === 'criado' || campo === 'total' || campo === 'validade'
+                ? -1
+                : 1,
+          }
+    );
+  }
+
+  // Relatorio rapido do resultado filtrado.
+  const resumoFiltrado = useMemo(
+    () => ({
+      quantidade: listaFiltrada.length,
+      somaCentavos: listaFiltrada.reduce(
+        (soma, o) => soma + Number(o.totalCentavos || 0),
+        0
+      ),
+      aprovadosCentavos: listaFiltrada
+        .filter((o) => o.status === 'aprovado')
+        .reduce((soma, o) => soma + Number(o.totalCentavos || 0), 0),
+    }),
+    [listaFiltrada]
+  );
+
+  const paginacao = (posicao: string) => (
+    <div
+      key={posicao}
+      className="flex flex-wrap items-center gap-2 text-sm text-zinc-600"
+    >
+      <span className="font-medium">
+        {listaFiltrada.length === 0
+          ? '0 itens'
+          : `${(paginaAtual - 1) * ORCAMENTOS_POR_PAGINA + 1}–${Math.min(
+              paginaAtual * ORCAMENTOS_POR_PAGINA,
+              listaFiltrada.length
+            )} de ${listaFiltrada.length} itens`}
+      </span>
+      <span className="ml-auto inline-flex items-center gap-1.5">
+        <button
+          type="button"
+          aria-label="Página anterior"
+          disabled={paginaAtual <= 1}
+          onClick={() => setPagina(paginaAtual - 1)}
+          className="min-h-11 min-w-11 inline-flex items-center justify-center rounded-full border border-stone-200 bg-white disabled:opacity-40 hover:border-emerald-700/40"
+        >
+          <ChevronLeft className="w-4 h-4" />
+        </button>
+        <span className="px-1 font-bold text-emerald-950">
+          {paginaAtual} / {totalPaginas}
+        </span>
+        <button
+          type="button"
+          aria-label="Próxima página"
+          disabled={paginaAtual >= totalPaginas}
+          onClick={() => setPagina(paginaAtual + 1)}
+          className="min-h-11 min-w-11 inline-flex items-center justify-center rounded-full border border-stone-200 bg-white disabled:opacity-40 hover:border-emerald-700/40"
+        >
+          <ChevronRight className="w-4 h-4" />
+        </button>
+      </span>
+    </div>
+  );
 
   // Totais do editor (prévia; o servidor recalcula e congela).
   const totaisEditor = useMemo(() => {
@@ -421,7 +687,9 @@ export default function OrcamentosPage() {
         setErro(dados.error || 'Não foi possível mudar o status.');
         return;
       }
-      setDetalhe(dados);
+      // Da barra de acoes nao abre o detalhe; se ele ja estiver
+      // aberto neste orcamento, so atualiza o conteudo.
+      setDetalhe((atual) => (atual && atual.id === o.id ? dados : atual));
       await carregar();
     } finally {
       setAcaoEmCurso(null);
@@ -529,6 +797,12 @@ export default function OrcamentosPage() {
     }
   }
 
+  async function baixarPdfsSelecionados() {
+    for (const o of orcamentosSelecionados) {
+      await baixarPdf(o);
+    }
+  }
+
   async function copiarLink(o: Orcamento) {
     if (!o.linkPublico) return;
     try {
@@ -611,29 +885,110 @@ export default function OrcamentosPage() {
         </p>
       )}
 
-      <div className="flex flex-wrap gap-2">
-        <div className="relative flex-1 min-w-52">
-          <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400" />
-          <input
-            value={busca}
-            onChange={(e) => setBusca(e.target.value)}
-            placeholder="Buscar por número, cliente ou telefone"
-            className={`${inputCls} pl-9`}
-          />
-        </div>
-        <select
-          value={filtroStatus}
-          onChange={(e) => setFiltroStatus(e.target.value)}
-          className="min-h-11 rounded-xl border border-zinc-200 px-3 text-base sm:text-sm font-bold text-zinc-700 bg-white"
-          aria-label="Filtrar por status"
-        >
-          <option value="">Todos os status</option>
-          {Object.entries(STATUS_ROTULO).map(([valor, rotulo]) => (
-            <option key={valor} value={valor}>
+      {/* Filtro modelo SG (Etapa 31): período com presets
+          (padrão início do mês até hoje), busca, status e
+          relatório rápido acima da tabela. */}
+      <div className="bg-white border border-zinc-200 rounded-2xl p-4 shadow-sm space-y-3">
+        <div className="flex flex-wrap items-center gap-2">
+          {(
+            [
+              ['mes-atual', 'Início do mês até hoje'],
+              ['total-mes', 'Total mês'],
+              ['todos', 'Todos'],
+            ] as const
+          ).map(([valor, rotulo]) => (
+            <button
+              key={valor}
+              type="button"
+              onClick={() => aplicarPreset(valor)}
+              className={`min-h-11 px-4 rounded-full text-xs font-black uppercase tracking-wider transition-all ${
+                presetPeriodo === valor
+                  ? 'bg-emerald-900 text-white shadow-md shadow-emerald-950/20'
+                  : 'bg-white border border-stone-200 text-stone-700 hover:border-emerald-700/40'
+              }`}
+            >
               {rotulo}
-            </option>
+            </button>
           ))}
-        </select>
+          <span className="ml-auto text-sm font-medium text-zinc-500">
+            {rotuloPeriodo()}
+          </span>
+        </div>
+        <div className="flex flex-col lg:flex-row gap-2">
+          <label className="relative flex-1">
+            <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400" />
+            <input
+              value={busca}
+              onChange={(e) => setBusca(e.target.value)}
+              placeholder="Pesquisar registro: número, cliente, telefone ou pedido"
+              className={`${inputCls} pl-9`}
+            />
+          </label>
+          <select
+            value={filtroStatus}
+            onChange={(e) => setFiltroStatus(e.target.value)}
+            className={`${inputCls} lg:w-52`}
+            aria-label="Filtrar por status"
+          >
+            <option value="">Todos os status</option>
+            {Object.entries(STATUS_ROTULO).map(([valor, rotulo]) => (
+              <option key={valor} value={valor}>
+                {rotulo}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="flex flex-col sm:flex-row sm:items-end gap-2">
+          <label className="flex-1">
+            <span className={rotuloCls}>
+              <CalendarDays className="w-3.5 h-3.5 inline -mt-0.5" /> Data inicial
+            </span>
+            <input
+              type="date"
+              className={inputCls}
+              value={dataInicial}
+              max={dataFinal || undefined}
+              onChange={(e) => {
+                setDataInicial(e.target.value);
+                setPresetPeriodo('personalizado');
+              }}
+            />
+          </label>
+          <label className="flex-1">
+            <span className={rotuloCls}>
+              <CalendarDays className="w-3.5 h-3.5 inline -mt-0.5" /> Data final
+            </span>
+            <input
+              type="date"
+              className={inputCls}
+              value={dataFinal}
+              min={dataInicial || undefined}
+              onChange={(e) => {
+                setDataFinal(e.target.value);
+                setPresetPeriodo('personalizado');
+              }}
+            />
+          </label>
+          <button
+            type="button"
+            onClick={limparFiltros}
+            disabled={!temFiltro}
+            className={`${botaoCls} bg-white border border-zinc-200 text-zinc-700 hover:bg-zinc-100 disabled:opacity-50`}
+          >
+            <X className="w-4 h-4" /> Limpar filtros
+          </button>
+        </div>
+        <p className="text-sm text-zinc-600 font-medium border-t border-zinc-100 pt-3">
+          <span className="text-[11px] font-black uppercase tracking-wider text-zinc-500">
+            Relatório rápido&nbsp;&nbsp;
+          </span>
+          <strong>{resumoFiltrado.quantidade} orçamento(s)</strong> em {rotuloPeriodo()} ·
+          soma <strong>{formatarReais(resumoFiltrado.somaCentavos)}</strong> · aprovados{' '}
+          <strong>{formatarReais(resumoFiltrado.aprovadosCentavos)}</strong>
+          {temFiltro && (
+            <span className="text-zinc-400"> · filtro ativo sobre {orcamentos.length} orçamento(s) carregado(s)</span>
+          )}
+        </p>
       </div>
 
       {carregando ? (
@@ -644,42 +999,247 @@ export default function OrcamentosPage() {
         <div className="bg-white border border-zinc-200 rounded-2xl p-8 text-center">
           <p className="font-serif font-black text-emerald-950">Nenhum orçamento por aqui</p>
           <p className="text-sm text-zinc-500 font-medium mt-1">
-            Crie o primeiro com o botão Novo orçamento, ou a partir de um cliente ou lead.
+            {orcamentos.length === 0
+              ? 'Crie o primeiro com o botão Novo orçamento, ou a partir de um cliente ou lead.'
+              : 'Nenhum orçamento neste filtro. O padrão é o mês atual — toque em Todos para ver os orçamentos de outros meses.'}
           </p>
         </div>
       ) : (
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-          {listaFiltrada.map((o) => (
-            <button
-              key={o.id}
-              type="button"
-              onClick={() => setDetalhe(o)}
-              className="text-left bg-white border border-zinc-200 hover:border-emerald-300 rounded-2xl p-4 shadow-sm transition-all"
-            >
-              <div className="flex items-center gap-2 flex-wrap">
-                <span className="font-serif font-black text-emerald-950">{o.numero}</span>
-                <span
-                  className={`text-[10px] font-black uppercase tracking-wider border rounded-full px-2 py-0.5 ${STATUS_COR[o.status] || STATUS_COR.rascunho}`}
+        <div className="space-y-3">
+          {paginacao('topo')}
+          <div className="relative bg-white border border-zinc-200 rounded-2xl shadow-sm">
+            <div className="flex items-center gap-2 px-4 py-2.5 border-b border-zinc-100">
+              <h3 className="font-serif text-base font-black text-emerald-950">
+                Orçamentos do período
+              </h3>
+              <span className="text-xs font-bold text-zinc-400">
+                Selecione um orçamento para ver as ações
+              </span>
+              <div className="relative ml-auto">
+                <button
+                  type="button"
+                  aria-label="Mostrar ou ocultar colunas"
+                  title="Mostrar ou ocultar colunas"
+                  onClick={() => setMenuColunasAberto((v) => !v)}
+                  className="min-h-11 min-w-11 inline-flex items-center justify-center rounded-full border border-stone-200 bg-white text-stone-600 hover:border-emerald-700/40 hover:text-emerald-950"
                 >
-                  {STATUS_ROTULO[o.status] || o.status}
-                </span>
-                {o.pedidoNumero && (
-                  <span className="text-[10px] font-black uppercase tracking-wider bg-emerald-700 text-white rounded-full px-2 py-0.5">
-                    Pedido {o.pedidoNumero}
-                  </span>
+                  <Settings className="w-4 h-4" />
+                </button>
+                {menuColunasAberto && (
+                  <div className="absolute right-0 top-full z-30 mt-2 w-64 rounded-2xl border border-zinc-200 bg-white p-3 shadow-xl space-y-1">
+                    <p className="px-1 pb-1 text-[11px] font-black uppercase tracking-wider text-zinc-500">
+                      Colunas visíveis
+                    </p>
+                    {COLUNAS_ORC.map((coluna) => (
+                      <label
+                        key={coluna.id}
+                        className="flex min-h-11 cursor-pointer items-center gap-2.5 rounded-xl px-2 text-sm font-medium text-zinc-700 hover:bg-emerald-50"
+                      >
+                        <input
+                          type="checkbox"
+                          className="h-5 w-5 accent-emerald-900"
+                          checked={!colunasOcultas.includes(coluna.id)}
+                          onChange={(e) =>
+                            setColunasOcultas((v) =>
+                              e.target.checked
+                                ? v.filter((x) => x !== coluna.id)
+                                : [...v, coluna.id]
+                            )
+                          }
+                        />
+                        {coluna.rotulo}
+                      </label>
+                    ))}
+                  </div>
                 )}
               </div>
-              <p className="font-bold text-zinc-900 mt-2 break-words">{o.cliente?.nome || 'Cliente'}</p>
-              <p className="text-xs text-zinc-500 font-medium">
-                {o.itens.length} {o.itens.length === 1 ? 'item' : 'itens'} · válido até{' '}
-                {formatarData(o.validoAte)}
-                {o.visualizacoes > 0 ? ` · visto ${o.visualizacoes}x` : ''}
-              </p>
-              <p className="font-serif font-black text-xl text-emerald-800 mt-2">
-                {formatarReais(o.totalCentavos)}
-              </p>
-            </button>
-          ))}
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[1080px] text-sm">
+                <thead>
+                  <tr className="bg-emerald-950 text-left text-[11px] font-black uppercase tracking-wider text-emerald-50">
+                    <th className="w-12 px-3 py-3">
+                      <input
+                        type="checkbox"
+                        aria-label="Selecionar orçamentos desta página"
+                        className="h-5 w-5 accent-amber-500"
+                        checked={todosPaginaSelecionados}
+                        onChange={(e) =>
+                          setSelecionados((v) =>
+                            e.target.checked
+                              ? Array.from(
+                                  new Set([
+                                    ...v,
+                                    ...orcamentosPagina.map((o) => o.id),
+                                  ])
+                                )
+                              : v.filter(
+                                  (id) =>
+                                    !orcamentosPagina.some((o) => o.id === id)
+                                )
+                          )
+                        }
+                      />
+                    </th>
+                    {colunasVisiveis.map((coluna) => (
+                      <th
+                        key={coluna.id}
+                        className={`px-3 py-3 ${coluna.direita ? 'text-right' : ''}`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => alternarOrdenacao(coluna.id)}
+                          className={`inline-flex min-h-8 items-center gap-1 uppercase tracking-wider hover:text-amber-400 ${coluna.direita ? 'flex-row-reverse' : ''}`}
+                          title={`Ordenar por ${coluna.rotulo}`}
+                        >
+                          {coluna.rotulo}
+                          {ordenacao.campo === coluna.id &&
+                            (ordenacao.direcao === 1 ? (
+                              <ArrowUp className="w-3.5 h-3.5 text-amber-400" />
+                            ) : (
+                              <ArrowDown className="w-3.5 h-3.5 text-amber-400" />
+                            ))}
+                        </button>
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {orcamentosPagina.map((o) => {
+                    const selecionado = selecionados.includes(o.id);
+                    const celula = (id: string) => {
+                      switch (id) {
+                        case 'numero':
+                          return (
+                            <span className="font-serif font-black text-emerald-950 whitespace-nowrap">
+                              {o.numero}
+                            </span>
+                          );
+                        case 'cliente':
+                          return (
+                            <span className="block min-w-[160px]">
+                              <span className="block truncate font-semibold text-zinc-800">
+                                {o.cliente?.nome || 'Cliente'}
+                              </span>
+                              <span className="block text-xs text-zinc-400">
+                                {[o.cliente?.telefone, o.cliente?.cidadeUf]
+                                  .filter(Boolean)
+                                  .join(' · ')}
+                              </span>
+                            </span>
+                          );
+                        case 'itens':
+                          return (
+                            <span className="whitespace-nowrap text-zinc-600">
+                              {o.itens.length}
+                            </span>
+                          );
+                        case 'subtotal':
+                          return (
+                            <span className="whitespace-nowrap text-zinc-600">
+                              {formatarReais(o.subtotalCentavos)}
+                            </span>
+                          );
+                        case 'desconto':
+                          return (
+                            <span className="whitespace-nowrap text-zinc-600">
+                              {o.descontoCentavos > 0
+                                ? `-${formatarReais(o.descontoCentavos)}`
+                                : '—'}
+                            </span>
+                          );
+                        case 'frete':
+                          return (
+                            <span className="whitespace-nowrap text-zinc-600">
+                              {rotuloFrete(o)}
+                            </span>
+                          );
+                        case 'total':
+                          return (
+                            <span className="whitespace-nowrap font-serif font-black text-emerald-950">
+                              {formatarReais(o.totalCentavos)}
+                            </span>
+                          );
+                        case 'criado':
+                          return (
+                            <span className="whitespace-nowrap text-zinc-600">
+                              {formatarData(o.criadoEm)}
+                            </span>
+                          );
+                        case 'validade':
+                          return (
+                            <span className="whitespace-nowrap text-zinc-600">
+                              {formatarData(o.validoAte)}
+                            </span>
+                          );
+                        case 'visualizacoes':
+                          return (
+                            <span className="whitespace-nowrap text-zinc-600">
+                              {o.visualizacoes > 0 ? `${o.visualizacoes}x` : '—'}
+                            </span>
+                          );
+                        case 'origem':
+                          return (
+                            <span className="whitespace-nowrap text-zinc-600">
+                              {rotuloOrigem(o.origemVenda)}
+                            </span>
+                          );
+                        case 'pedido':
+                          return o.pedidoNumero ? (
+                            <span className="inline-flex whitespace-nowrap rounded-full bg-emerald-700 px-2.5 py-1 text-[11px] font-black uppercase tracking-wider text-white">
+                              {o.pedidoNumero}
+                            </span>
+                          ) : (
+                            <span className="text-zinc-300">—</span>
+                          );
+                        case 'status':
+                          return (
+                            <span
+                              className={`inline-flex whitespace-nowrap rounded-full border px-2.5 py-1 text-[11px] font-black uppercase tracking-wider ${STATUS_COR[o.status] || STATUS_COR.rascunho}`}
+                            >
+                              {STATUS_ROTULO[o.status] || o.status}
+                            </span>
+                          );
+                        default:
+                          return null;
+                      }
+                    };
+                    return (
+                      <tr
+                        key={o.id}
+                        onClick={() => setDetalhe(o)}
+                        className={`cursor-pointer border-b border-zinc-100 transition-colors hover:bg-emerald-50/60 ${
+                          selecionado ? 'bg-emerald-50' : 'bg-white'
+                        }`}
+                      >
+                        <td
+                          className="px-3 py-3"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <input
+                            type="checkbox"
+                            aria-label={`Selecionar orçamento ${o.numero}`}
+                            className="h-5 w-5 accent-emerald-900"
+                            checked={selecionado}
+                            onChange={() => alternarSelecao(o.id)}
+                          />
+                        </td>
+                        {colunasVisiveis.map((coluna) => (
+                          <td
+                            key={coluna.id}
+                            className={`px-3 py-3 ${coluna.direita ? 'text-right' : ''}`}
+                          >
+                            {celula(coluna.id)}
+                          </td>
+                        ))}
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+          {paginacao('baixo')}
         </div>
       )}
 
@@ -1096,6 +1656,90 @@ export default function OrcamentosPage() {
           </div>
         </div>
       )}
+      {/* Barra inferior de ações ao selecionar (modelo SG,
+          Etapa 31): só ações que já existiam no detalhe. */}
+      {selecionados.length > 0 && (
+        <>
+          <div className="h-28" aria-hidden="true" />
+          <div className="fixed inset-x-0 bottom-0 z-[70] px-3 pb-3 sm:px-6 sm:pb-5">
+            <div className="mx-auto flex max-w-[1440px] flex-wrap items-center gap-2 rounded-3xl bg-emerald-950/95 p-3 shadow-2xl ring-1 ring-white/20 backdrop-blur">
+              <span className="px-2 text-sm font-black text-white">
+                {selecionados.length} orçamento(s) selecionado(s)
+              </span>
+              {orcamentoSelecionado && (
+                <>
+                  <button type="button" onClick={() => setDetalhe(orcamentoSelecionado)} className={`${botaoCls} bg-white border border-zinc-200 text-zinc-700 hover:bg-zinc-100`}>
+                    <Eye className="w-4 h-4" /> Visualizar
+                  </button>
+                  <button type="button" onClick={() => enviarWhatsApp(orcamentoSelecionado)} className={`${botaoCls} bg-emerald-700 hover:bg-emerald-800 text-white`}>
+                    <MessageCircle className="w-4 h-4" /> Enviar no WhatsApp
+                  </button>
+                  <button type="button" onClick={() => enviarEmail(orcamentoSelecionado)} disabled={acaoEmCurso === orcamentoSelecionado.id + 'email'} className={`${botaoCls} bg-white border border-zinc-200 text-zinc-700 hover:bg-zinc-100 disabled:opacity-60`}>
+                    <Mail className="w-4 h-4" /> Enviar por e-mail
+                  </button>
+                  <button type="button" onClick={() => baixarPdf(orcamentoSelecionado)} disabled={acaoEmCurso === orcamentoSelecionado.id + 'pdf'} className={`${botaoCls} bg-white border border-zinc-200 text-zinc-700 hover:bg-zinc-100 disabled:opacity-60`}>
+                    <FileDown className="w-4 h-4" /> Baixar PDF
+                  </button>
+                  <button type="button" onClick={() => copiarLink(orcamentoSelecionado)} className={`${botaoCls} bg-white border border-zinc-200 text-zinc-700 hover:bg-zinc-100`}>
+                    <Copy className="w-4 h-4" /> Copiar link
+                  </button>
+                  {['rascunho', 'enviado'].includes(orcamentoSelecionado.status) && (
+                    <button type="button" onClick={() => abrirEdicao(orcamentoSelecionado)} className={`${botaoCls} bg-white border border-zinc-200 text-zinc-700 hover:bg-zinc-100`}>
+                      <Pencil className="w-4 h-4" /> Editar
+                    </button>
+                  )}
+                  <button type="button" onClick={() => duplicar(orcamentoSelecionado)} disabled={acaoEmCurso === orcamentoSelecionado.id + 'duplicar'} className={`${botaoCls} bg-white border border-zinc-200 text-zinc-700 hover:bg-zinc-100 disabled:opacity-60`}>
+                    <Copy className="w-4 h-4" /> Duplicar
+                  </button>
+                  {!orcamentoSelecionado.pedidoId &&
+                    ['rascunho', 'enviado'].includes(orcamentoSelecionado.status) && (
+                      <>
+                        <button type="button" onClick={() => mudarStatus(orcamentoSelecionado, 'aprovado')} className={`${botaoCls} bg-emerald-700 hover:bg-emerald-800 text-white`}>
+                          Marcar aprovado
+                        </button>
+                        <button type="button" onClick={() => mudarStatus(orcamentoSelecionado, 'recusado')} className={`${botaoCls} bg-white border border-rose-200 text-rose-700 hover:bg-rose-50`}>
+                          Marcar recusado
+                        </button>
+                      </>
+                    )}
+                  {!orcamentoSelecionado.pedidoId &&
+                    orcamentoSelecionado.status === 'aprovado' && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDetalhe(orcamentoSelecionado);
+                          setConfirmandoConversao(orcamentoSelecionado.id);
+                        }}
+                        className={`${botaoCls} bg-emerald-700 hover:bg-emerald-800 text-white`}
+                      >
+                        Converter em pedido
+                      </button>
+                    )}
+                  {!orcamentoSelecionado.pedidoId &&
+                    ['recusado', 'expirado'].includes(orcamentoSelecionado.status) && (
+                      <button type="button" onClick={() => mudarStatus(orcamentoSelecionado, 'rascunho')} className={`${botaoCls} bg-white border border-zinc-200 text-zinc-700 hover:bg-zinc-100`}>
+                        Reabrir como rascunho
+                      </button>
+                    )}
+                </>
+              )}
+              {selecionados.length > 1 && (
+                <button type="button" onClick={baixarPdfsSelecionados} disabled={acaoEmCurso !== null} className={`${botaoCls} bg-white border border-zinc-200 text-zinc-700 hover:bg-zinc-100 disabled:opacity-60`}>
+                  <FileDown className="w-4 h-4" /> Baixar PDFs
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setSelecionados([])}
+                className="ml-auto min-h-11 inline-flex items-center justify-center gap-1.5 rounded-full px-4 text-xs font-bold text-emerald-50 hover:bg-white/10"
+              >
+                <X className="w-4 h-4" /> Limpar seleção
+              </button>
+            </div>
+          </div>
+        </>
+      )}
+
     </div>
   );
 }

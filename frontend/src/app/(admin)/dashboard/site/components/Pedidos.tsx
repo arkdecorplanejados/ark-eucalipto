@@ -27,9 +27,17 @@
 // e no CSV; linha do tempo do pedido (eventos gravados a
 // partir de agora; pedido antigo mostra o que houver de
 // criadoEm/pagoEm/e-mail/estoque, sem inventar histórico).
+// 📋 TABELA MODELO SG (varredura 18/12/2026, pacote 02): a
+// lista de cartões virou tabela larga igual à da Etapa 31
+// (Notas Fiscais): checkbox, colunas ordenáveis, filtro de
+// período (padrão mês atual) + status + busca, relatório
+// rápido, paginação 20/página acima e abaixo, engrenagem de
+// colunas persistida e barra inferior de ações ao selecionar
+// (só as ações que já existiam). Clique na linha abre o
+// detalhe expansível de sempre, dentro da própria tabela.
 
-import { useState, useEffect, useCallback } from 'react';
-import { ShoppingCart, RefreshCw, ChevronDown, ChevronUp, Store, Truck, Phone, Mail, Printer, MessageCircle, Star, Search, FileDown, ClipboardList } from 'lucide-react';
+import { Fragment, useState, useEffect, useCallback, useMemo } from 'react';
+import { ShoppingCart, RefreshCw, Store, Truck, Phone, Mail, Printer, MessageCircle, Star, Search, FileDown, ClipboardList, ArrowDown, ArrowUp, CalendarDays, ChevronLeft, ChevronRight, Eye, Settings, X } from 'lucide-react';
 import { apiFetch } from '@/services/api';
 import FichaClienteBotao from '../../components/FichaCliente';
 import { rotuloOrigemVenda } from '@/lib/origem';
@@ -46,15 +54,58 @@ const STATUS_LABEL: Record<string, { texto: string; classe: string }> = {
   CANCELADO: { texto: 'Cancelado', classe: 'bg-rose-50 text-rose-800 border-rose-100' },
 };
 
-const FILTROS = [
-  { id: 'TODOS', label: 'Todos' },
-  { id: 'AGUARDANDO_PAGAMENTO', label: 'Aguardando pagamento' },
-  { id: 'PAGAMENTO_CONFIRMADO', label: 'Pagamento confirmado' },
-  { id: 'EM_PREPARO', label: 'Em preparo' },
-  { id: 'PRONTO_RETIRADA', label: 'Pronto p/ retirada' },
-  { id: 'EM_ENTREGA', label: 'A caminho' },
-  { id: 'ENTREGUE', label: 'Entregues' },
-  { id: 'CANCELADO', label: 'Cancelados' },
+
+
+// Tabela modelo SG (Etapa 31): período, colunas e rótulos.
+function isoLocal(d: Date): string {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+function inicioMesAtual(): string {
+  const d = new Date();
+  return isoLocal(new Date(d.getFullYear(), d.getMonth(), 1));
+}
+function fimMesAtual(): string {
+  const d = new Date();
+  return isoLocal(new Date(d.getFullYear(), d.getMonth() + 1, 0));
+}
+function hojeIso(): string {
+  return isoLocal(new Date());
+}
+function rotuloEntrega(pedido: any): string {
+  return pedido.entrega === 'RETIRADA' ? 'Retirada no pátio' : 'Entrega';
+}
+function rotuloFrete(pedido: any): string {
+  if (pedido.entrega === 'RETIRADA') return 'Grátis';
+  if (pedido.freteACombinar) return 'A combinar';
+  return formatarReais(pedido.freteCentavos || 0);
+}
+function rotuloPagamento(pedido: any): string {
+  return pedido.formaPagamentoOrcamento === 'COMBINADO'
+    ? 'Combinado'
+    : 'Pix (Mercado Pago)';
+}
+const COLUNAS_PED: { id: string; rotulo: string; direita?: boolean }[] = [
+  { id: 'numero', rotulo: 'Nº pedido' },
+  { id: 'cliente', rotulo: 'Cliente' },
+  { id: 'data', rotulo: 'Data' },
+  { id: 'itens', rotulo: 'Itens', direita: true },
+  { id: 'subtotal', rotulo: 'Subtotal', direita: true },
+  { id: 'frete', rotulo: 'Frete', direita: true },
+  { id: 'total', rotulo: 'Valor total', direita: true },
+  { id: 'entrega', rotulo: 'Entrega/Retirada' },
+  { id: 'pagamento', rotulo: 'Pagamento' },
+  { id: 'origem', rotulo: 'Origem' },
+  { id: 'orcamento', rotulo: 'Orçamento' },
+  { id: 'status', rotulo: 'Status' },
+];
+const PEDIDOS_POR_PAGINA = 20;
+const STATUS_PAGOS = [
+  'PAGAMENTO_CONFIRMADO',
+  'EM_PREPARO',
+  'PRONTO_RETIRADA',
+  'EM_ENTREGA',
+  'ENTREGUE',
 ];
 
 function formatarReais(centavos: number): string {
@@ -250,10 +301,44 @@ export default function Pedidos() {
   const [pedidos, setPedidos] = useState<any[]>([]);
   const [carregando, setCarregando] = useState(true);
   const [erro, setErro] = useState('');
-  const [filtro, setFiltro] = useState('TODOS');
+  const [filtro, setFiltro] = useState('');
   const [busca, setBusca] = useState('');
   const [expandido, setExpandido] = useState<string | null>(null);
   const [atualizandoId, setAtualizandoId] = useState<string | null>(null);
+  // Tabela modelo SG (Etapa 31): padrão início do mês até hoje.
+  const [dataInicial, setDataInicial] = useState(inicioMesAtual);
+  const [dataFinal, setDataFinal] = useState(hojeIso);
+  const [presetPeriodo, setPresetPeriodo] = useState<
+    'mes-atual' | 'total-mes' | 'todos' | 'personalizado'
+  >('mes-atual');
+  const [selecionados, setSelecionados] = useState<string[]>([]);
+  const [pagina, setPagina] = useState(1);
+  const [ordenacao, setOrdenacao] = useState<{ campo: string; direcao: 1 | -1 }>({
+    campo: 'data',
+    direcao: -1,
+  });
+  const [colunasOcultas, setColunasOcultas] = useState<string[]>(() => {
+    try {
+      const salvo = window.localStorage.getItem('ark-pedidos-colunas-ocultas');
+      return salvo ? JSON.parse(salvo) : [];
+    } catch {
+      return [];
+    }
+  });
+  const [menuColunasAberto, setMenuColunasAberto] = useState(false);
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(
+        'ark-pedidos-colunas-ocultas',
+        JSON.stringify(colunasOcultas)
+      );
+    } catch {
+      // Sem persistência, a escolha vale só nesta visita.
+    }
+  }, [colunasOcultas]);
+  useEffect(() => {
+    setPagina(1);
+  }, [busca, filtro, dataInicial, dataFinal]);
 
   const carregar = useCallback(async () => {
     setCarregando(true);
@@ -295,9 +380,206 @@ export default function Pedidos() {
     }
   };
 
-  const pedidosFiltrados = pedidos.filter(
-    (p) => (filtro === 'TODOS' || p.status === filtro) && pedidoBateBusca(p, busca)
+  const pedidosFiltrados = useMemo(() => {
+    const inicio = dataInicial ? new Date(`${dataInicial}T00:00:00`) : null;
+    const fim = dataFinal ? new Date(`${dataFinal}T23:59:59.999`) : null;
+    const filtrados = pedidos.filter((p) => {
+      if (filtro && p.status !== filtro) return false;
+      if (!pedidoBateBusca(p, busca)) return false;
+      if (inicio || fim) {
+        const data = p.criadoEm ? new Date(p.criadoEm) : null;
+        if (!data || Number.isNaN(data.getTime())) return false;
+        if (inicio && data < inicio) return false;
+        if (fim && data > fim) return false;
+      }
+      return true;
+    });
+    // Ordenação por coluna, mais recentes primeiro no padrão.
+    const valor = (p: any): string | number => {
+      switch (ordenacao.campo) {
+        case 'numero':
+          return p.numero || '';
+        case 'cliente':
+          return (p.comprador?.nome || '').toLowerCase();
+        case 'itens':
+          return (p.itens || []).length;
+        case 'subtotal':
+          return Number(p.subtotalCentavos || 0);
+        case 'frete':
+          return p.entrega === 'RETIRADA' || p.freteACombinar
+            ? -1
+            : Number(p.freteCentavos || 0);
+        case 'total':
+          return Number(p.totalCentavos || 0);
+        case 'entrega':
+          return rotuloEntrega(p);
+        case 'pagamento':
+          return rotuloPagamento(p);
+        case 'origem':
+          return rotuloOrigemVenda(p.origemVenda).toLowerCase();
+        case 'orcamento':
+          return p.orcamentoNumero || '';
+        case 'status':
+          return STATUS_LABEL[p.status]?.texto || p.status || '';
+        default:
+          return p.criadoEm || '';
+      }
+    };
+    return [...filtrados].sort((a, b) => {
+      const va = valor(a);
+      const vb = valor(b);
+      const cmp =
+        typeof va === 'number' && typeof vb === 'number'
+          ? va - vb
+          : String(va).localeCompare(String(vb), 'pt-BR');
+      return cmp * ordenacao.direcao;
+    });
+  }, [pedidos, filtro, busca, dataInicial, dataFinal, ordenacao]);
+
+  const temFiltro = Boolean(
+    busca.trim() || filtro || presetPeriodo !== 'mes-atual'
   );
+
+  function aplicarPreset(preset: 'mes-atual' | 'total-mes' | 'todos') {
+    setPresetPeriodo(preset);
+    if (preset === 'mes-atual') {
+      setDataInicial(inicioMesAtual());
+      setDataFinal(hojeIso());
+    } else if (preset === 'total-mes') {
+      setDataInicial(inicioMesAtual());
+      setDataFinal(fimMesAtual());
+    } else {
+      setDataInicial('');
+      setDataFinal('');
+    }
+  }
+
+  function limparFiltros() {
+    setBusca('');
+    setFiltro('');
+    aplicarPreset('mes-atual');
+  }
+
+  function rotuloPeriodo(): string {
+    if (dataInicial && dataFinal)
+      return `${dataInicial.split('-').reverse().join('/')} a ${dataFinal.split('-').reverse().join('/')}`;
+    if (dataInicial) return `a partir de ${dataInicial.split('-').reverse().join('/')}`;
+    if (dataFinal) return `até ${dataFinal.split('-').reverse().join('/')}`;
+    return 'todo o período carregado';
+  }
+
+  // Paginação, seleção e colunas da tabela (Etapa 31).
+  const totalPaginas = Math.max(
+    1,
+    Math.ceil(pedidosFiltrados.length / PEDIDOS_POR_PAGINA)
+  );
+  const paginaAtual = Math.min(pagina, totalPaginas);
+  const pedidosPagina = pedidosFiltrados.slice(
+    (paginaAtual - 1) * PEDIDOS_POR_PAGINA,
+    paginaAtual * PEDIDOS_POR_PAGINA
+  );
+  const colunasVisiveis = COLUNAS_PED.filter(
+    (c) => !colunasOcultas.includes(c.id)
+  );
+  const pedidosSelecionados = pedidos.filter((p) =>
+    selecionados.includes(p.id)
+  );
+  const pedidoSelecionado =
+    pedidosSelecionados.length === 1 ? pedidosSelecionados[0] : null;
+  const todosPaginaSelecionados =
+    pedidosPagina.length > 0 &&
+    pedidosPagina.every((p) => selecionados.includes(p.id));
+  function alternarSelecao(id: string) {
+    setSelecionados((v) =>
+      v.includes(id) ? v.filter((x) => x !== id) : [...v, id]
+    );
+  }
+  function alternarOrdenacao(campo: string) {
+    setOrdenacao((v) =>
+      v.campo === campo
+        ? { campo, direcao: v.direcao === 1 ? -1 : 1 }
+        : {
+            campo,
+            direcao: campo === 'data' || campo === 'total' ? -1 : 1,
+          }
+    );
+  }
+
+  // Relatório rápido do resultado filtrado.
+  const resumoFiltrado = useMemo(
+    () => ({
+      quantidade: pedidosFiltrados.length,
+      somaCentavos: pedidosFiltrados.reduce(
+        (soma, p) => soma + Number(p.totalCentavos || 0),
+        0
+      ),
+      pagosCentavos: pedidosFiltrados
+        .filter((p) => STATUS_PAGOS.includes(p.status))
+        .reduce((soma, p) => soma + Number(p.totalCentavos || 0), 0),
+    }),
+    [pedidosFiltrados]
+  );
+
+  const paginacao = (posicao: string) => (
+    <div
+      key={posicao}
+      className="flex flex-wrap items-center gap-2 text-sm text-zinc-600"
+    >
+      <span className="font-medium">
+        {pedidosFiltrados.length === 0
+          ? '0 itens'
+          : `${(paginaAtual - 1) * PEDIDOS_POR_PAGINA + 1}–${Math.min(
+              paginaAtual * PEDIDOS_POR_PAGINA,
+              pedidosFiltrados.length
+            )} de ${pedidosFiltrados.length} itens`}
+      </span>
+      <span className="ml-auto inline-flex items-center gap-1.5">
+        <button
+          type="button"
+          aria-label="Página anterior"
+          disabled={paginaAtual <= 1}
+          onClick={() => setPagina(paginaAtual - 1)}
+          className="min-h-11 min-w-11 inline-flex items-center justify-center rounded-full border border-stone-200 bg-white disabled:opacity-40 hover:border-emerald-700/40"
+        >
+          <ChevronLeft className="w-4 h-4" />
+        </button>
+        <span className="px-1 font-bold text-emerald-950">
+          {paginaAtual} / {totalPaginas}
+        </span>
+        <button
+          type="button"
+          aria-label="Próxima página"
+          disabled={paginaAtual >= totalPaginas}
+          onClick={() => setPagina(paginaAtual + 1)}
+          className="min-h-11 min-w-11 inline-flex items-center justify-center rounded-full border border-stone-200 bg-white disabled:opacity-40 hover:border-emerald-700/40"
+        >
+          <ChevronRight className="w-4 h-4" />
+        </button>
+      </span>
+    </div>
+  );
+
+  // Links da barra de ações para o pedido selecionado.
+  const mensagemSelecionado = pedidoSelecionado
+    ? mensagemPorStatus(pedidoSelecionado)
+    : null;
+  const linkStatusSelecionado =
+    pedidoSelecionado && mensagemSelecionado
+      ? linkWhatsApp(pedidoSelecionado.comprador?.telefone, mensagemSelecionado)
+      : null;
+  const linkAvaliacaoSelecionado =
+    pedidoSelecionado?.status === 'ENTREGUE'
+      ? linkWhatsApp(
+          pedidoSelecionado.comprador?.telefone,
+          mensagemAvaliacaoGoogle(pedidoSelecionado)
+        )
+      : null;
+  const linkChamarSelecionado = pedidoSelecionado
+    ? linkWhatsApp(
+        pedidoSelecionado.comprador?.telefone,
+        `Olá! Aqui é da Ark Eucalipto, sobre o pedido ${pedidoSelecionado.numero}.`
+      )
+    : null;
 
   return (
     <div className="space-y-6 animate-fadeIn text-zinc-800">
@@ -316,46 +598,119 @@ export default function Pedidos() {
         </button>
       </div>
 
-      {/* 🔍 Busca livre + exportação do filtro atual */}
-      <div className="flex flex-col sm:flex-row gap-2">
-        <div className="relative flex-1">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400 w-4 h-4" />
-          <input
-            type="text"
-            value={busca}
-            onChange={(e) => setBusca(e.target.value)}
-            placeholder="Buscar por número ARK, nome ou telefone..."
-            className="w-full p-2.5 pl-10 bg-white border border-zinc-200 rounded-xl text-xs focus:outline-none focus:border-emerald-600"
-          />
+      {/* Filtro modelo SG (Etapa 31): período com presets
+          (padrão início do mês até hoje), busca, status,
+          relatório rápido e exportação do filtro atual. */}
+      <div className="bg-white border border-zinc-200 rounded-2xl p-4 shadow-sm space-y-3">
+        <div className="flex flex-wrap items-center gap-2">
+          {(
+            [
+              ['mes-atual', 'Início do mês até hoje'],
+              ['total-mes', 'Total mês'],
+              ['todos', 'Todos'],
+            ] as const
+          ).map(([valor, rotulo]) => (
+            <button
+              key={valor}
+              type="button"
+              onClick={() => aplicarPreset(valor)}
+              className={`min-h-11 px-4 rounded-full text-xs font-black uppercase tracking-wider transition-all ${
+                presetPeriodo === valor
+                  ? 'bg-emerald-900 text-white shadow-md shadow-emerald-950/20'
+                  : 'bg-white border border-stone-200 text-stone-700 hover:border-emerald-700/40'
+              }`}
+            >
+              {rotulo}
+            </button>
+          ))}
+          <span className="ml-auto text-sm font-medium text-zinc-500">
+            {rotuloPeriodo()}
+          </span>
         </div>
-        <button
-          type="button"
-          onClick={() => exportarPedidosCsv(pedidosFiltrados)}
-          disabled={pedidosFiltrados.length === 0}
-          className="bg-white border border-zinc-200 hover:bg-zinc-100 text-zinc-700 text-xs font-bold min-h-11 px-4 py-2.5 rounded-xl flex items-center justify-center gap-2 transition-all disabled:opacity-50"
-        >
-          <FileDown className="w-3.5 h-3.5" /> Exportar CSV ({pedidosFiltrados.length})
-        </button>
-      </div>
-
-      {/* Filtros por status */}
-      {/* 🎨 DESIGN: as pílulas quebram em linhas em vez de ganhar uma
-          barra de rolagem própria — todas ficam visíveis. */}
-      <div className="flex flex-wrap gap-2 pb-2 border-b border-zinc-100">
-        {FILTROS.map((f) => (
-          <button
-            key={f.id}
-            type="button"
-            onClick={() => setFiltro(f.id)}
-            className={`min-h-11 px-4 py-2 rounded-xl text-xs font-black uppercase tracking-wider whitespace-nowrap transition-all border ${
-              filtro === f.id
-                ? 'bg-zinc-900 border-zinc-900 text-white shadow-sm'
-                : 'bg-zinc-50 border-zinc-200 text-zinc-500 hover:text-zinc-800'
-            }`}
+        <div className="flex flex-col lg:flex-row gap-2">
+          <label className="relative flex-1">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400 w-4 h-4" />
+            <input
+              type="text"
+              value={busca}
+              onChange={(e) => setBusca(e.target.value)}
+              placeholder="Pesquisar registro: número ARK, nome ou telefone"
+              className="w-full min-h-11 p-2.5 pl-10 bg-white border border-zinc-200 rounded-xl text-base sm:text-sm focus:outline-none focus:border-emerald-600"
+            />
+          </label>
+          <select
+            aria-label="Filtrar por status"
+            value={filtro}
+            onChange={(e) => setFiltro(e.target.value)}
+            className="min-h-11 p-2.5 bg-white border border-zinc-200 rounded-xl text-base sm:text-sm font-bold text-zinc-700 lg:w-56"
           >
-            {f.label}
+            <option value="">Todos os status</option>
+            {Object.entries(STATUS_LABEL).map(([valor, rotulo]) => (
+              <option key={valor} value={valor}>
+                {rotulo.texto}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="flex flex-col sm:flex-row sm:items-end gap-2">
+          <label className="flex-1">
+            <span className="block text-[11px] font-black uppercase tracking-wider text-zinc-500 mb-1">
+              <CalendarDays className="w-3.5 h-3.5 inline -mt-0.5" /> Data inicial
+            </span>
+            <input
+              type="date"
+              className="w-full min-h-11 p-2.5 bg-white border border-zinc-200 rounded-xl text-base sm:text-sm focus:outline-none focus:border-emerald-600"
+              value={dataInicial}
+              max={dataFinal || undefined}
+              onChange={(e) => {
+                setDataInicial(e.target.value);
+                setPresetPeriodo('personalizado');
+              }}
+            />
+          </label>
+          <label className="flex-1">
+            <span className="block text-[11px] font-black uppercase tracking-wider text-zinc-500 mb-1">
+              <CalendarDays className="w-3.5 h-3.5 inline -mt-0.5" /> Data final
+            </span>
+            <input
+              type="date"
+              className="w-full min-h-11 p-2.5 bg-white border border-zinc-200 rounded-xl text-base sm:text-sm focus:outline-none focus:border-emerald-600"
+              value={dataFinal}
+              min={dataInicial || undefined}
+              onChange={(e) => {
+                setDataFinal(e.target.value);
+                setPresetPeriodo('personalizado');
+              }}
+            />
+          </label>
+          <button
+            type="button"
+            onClick={limparFiltros}
+            disabled={!temFiltro}
+            className="bg-white border border-zinc-200 hover:bg-zinc-100 text-zinc-700 text-xs font-bold min-h-11 px-4 py-2.5 rounded-xl flex items-center justify-center gap-2 transition-all disabled:opacity-50"
+          >
+            <X className="w-4 h-4" /> Limpar filtros
           </button>
-        ))}
+          <button
+            type="button"
+            onClick={() => exportarPedidosCsv(pedidosFiltrados)}
+            disabled={pedidosFiltrados.length === 0}
+            className="bg-white border border-zinc-200 hover:bg-zinc-100 text-zinc-700 text-xs font-bold min-h-11 px-4 py-2.5 rounded-xl flex items-center justify-center gap-2 transition-all disabled:opacity-50"
+          >
+            <FileDown className="w-3.5 h-3.5" /> Exportar CSV ({pedidosFiltrados.length})
+          </button>
+        </div>
+        <p className="text-sm text-zinc-600 font-medium border-t border-zinc-100 pt-3">
+          <span className="text-[11px] font-black uppercase tracking-wider text-zinc-500">
+            Relatório rápido&nbsp;&nbsp;
+          </span>
+          <strong>{resumoFiltrado.quantidade} pedido(s)</strong> em {rotuloPeriodo()} ·
+          soma <strong>{formatarReais(resumoFiltrado.somaCentavos)}</strong> · pagos{' '}
+          <strong>{formatarReais(resumoFiltrado.pagosCentavos)}</strong>
+          {temFiltro && (
+            <span className="text-zinc-400"> · filtro ativo sobre {pedidos.length} pedido(s) carregado(s)</span>
+          )}
+        </p>
       </div>
 
       {erro && (
@@ -370,71 +725,248 @@ export default function Pedidos() {
         <div className="text-center py-12 text-zinc-400 text-xs font-medium border border-dashed rounded-2xl bg-zinc-50/50">
           {busca.trim()
             ? `Nenhum pedido encontrado para "${busca.trim()}". Confira o número, nome ou telefone.`
-            : `Nenhum pedido ${filtro === 'TODOS' ? 'ainda' : 'com este status'}. Os pedidos do checkout Pix aparecem aqui.`}
+            : pedidos.length === 0
+              ? 'Nenhum pedido ainda. Os pedidos do checkout Pix aparecem aqui.'
+              : 'Nenhum pedido neste filtro. O padrão é o mês atual — toque em Todos para ver os pedidos de outros meses.'}
         </div>
       )}
 
-      <div className="space-y-4">
-        {pedidosFiltrados.map((pedido) => {
-          const status = STATUS_LABEL[pedido.status] || { texto: pedido.status, classe: 'bg-zinc-50 text-zinc-700 border-zinc-200' };
-          const aberto = expandido === pedido.id;
-          const mensagemStatus = mensagemPorStatus(pedido);
-          const linkStatus = mensagemStatus ? linkWhatsApp(pedido.comprador?.telefone, mensagemStatus) : null;
-          const linkAvaliacao = pedido.status === 'ENTREGUE'
-            ? linkWhatsApp(pedido.comprador?.telefone, mensagemAvaliacaoGoogle(pedido))
-            : null;
-          const linkChamarCliente = linkWhatsApp(
-            pedido.comprador?.telefone,
-            `Olá! Aqui é da Ark Eucalipto, sobre o pedido ${pedido.numero}.`
-          );
-          return (
-            <div key={pedido.id} className="bg-white border border-zinc-200 rounded-2xl shadow-sm overflow-hidden">
-              <button
-                type="button"
-                onClick={() => setExpandido(aberto ? null : pedido.id)}
-                className="w-full p-5 flex flex-col sm:flex-row sm:items-center gap-3 text-left hover:bg-zinc-50/50 transition-colors"
-              >
-                <div className="flex-1 min-w-0 space-y-1">
-                  {/* 🎨 DESIGN: número e data separados com "·" e em
-                      elementos próprios — antes apareciam colados
-                      ("ARK-20261206-941406/12/2026"). */}
-                  <p className="text-sm font-serif font-black text-zinc-900 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-                    <span className="break-all">{pedido.numero}</span>
-                    <span className="text-zinc-300 font-normal" aria-hidden="true">·</span>
-                    <span className="text-xs font-normal text-zinc-400 whitespace-nowrap">{formatarData(pedido.criadoEm)}</span>
-                  </p>
-                  <p className="text-xs text-zinc-500 truncate">
-                    {pedido.comprador?.nome} · {pedido.comprador?.telefone}
-                  </p>
-                  <p className="text-xs text-zinc-500">
-                    {pedido.entrega === 'RETIRADA' ? 'Retirada no pátio' : 'Entrega'}
-                    {/* 🚚 Frete primeiro (C6): resumo mostra o frete real do
-                        pedido novo de entrega; pedido antigo mantém
-                        "frete a combinar"; retirada não tem sufixo. */}
-                    {pedido.entrega === 'RETIRADA'
-                      ? ''
-                      : pedido.freteACombinar
-                        ? ' · frete a combinar'
-                        : (pedido.freteCentavos || 0) > 0
-                          ? ` · frete ${formatarReais(pedido.freteCentavos)}`
-                          : ' · frete incluído'}
-                  </p>
-                </div>
-                <span className={`text-[10px] font-black uppercase tracking-wider px-2.5 py-1 rounded-full border whitespace-nowrap shrink-0 ${status.classe}`}>
-                  {status.texto}
-                </span>
-                <span className="text-base font-black text-emerald-800 whitespace-nowrap shrink-0">
-                  {formatarReais(pedido.totalCentavos || 0)}
-                </span>
-                {/* 🎨 DESIGN: ação explícita — antes a linha inteira era
-                    um botão gigante sem deixar óbvio que abria detalhes. */}
-                <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-700 whitespace-nowrap shrink-0">
-                  Ver detalhes
-                  {aberto ? <ChevronUp className="w-4 h-4 text-zinc-400" /> : <ChevronDown className="w-4 h-4 text-zinc-400" />}
-                </span>
-              </button>
-
-              {aberto && (
+      {pedidosFiltrados.length > 0 && (
+        <div className="space-y-3">
+          {paginacao('topo')}
+          <div className="relative bg-white border border-zinc-200 rounded-2xl shadow-sm">
+            <div className="flex items-center gap-2 px-4 py-2.5 border-b border-zinc-100">
+              <h3 className="font-serif text-base font-black text-emerald-950">
+                Pedidos do período
+              </h3>
+              <span className="text-xs font-bold text-zinc-400">
+                Selecione um pedido para ver as ações
+              </span>
+              <div className="relative ml-auto">
+                <button
+                  type="button"
+                  aria-label="Mostrar ou ocultar colunas"
+                  title="Mostrar ou ocultar colunas"
+                  onClick={() => setMenuColunasAberto((v) => !v)}
+                  className="min-h-11 min-w-11 inline-flex items-center justify-center rounded-full border border-stone-200 bg-white text-stone-600 hover:border-emerald-700/40 hover:text-emerald-950"
+                >
+                  <Settings className="w-4 h-4" />
+                </button>
+                {menuColunasAberto && (
+                  <div className="absolute right-0 top-full z-30 mt-2 w-64 rounded-2xl border border-zinc-200 bg-white p-3 shadow-xl space-y-1">
+                    <p className="px-1 pb-1 text-[11px] font-black uppercase tracking-wider text-zinc-500">
+                      Colunas visíveis
+                    </p>
+                    {COLUNAS_PED.map((coluna) => (
+                      <label
+                        key={coluna.id}
+                        className="flex min-h-11 cursor-pointer items-center gap-2.5 rounded-xl px-2 text-sm font-medium text-zinc-700 hover:bg-emerald-50"
+                      >
+                        <input
+                          type="checkbox"
+                          className="h-5 w-5 accent-emerald-900"
+                          checked={!colunasOcultas.includes(coluna.id)}
+                          onChange={(e) =>
+                            setColunasOcultas((v) =>
+                              e.target.checked
+                                ? v.filter((x) => x !== coluna.id)
+                                : [...v, coluna.id]
+                            )
+                          }
+                        />
+                        {coluna.rotulo}
+                      </label>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[1080px] text-sm">
+                <thead>
+                  <tr className="bg-emerald-950 text-left text-[11px] font-black uppercase tracking-wider text-emerald-50">
+                    <th className="w-12 px-3 py-3">
+                      <input
+                        type="checkbox"
+                        aria-label="Selecionar pedidos desta página"
+                        className="h-5 w-5 accent-amber-500"
+                        checked={todosPaginaSelecionados}
+                        onChange={(e) =>
+                          setSelecionados((v) =>
+                            e.target.checked
+                              ? Array.from(
+                                  new Set([
+                                    ...v,
+                                    ...pedidosPagina.map((p) => p.id),
+                                  ])
+                                )
+                              : v.filter(
+                                  (id) =>
+                                    !pedidosPagina.some((p) => p.id === id)
+                                )
+                          )
+                        }
+                      />
+                    </th>
+                    {colunasVisiveis.map((coluna) => (
+                      <th
+                        key={coluna.id}
+                        className={`px-3 py-3 ${coluna.direita ? 'text-right' : ''}`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => alternarOrdenacao(coluna.id)}
+                          className={`inline-flex min-h-8 items-center gap-1 uppercase tracking-wider hover:text-amber-400 ${coluna.direita ? 'flex-row-reverse' : ''}`}
+                          title={`Ordenar por ${coluna.rotulo}`}
+                        >
+                          {coluna.rotulo}
+                          {ordenacao.campo === coluna.id &&
+                            (ordenacao.direcao === 1 ? (
+                              <ArrowUp className="w-3.5 h-3.5 text-amber-400" />
+                            ) : (
+                              <ArrowDown className="w-3.5 h-3.5 text-amber-400" />
+                            ))}
+                        </button>
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {pedidosPagina.map((pedido) => {
+                    const status = STATUS_LABEL[pedido.status] || { texto: pedido.status, classe: 'bg-zinc-50 text-zinc-700 border-zinc-200' };
+                    const aberto = expandido === pedido.id;
+                    const selecionado = selecionados.includes(pedido.id);
+                    const mensagemStatus = mensagemPorStatus(pedido);
+                    const linkStatus = mensagemStatus ? linkWhatsApp(pedido.comprador?.telefone, mensagemStatus) : null;
+                    const linkAvaliacao = pedido.status === 'ENTREGUE'
+                      ? linkWhatsApp(pedido.comprador?.telefone, mensagemAvaliacaoGoogle(pedido))
+                      : null;
+                    const linkChamarCliente = linkWhatsApp(
+                      pedido.comprador?.telefone,
+                      `Olá! Aqui é da Ark Eucalipto, sobre o pedido ${pedido.numero}.`
+                    );
+                    const celula = (id: string) => {
+                      switch (id) {
+                        case 'numero':
+                          return (
+                            <span className="font-serif font-black text-emerald-950 whitespace-nowrap">
+                              {pedido.numero}
+                            </span>
+                          );
+                        case 'cliente':
+                          return (
+                            <span className="block min-w-[160px]">
+                              <span className="block truncate font-semibold text-zinc-800">
+                                {pedido.comprador?.nome || 'Cliente'}
+                              </span>
+                              <span className="block text-xs text-zinc-400">
+                                {pedido.comprador?.telefone || ''}
+                              </span>
+                            </span>
+                          );
+                        case 'data':
+                          return (
+                            <span className="whitespace-nowrap text-zinc-600">
+                              {formatarData(pedido.criadoEm)}
+                            </span>
+                          );
+                        case 'itens':
+                          return (
+                            <span className="whitespace-nowrap text-zinc-600">
+                              {(pedido.itens || []).length}
+                            </span>
+                          );
+                        case 'subtotal':
+                          return (
+                            <span className="whitespace-nowrap text-zinc-600">
+                              {formatarReais(pedido.subtotalCentavos || 0)}
+                            </span>
+                          );
+                        case 'frete':
+                          return (
+                            <span className="whitespace-nowrap text-zinc-600">
+                              {rotuloFrete(pedido)}
+                            </span>
+                          );
+                        case 'total':
+                          return (
+                            <span className="whitespace-nowrap font-serif font-black text-emerald-950">
+                              {formatarReais(pedido.totalCentavos || 0)}
+                            </span>
+                          );
+                        case 'entrega':
+                          return (
+                            <span className="whitespace-nowrap text-zinc-600">
+                              {rotuloEntrega(pedido)}
+                            </span>
+                          );
+                        case 'pagamento':
+                          return (
+                            <span className="whitespace-nowrap text-zinc-600">
+                              {rotuloPagamento(pedido)}
+                              {pedido.pagoEm ? (
+                                <span className="block text-xs text-zinc-400">
+                                  pago em {formatarData(pedido.pagoEm)}
+                                </span>
+                              ) : null}
+                            </span>
+                          );
+                        case 'origem':
+                          return (
+                            <span className="whitespace-nowrap text-zinc-600">
+                              {rotuloOrigemVenda(pedido.origemVenda)}
+                            </span>
+                          );
+                        case 'orcamento':
+                          return pedido.orcamentoNumero ? (
+                            <span className="whitespace-nowrap font-semibold text-emerald-800">
+                              {pedido.orcamentoNumero}
+                            </span>
+                          ) : (
+                            <span className="text-zinc-300">—</span>
+                          );
+                        case 'status':
+                          return (
+                            <span className={`inline-flex whitespace-nowrap rounded-full border px-2.5 py-1 text-[11px] font-black uppercase tracking-wider ${status.classe}`}>
+                              {status.texto}
+                            </span>
+                          );
+                        default:
+                          return null;
+                      }
+                    };
+                    return (
+                      <Fragment key={pedido.id}>
+                        <tr
+                          onClick={() => setExpandido(aberto ? null : pedido.id)}
+                          className={`cursor-pointer border-b border-zinc-100 transition-colors hover:bg-emerald-50/60 ${
+                            selecionado ? 'bg-emerald-50' : 'bg-white'
+                          }`}
+                        >
+                          <td
+                            className="px-3 py-3"
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            <input
+                              type="checkbox"
+                              aria-label={`Selecionar pedido ${pedido.numero}`}
+                              className="h-5 w-5 accent-emerald-900"
+                              checked={selecionado}
+                              onChange={() => alternarSelecao(pedido.id)}
+                            />
+                          </td>
+                          {colunasVisiveis.map((coluna) => (
+                            <td
+                              key={coluna.id}
+                              className={`px-3 py-3 ${coluna.direita ? 'text-right' : ''}`}
+                            >
+                              {celula(coluna.id)}
+                            </td>
+                          ))}
+                        </tr>
+                        {aberto && (
+                          <tr key={`${pedido.id}-detalhe`} className="border-b border-zinc-100">
+                            <td colSpan={colunasVisiveis.length + 1} className="p-0">
                 <div className="border-t border-zinc-100 p-5 space-y-5 bg-zinc-50/50">
                   {/* Itens */}
                   <div className="space-y-2">
@@ -633,11 +1165,138 @@ export default function Pedidos() {
                     </div>
                   )}
                 </div>
-              )}
+                            </td>
+                          </tr>
+                        )}
+                      </Fragment>
+                    );
+                  })}
+                </tbody>
+              </table>
             </div>
-          );
-        })}
-      </div>
+          </div>
+          {paginacao('baixo')}
+        </div>
+      )}
+
+      {/* Barra inferior de ações ao selecionar (modelo SG,
+          Etapa 31): só ações que já existiam no detalhe. */}
+      {selecionados.length > 0 && (
+        <>
+          <div className="h-28" aria-hidden="true" />
+          <div className="fixed inset-x-0 bottom-0 z-[70] px-3 pb-3 sm:px-6 sm:pb-5">
+            <div className="mx-auto flex max-w-[1440px] flex-wrap items-center gap-2 rounded-3xl bg-emerald-950/95 p-3 shadow-2xl ring-1 ring-white/20 backdrop-blur">
+              <span className="px-2 text-sm font-black text-white">
+                {selecionados.length} pedido(s) selecionado(s)
+              </span>
+              {pedidoSelecionado && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setExpandido(pedidoSelecionado.id)}
+                    className="inline-flex items-center gap-1.5 bg-white border border-zinc-200 hover:bg-zinc-100 text-zinc-700 text-xs font-bold min-h-11 px-4 py-2.5 rounded-xl transition-all"
+                  >
+                    <Eye className="w-4 h-4" /> Visualizar
+                  </button>
+                  <label className="inline-flex items-center gap-2 text-xs font-bold text-emerald-50">
+                    Mudar status:
+                    <select
+                      aria-label="Mudar status do pedido selecionado"
+                      value={pedidoSelecionado.status}
+                      disabled={atualizandoId === pedidoSelecionado.id}
+                      onChange={(e) => handleMudarStatus(pedidoSelecionado.id, e.target.value)}
+                      className="min-h-11 p-2.5 bg-white border border-zinc-200 rounded-xl text-xs font-bold text-zinc-700 disabled:opacity-50"
+                    >
+                      {Object.entries(STATUS_LABEL).map(([valor, rotulo]) => (
+                        <option key={valor} value={valor}>{rotulo.texto}</option>
+                      ))}
+                    </select>
+                  </label>
+                  {linkStatusSelecionado && (
+                    <a
+                      href={linkStatusSelecionado}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold min-h-11 px-4 py-2.5 rounded-xl transition-all shadow-sm"
+                    >
+                      <MessageCircle className="w-3.5 h-3.5" /> Avisar no WhatsApp
+                    </a>
+                  )}
+                  {!linkStatusSelecionado && linkChamarSelecionado && (
+                    <a
+                      href={linkChamarSelecionado}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold min-h-11 px-4 py-2.5 rounded-xl transition-all shadow-sm"
+                    >
+                      <Phone className="w-3.5 h-3.5" /> Chamar cliente
+                    </a>
+                  )}
+                  {linkAvaliacaoSelecionado && (
+                    <a
+                      href={linkAvaliacaoSelecionado}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 bg-white border border-amber-300 hover:bg-amber-50 text-amber-800 text-xs font-bold min-h-11 px-4 py-2.5 rounded-xl transition-all shadow-sm"
+                    >
+                      <Star className="w-3.5 h-3.5" /> Pedir avaliação no Google
+                    </a>
+                  )}
+                  {(['PAGAMENTO_CONFIRMADO', 'EM_PREPARO', 'PRONTO_RETIRADA', 'EM_ENTREGA', 'ENTREGUE'].includes(pedidoSelecionado.status) ||
+                    Boolean((pedidoSelecionado as any).orcamentoId)) && (
+                    <a
+                      href={`/dashboard/notas-fiscais?pedidoId=${pedidoSelecionado.id}`}
+                      className="inline-flex items-center gap-1.5 bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold min-h-11 px-4 py-2.5 rounded-xl transition-all shadow-sm"
+                    >
+                      Emitir NF-e
+                    </a>
+                  )}
+                  <a
+                    href={`/dashboard/romaneio/${pedidoSelecionado.id}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 bg-white border border-zinc-200 hover:bg-zinc-100 text-zinc-700 text-xs font-bold min-h-11 px-4 py-2.5 rounded-xl transition-all"
+                  >
+                    <ClipboardList className="w-3.5 h-3.5" /> Romaneio
+                  </a>
+                  <a
+                    href={`/dashboard/recibo/${pedidoSelecionado.id}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 bg-white border border-zinc-200 hover:bg-zinc-100 text-zinc-700 text-xs font-bold min-h-11 px-4 py-2.5 rounded-xl transition-all"
+                  >
+                    <Printer className="w-3.5 h-3.5" /> Imprimir recibo
+                  </a>
+                  <FichaClienteBotao telefone={pedidoSelecionado.comprador?.telefone} nome={pedidoSelecionado.comprador?.nome} />
+                  <a
+                    href={`/dashboard/clientes?novo=1&pedidoId=${pedidoSelecionado.id}&nome=${encodeURIComponent(pedidoSelecionado.comprador?.nome || '')}&telefone=${encodeURIComponent(pedidoSelecionado.comprador?.telefone || '')}&email=${encodeURIComponent(pedidoSelecionado.comprador?.email || '')}&documento=${encodeURIComponent(pedidoSelecionado.comprador?.cpf || '')}`}
+                    className="inline-flex items-center gap-1.5 bg-white border border-emerald-200 hover:bg-emerald-50 text-emerald-800 text-xs font-bold min-h-11 px-4 py-2.5 rounded-xl transition-all"
+                  >
+                    Cadastrar cliente
+                  </a>
+                </>
+              )}
+              {selecionados.length > 1 && (
+                <button
+                  type="button"
+                  onClick={() => exportarPedidosCsv(pedidosSelecionados)}
+                  className="inline-flex items-center gap-1.5 bg-white border border-zinc-200 hover:bg-zinc-100 text-zinc-700 text-xs font-bold min-h-11 px-4 py-2.5 rounded-xl transition-all"
+                >
+                  <FileDown className="w-3.5 h-3.5" /> Exportar CSV dos selecionados
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setSelecionados([])}
+                className="ml-auto min-h-11 inline-flex items-center justify-center gap-1.5 rounded-full px-4 text-xs font-bold text-emerald-50 hover:bg-white/10"
+              >
+                <X className="w-4 h-4" /> Limpar seleção
+              </button>
+            </div>
+          </div>
+        </>
+      )}
+
     </div>
   );
 }
