@@ -8,6 +8,7 @@
 //  POST /api/notas-fiscais/emitir           { pedidoId }
 //  GET  /api/notas-fiscais/:id              detalhe
 //  POST /api/notas-fiscais/:id/consultar    status na Notaas
+//  GET  /api/notas-fiscais/:id/documento/:tipo  DANFE/XML (Etapa 26)
 //  POST /api/notas-fiscais/:id/cancelar     { justificativa }
 //  POST /api/notas-fiscais/:id/carta-correcao { texto }
 //  POST /api/notas-fiscais/:id/reenviar     { canal }
@@ -53,6 +54,7 @@ import {
   NotaMontada,
 } from '../lib/notaFiscal.js';
 import {
+  baixarDocumentoNotaas,
   cancelarNfeNotaas,
   cartaCorrecaoNotaas,
   conferirAssinaturaWebhook,
@@ -400,11 +402,21 @@ async function aplicarEstado(
   if (!snap.exists) return null;
   const atual: any = snap.data();
   let status = atual.status;
-  if (cStatAutorizada(estado.cStat)) status = 'autorizada';
-  else if (cStatCancelada(estado.cStat) || estado.statusNotaas === 'cancelled') status = 'cancelada';
+  // Etapa 26: cancelamento VENCE a autorização. O
+  // consolidado mantém fiscal.cStat=100 mesmo com
+  // status="cancelled"/evento 110111 — testar o 100 antes
+  // fazia a nota cancelada voltar para "autorizada" a cada
+  // consulta (prova em produção, NF-e nº 2 série 4). Nota
+  // já cancelada nunca rebaixa para autorizada.
+  if (estado.cancelada || atual.status === 'cancelada') status = 'cancelada';
+  else if (cStatAutorizada(estado.cStat)) status = 'autorizada';
   else if (estado.cStat && atual.status === 'transmitindo') status = 'rejeitada';
 
-  const motivo = traduzirMotivoSefaz(estado.cStat, estado.xMotivo);
+  const motivo =
+    status === 'cancelada'
+      ? traduzirMotivoSefaz(estado.cStatCancelamento, estado.xMotivo) ||
+        'Cancelamento registrado na SEFAZ.'
+      : traduzirMotivoSefaz(estado.cStat, estado.xMotivo);
   const doc = {
     ...atual,
     status,
@@ -413,7 +425,13 @@ async function aplicarEstado(
     serie: estado.serie ?? atual.serie ?? null,
     chaveAcesso: estado.chaveAcesso || atual.chaveAcesso || null,
     protocolo: estado.protocolo || atual.protocolo || null,
-    cStat: estado.cStat || atual.cStat || null,
+    // Na cancelada, o cStat gravado é o do cancelamento
+    // (101/135/151/155) quando houver — não o 100 antigo.
+    cStat:
+      (status === 'cancelada' ? estado.cStatCancelamento : null) ||
+      estado.cStat ||
+      atual.cStat ||
+      null,
     xMotivo: estado.xMotivo || atual.xMotivo || null,
     motivoSefaz: motivo || atual.motivoSefaz || null,
     autorizadaEm: atual.autorizadaEm || (status === 'autorizada' ? agora() : null),
@@ -421,6 +439,8 @@ async function aplicarEstado(
     canceladaEm: atual.canceladaEm || (status === 'cancelada' ? estado.canceladaEm || agora() : null),
     protocoloCancelamento:
       estado.protocoloCancelamento || atual.protocoloCancelamento || null,
+    justificativaCancelamento:
+      estado.justificativaCancelamento || atual.justificativaCancelamento || null,
     linkXml: estado.xmlUrl || atual.linkXml || null,
     linkDanfe: estado.danfeUrl || atual.linkDanfe || null,
     xml: estado.xml || atual.xml || null,
@@ -724,7 +744,22 @@ export const consultarNota = async (req: Request, res: Response): Promise<void> 
       return;
     }
     const nota = await aplicarEstado(id, lerEstadoNota(consulta.dados), req);
-    res.status(200).json({ nota: resumoNota(nota) });
+    // Etapa 26: aviso reflete o status real sincronizado
+    // (antes a tela dizia "Autorizada" em nota já cancelada).
+    const rotulos: Record<string, string> = {
+      autorizada: 'Autorizada',
+      cancelada: 'Cancelada',
+      rejeitada: 'Rejeitada',
+      transmitindo: 'Transmitindo',
+    };
+    res.status(200).json({
+      nota: resumoNota(nota),
+      aviso: `Status atualizado: ${rotulos[nota.status] || nota.status}${
+        nota.status === 'cancelada' && nota.protocoloCancelamento
+          ? ` (protocolo de cancelamento ${nota.protocoloCancelamento})`
+          : ''
+      }.`,
+    });
   } catch (error) {
     console.error('Erro ao consultar NF-e:', error);
     res.status(500).json({ error: 'Erro interno ao consultar a nota.' });
@@ -768,6 +803,20 @@ export const cancelarNota = async (req: Request, res: Response): Promise<void> =
       atual.protocolo || null
     );
     if (!resultado.ok) {
+      // Etapa 26: a Notaas já tem a nota como cancelada
+      // (HTTP 422 "Status atual: cancelled" na 2ª tentativa
+      // da prova em produção) — sincroniza pelo consolidado
+      // e responde como já cancelada, sem tratar como erro.
+      if (/cancelled|cancelada/i.test(resultado.erro || '')) {
+        const consulta = await consultarNfeNotaas(atual.notaasInvoiceId || id);
+        if (consulta.ok) {
+          const nota = await aplicarEstado(id, lerEstadoNota(consulta.dados), req);
+          if (nota.status === 'cancelada') {
+            res.status(200).json({ nota: resumoNota(nota), jaCancelada: true });
+            return;
+          }
+        }
+      }
       // Erro com status HTTP real da Notaas/SEFAZ (Etapa 17/18).
       res.status(502).json({
         error: resultado.erro || 'A Notaas recusou o cancelamento.',
@@ -826,6 +875,72 @@ export const cancelarNota = async (req: Request, res: Response): Promise<void> =
 };
 
 // ------------------------------------------------------------
+// GET /api/notas-fiscais/:id/documento/:tipo — DANFE/XML
+// (Etapa 26). A resposta da Notaas nem sempre traz link
+// público; sem link salvo, busca o documento autenticado
+// no provedor, guarda a URL descoberta (redirect CDN) e
+// devolve { url } ou { conteudoBase64 } para a tela abrir.
+// ------------------------------------------------------------
+export const documentoNota = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const id = paramTexto(req.params.id);
+    const tipo = paramTexto(req.params.tipo) === 'xml' ? 'xml' : 'danfe';
+    const snap = await db.collection(COLECAO).doc(id).get();
+    if (!snap.exists) {
+      res.status(404).json({ error: 'Nota não encontrada.' });
+      return;
+    }
+    const atual: any = snap.data();
+    if (!['autorizada', 'cancelada'].includes(atual.status)) {
+      res.status(422).json({
+        error: 'DANFE/XML só existem em NF-e autorizada ou cancelada.',
+      });
+      return;
+    }
+    const nomeArquivo = `NFe-${atual.chaveAcesso || atual.numero || id}.${tipo === 'danfe' ? 'pdf' : 'xml'}`;
+    const linkSalvo = tipo === 'danfe' ? atual.linkDanfe : atual.linkXml;
+    if (linkSalvo) {
+      res.status(200).json({ url: linkSalvo, nomeArquivo });
+      return;
+    }
+    if (tipo === 'xml' && atual.xml) {
+      res.status(200).json({
+        conteudoBase64: Buffer.from(atual.xml, 'utf8').toString('base64'),
+        contentType: 'application/xml',
+        nomeArquivo,
+      });
+      return;
+    }
+    const documento = await baixarDocumentoNotaas(atual.notaasInvoiceId || id, tipo);
+    if (!documento.ok) {
+      res.status(502).json({ error: documento.erro || 'Documento indisponível na Notaas.' });
+      return;
+    }
+    if (documento.url) {
+      // Guarda o link descoberto: próximos cliques e o
+      // reenviar por e-mail/WhatsApp usam direto.
+      await db.collection(COLECAO).doc(id).set(
+        {
+          [tipo === 'danfe' ? 'linkDanfe' : 'linkXml']: documento.url,
+          atualizadoEm: agora(),
+        },
+        { merge: true }
+      );
+      res.status(200).json({ url: documento.url, nomeArquivo });
+      return;
+    }
+    res.status(200).json({
+      conteudoBase64: documento.conteudoBase64,
+      contentType: documento.contentType,
+      nomeArquivo,
+    });
+  } catch (error) {
+    console.error('Erro ao baixar documento da NF-e:', error);
+    res.status(500).json({ error: 'Erro interno ao baixar o documento da nota.' });
+  }
+};
+
+// ------------------------------------------------------------
 // POST /api/notas-fiscais/:id/carta-correcao — evento 110110
 // ------------------------------------------------------------
 export const cartaCorrecaoNota = async (req: Request, res: Response): Promise<void> => {
@@ -848,6 +963,20 @@ export const cartaCorrecaoNota = async (req: Request, res: Response): Promise<vo
     }
     const resultado = await cartaCorrecaoNotaas(atual.notaasInvoiceId || id, texto);
     if (!resultado.ok) {
+      // Etapa 26: a Notaas já tem a nota como cancelada
+      // (HTTP 422 "Status atual: cancelled" na 2ª tentativa
+      // da prova em produção) — sincroniza pelo consolidado
+      // e responde como já cancelada, sem tratar como erro.
+      if (/cancelled|cancelada/i.test(resultado.erro || '')) {
+        const consulta = await consultarNfeNotaas(atual.notaasInvoiceId || id);
+        if (consulta.ok) {
+          const nota = await aplicarEstado(id, lerEstadoNota(consulta.dados), req);
+          if (nota.status === 'cancelada') {
+            res.status(200).json({ nota: resumoNota(nota), jaCancelada: true });
+            return;
+          }
+        }
+      }
       // Erro com status HTTP real da Notaas/SEFAZ (Etapa 17/18).
       res.status(502).json({
         error: resultado.erro || 'A Notaas recusou o cancelamento.',
