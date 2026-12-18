@@ -16,7 +16,7 @@
 // ============================================================
 
 import { useCallback, useEffect, useState } from 'react';
-import { AlertCircle, CheckCircle, Loader2, RefreshCw, Save, X } from 'lucide-react';
+import { CheckCircle, Info, Loader2, RefreshCw, Save, X } from 'lucide-react';
 import { apiFetch } from '@/services/api';
 
 interface EnderecoFiscal {
@@ -201,12 +201,12 @@ export default function FiscalPage() {
         </button>
       </div>
 
-      <div className="flex items-start gap-2 bg-amber-50 border border-amber-200 text-amber-900 text-xs font-bold px-4 py-3 rounded-2xl">
-        <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+      <div className="flex items-start gap-2 bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs font-bold px-4 py-3 rounded-2xl">
+        <Info className="w-4 h-4 shrink-0 mt-0.5" />
         <span>
-          Esta tela só prepara o cadastro — nenhuma nota é emitida aqui. A emissão é a próxima
-          etapa, depois de contratar a API fiscal. Os valores vieram da configuração do SG Master
-          e devem ser confirmados pelo contador antes da primeira nota.
+          Cadastro fiscal da NF-e do pátio, com os valores replicados do SG Master. A emissão
+          acontece na tela Notas Fiscais, pela Notaas. Confirme os valores com o contador antes
+          da primeira nota em produção.
         </span>
       </div>
 
@@ -289,7 +289,7 @@ export default function FiscalPage() {
                   {(empresa.ambienteNfe || 'homologacao') === 'producao' ? (
                     <span className="text-red-700 font-black">PRODUÇÃO: as notas emitidas valem fiscalmente.</span>
                   ) : (
-                    <span className="text-amber-700 font-black">HOMOLOGAÇÃO: notas de teste, sem valor fiscal. Só vire para produção depois da nota de teste e da conferência do contador — e promova o projeto na Notaas para o mesmo ambiente.</span>
+                    <span className="text-zinc-500">Homologação: notas de teste, sem valor fiscal. Vire para produção só depois da nota de teste e da conferência do contador — e promova o projeto na Notaas para o mesmo ambiente.</span>
                   )}
                 </p>
               </div>
