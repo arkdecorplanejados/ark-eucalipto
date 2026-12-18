@@ -144,6 +144,16 @@ export default function DashboardLayout({
       ),
     },
     {
+      // 🧾 Módulo Comercial — Etapa 3: preparação fiscal da NF-e.
+      nome: 'Fiscal (NF-e)',
+      href: '/dashboard/fiscal',
+      icone: (
+        <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 7h6m-6 4h6m-6 4h4m5 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+        </svg>
+      ),
+    },
+    {
       // 📧 Campanhas de e-mail (plano de 16/12/2026): públicos,
       // contatos com aceite, rascunhos, teste e envio.
       nome: 'Campanhas',
