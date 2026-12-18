@@ -39,7 +39,9 @@ export type TipoAuditoria =
   | 'ENVIO_NFE_CLIENTE'
   // 🧾 Módulo Comercial — Etapa 5 (ações da nota no painel)
   | 'EDICAO_NFE'
-  | 'EXCLUSAO_NFE';
+  | 'EXCLUSAO_NFE'
+  // 🧾 Módulo Comercial — Etapa 12 (cadastrar NF-e direto)
+  | 'CRIACAO_NFE';
 
 export interface EventoAuditoria {
   tipo: TipoAuditoria;
