@@ -62,6 +62,8 @@ import fiscalRoutes from './routes/fiscal.js';
 import notasFiscaisRoutes from './routes/notasFiscais.js';
 // 🛡️ Pacote Admin 11: auditoria de alterações (só admin, leitura)
 import auditoriaRoutes from './routes/auditoria.js';
+// 💾 Pacote 05 (varredura 18/12): backup completo sem teto (só admin)
+import backupRoutes from './routes/backup.js';
 // ✉️ E-mail marketing: captura, campanhas, descadastro e
 // webhook do Resend (ver routes/emailMarketing.ts).
 import emailMarketingRoutes from './routes/emailMarketing.js';
@@ -154,6 +156,7 @@ app.use('/api/orcamentos', orcamentosRoutes);
 app.use('/api/fiscal', fiscalRoutes);
 app.use('/api/notas-fiscais', notasFiscaisRoutes);
 app.use('/api/auditoria', auditoriaRoutes);
+app.use('/api/backup', backupRoutes);
 app.use('/api/email-marketing', emailMarketingRoutes);
 
 // ========================================================

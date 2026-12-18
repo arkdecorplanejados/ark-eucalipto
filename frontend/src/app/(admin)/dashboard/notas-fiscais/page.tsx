@@ -62,6 +62,9 @@
 // padrão mês atual com presets, relatório rápido,
 // paginação 20/página, ordenação por coluna, engrenagem
 // de colunas e barra inferior de ações ao selecionar.
+// Pacote 05 (varredura 18/12, C4): contador de cota Notaas
+// no Resumo (componente ContadorCotaNotaas, trechos marcados
+// "pacote 05" neste arquivo) — contagem do painel, sem API nova.
 // Etapa 24: botão Espelho na barra do modal (modelo SG) —
 // prévia visual da nota em formato DANFE de conferência, com
 // selo "ESPELHO — SEM VALOR FISCAL", impressão/PDF pelo
@@ -108,6 +111,9 @@ import SelecaoProdutoModal, {
   ProdutoSelecionavel,
 } from '../components/SelecaoProdutoModal';
 import ConfiguracaoFiscal from '../components/ConfiguracaoFiscal';
+// ===== INÍCIO pacote 05 (cota Notaas) — import =====
+import ContadorCotaNotaas from '../components/ContadorCotaNotaas';
+// ===== FIM pacote 05 (cota Notaas) — import =====
 
 interface ItemNota {
   descricao: string;
@@ -3467,6 +3473,11 @@ export default function NotasFiscaisPage() {
               <SeloAmbiente ambiente={ambiente} discreto />
               <span className="text-xs font-bold text-zinc-500">Série {serie || '—'}</span>
             </div>
+            {/* ===== INÍCIO pacote 05 (cota Notaas) — contador =====
+                Conta sobre a lista já carregada (notas), sem
+                chamada nova à Notaas. Ver ContadorCotaNotaas. */}
+            <ContadorCotaNotaas notas={notas} />
+            {/* ===== FIM pacote 05 (cota Notaas) — contador ===== */}
             <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-2.5">
               {dashboard.porStatus.map((linha) => (
                 <button
