@@ -12,6 +12,9 @@
 //  POST /api/notas-fiscais/:id/carta-correcao { texto }
 //  POST /api/notas-fiscais/:id/reenviar     { canal }
 //  PATCH /api/notas-fiscais/:id/editar      { ajustes } (Etapa 5)
+//  GET  /api/notas-fiscais/origens          clientes/orçamentos/pedidos (Etapa 12)
+//  POST /api/notas-fiscais/rascunho         cria rascunho avulso (Etapa 12)
+//  testar/emitir aceitam { notaId } ou { pedidoId } (Etapa 12)
 //  DELETE /api/notas-fiscais/:id            excluir rascunho (Etapa 5)
 //  POST /api/notas-fiscais/webhook/notaas   (público, assinado)
 //
@@ -40,6 +43,7 @@ import {
 } from '../lib/fiscal.js';
 import {
   aplicarAjustesNota,
+  montarNotaAvulsa,
   montarNotaDoPedido,
   payloadNotaas,
   testarNotaMontada,
@@ -97,7 +101,11 @@ async function carregarFiscais(): Promise<Map<string, FiscalProduto>> {
 }
 
 interface ContextoNota {
-  pedido: any;
+  pedido: any | null;
+  // Etapa 12: nota avulsa (sem pedido) — documento já criado
+  // pelo Cadastrar NF-e; testar/emitir trabalham sobre ele.
+  notaId: string | null;
+  rotulo: string;
   cliente: any | null;
   empresa: ConfigFiscalEmpresa;
   empresaConfigurada: boolean;
@@ -150,7 +158,84 @@ async function montarContexto(pedidoId: string): Promise<ContextoNota | null> {
   if (!notaasConfigurada()) {
     teste.avisos.push('Chave da Notaas ainda não configurada no servidor (NOTAAS_API_KEY no Render): o teste funciona, mas transmitir fica bloqueado até configurar.');
   }
-  return { pedido, cliente, empresa, empresaConfigurada: configurada, nota, teste, ajustes };
+  return {
+    pedido,
+    notaId: null,
+    rotulo: `pedido ${pedido.numero || pedidoId}`,
+    cliente,
+    empresa,
+    empresaConfigurada: configurada,
+    nota,
+    teste,
+    ajustes,
+  };
+}
+
+// Etapa 12 — contexto da nota avulsa: monta dos ajustes
+// gravados no rascunho (preenchimento manual no modal de
+// cadastro), sem pedido por trás.
+async function montarContextoAvulso(
+  notaDoc: any,
+  ajustesOverride?: AjustesNota | null
+): Promise<ContextoNota> {
+  const [{ empresa, configurada }, fiscais] = await Promise.all([
+    carregarEmpresa(),
+    carregarFiscais(),
+  ]);
+  const ajustes: AjustesNota | null =
+    ajustesOverride !== undefined ? ajustesOverride : notaDoc.ajustes || null;
+  const nota = montarNotaAvulsa(empresa, fiscais, ajustes);
+  const teste = testarNotaMontada(nota, null, empresa);
+  if (notaDoc.pedidoOrigemId) {
+    const irmas = await notasDoPedido(String(notaDoc.pedidoOrigemId), nota.ambiente);
+    if (irmas.some((n) => ['autorizada', 'transmitindo'].includes(n.status))) {
+      teste.avisos.push(
+        'O pedido de origem já tem NF-e autorizada ou transmitindo neste ambiente. Transmitir esta nota duplicaria a venda — confira antes.'
+      );
+    }
+  }
+  if (!configurada) {
+    teste.avisos.push('Configuração fiscal da empresa ainda não salva — usando o padrão do SG. Salve na aba Configuração fiscal antes de emitir em produção.');
+  }
+  if (!notaasConfigurada()) {
+    teste.avisos.push('Chave da Notaas ainda não configurada no servidor (NOTAAS_API_KEY no Render): o teste funciona, mas transmitir fica bloqueado até configurar.');
+  }
+  return {
+    pedido: null,
+    notaId: notaDoc.id,
+    rotulo: notaDoc.orcamentoNumero
+      ? `orçamento ${notaDoc.orcamentoNumero}`
+      : notaDoc.pedidoNumero
+        ? `pedido ${notaDoc.pedidoNumero}`
+        : 'nota avulsa',
+    cliente: null,
+    empresa,
+    empresaConfigurada: configurada,
+    nota,
+    teste,
+    ajustes,
+  };
+}
+
+// Resolve o contexto pelo corpo da requisição: { notaId }
+// (rascunho já criado, avulso ou de pedido) ou { pedidoId }
+// (fluxo clássico vindo de Pedidos).
+async function contextoDaRequisicao(req: Request): Promise<ContextoNota | null> {
+  const notaId = String(req.body?.notaId || '').trim();
+  if (notaId) {
+    const snap = await db.collection(COLECAO).doc(notaId).get();
+    if (!snap.exists) return null;
+    const doc: any = { id: snap.id, ...(snap.data() as any) };
+    if (doc.pedidoId) {
+      const ctx = await montarContexto(String(doc.pedidoId));
+      if (ctx) ctx.notaId = doc.id;
+      return ctx;
+    }
+    return montarContextoAvulso(doc);
+  }
+  const pedidoId = String(req.body?.pedidoId || '').trim();
+  if (!pedidoId) return null;
+  return montarContexto(pedidoId);
 }
 
 async function notasDoPedido(pedidoId: string, ambiente: string): Promise<any[]> {
@@ -183,24 +268,68 @@ async function gravarRascunho(
   req: Request,
   status: 'rascunho' | 'testada'
 ): Promise<any> {
-  const existentes = await notasDoPedido(ctx.pedido.id, ctx.nota.ambiente);
+  // Etapa 12: nota avulsa grava no próprio documento criado
+  // pelo Cadastrar NF-e (id único, sem pedido por trás).
+  if (!ctx.pedido && ctx.notaId) {
+    const ref = db.collection(COLECAO).doc(ctx.notaId);
+    const snap = await ref.get();
+    const base: any = snap.exists ? snap.data() : {};
+    if (['autorizada', 'transmitindo'].includes(base.status)) {
+      return { id: ctx.notaId, ...base };
+    }
+    const doc = {
+      ...base,
+      pedidoId: null,
+      ambiente: ctx.nota.ambiente,
+      serie: ctx.nota.serie,
+      numero: base.numero ?? null,
+      chaveAcesso: base.chaveAcesso ?? null,
+      protocolo: base.protocolo ?? null,
+      status,
+      naturezaTipo: ctx.nota.naturezaTipo,
+      ajustes: ctx.ajustes ?? base.ajustes ?? null,
+      editadoManualmente: true,
+      destinatario: ctx.nota.destinatario,
+      itens: ctx.nota.itens,
+      subtotalCentavos: ctx.nota.subtotalCentavos,
+      descontoCentavos: ctx.nota.descontoCentavos,
+      freteCentavos: ctx.nota.freteCentavos,
+      totalCentavos: ctx.nota.totalCentavos,
+      teste: { ...ctx.teste, testadoEm: agora() },
+      criadoEm: base.criadoEm || agora(),
+      atualizadoEm: agora(),
+      historico: [
+        ...(Array.isArray(base.historico) ? base.historico : []),
+        entradaHistorico(
+          'TESTE',
+          ctx.teste.erros.length
+            ? `Teste com ${ctx.teste.erros.length} erro(s) e ${ctx.teste.avisos.length} aviso(s).`
+            : `Teste aprovado (${ctx.teste.avisos.length} aviso(s)).`,
+          req
+        ),
+      ],
+    };
+    await ref.set(doc, { merge: true });
+    return { id: ctx.notaId, ...doc };
+  }
+  const existentes = await notasDoPedido(ctx.pedido!.id, ctx.nota.ambiente);
   const ativa = existentes.find((n) => ['autorizada', 'transmitindo'].includes(n.status));
   if (ativa) return ativa;
   const reutilizavel = existentes.find((n) => ['rascunho', 'testada'].includes(n.status));
   const id =
     reutilizavel?.id ||
     (existentes.length === 0
-      ? `${ctx.pedido.id}_${ctx.nota.ambiente}`
-      : `${ctx.pedido.id}_${ctx.nota.ambiente}_${existentes.length + 1}`);
+      ? `${ctx.pedido!.id}_${ctx.nota.ambiente}`
+      : `${ctx.pedido!.id}_${ctx.nota.ambiente}_${existentes.length + 1}`);
   const ref = db.collection(COLECAO).doc(id);
   const base = reutilizavel || {};
   const doc = {
     ...base,
-    pedidoId: ctx.pedido.id,
-    pedidoNumero: ctx.pedido.numero || null,
-    orcamentoId: ctx.pedido.orcamentoId || null,
-    orcamentoNumero: ctx.pedido.orcamentoNumero || null,
-    clienteId: ctx.pedido.clienteId || null,
+    pedidoId: ctx.pedido!.id,
+    pedidoNumero: ctx.pedido!.numero || null,
+    orcamentoId: ctx.pedido!.orcamentoId || null,
+    orcamentoNumero: ctx.pedido!.orcamentoNumero || null,
+    clienteId: ctx.pedido!.clienteId || null,
     ambiente: ctx.nota.ambiente,
     serie: ctx.nota.serie,
     numero: base.numero ?? null,
@@ -324,11 +453,11 @@ export const conferirPedido = async (req: Request, res: Response): Promise<void>
     const existentes = await notasDoPedido(pedidoId, ctx.nota.ambiente);
     res.status(200).json({
       pedido: {
-        id: ctx.pedido.id,
-        numero: ctx.pedido.numero || null,
-        status: ctx.pedido.status || null,
-        totalCentavos: ctx.pedido.totalCentavos || null,
-        orcamentoNumero: ctx.pedido.orcamentoNumero || null,
+        id: ctx.pedido!.id,
+        numero: ctx.pedido!.numero || null,
+        status: ctx.pedido!.status || null,
+        totalCentavos: ctx.pedido!.totalCentavos || null,
+        orcamentoNumero: ctx.pedido!.orcamentoNumero || null,
       },
       nota: ctx.nota,
       teste: ctx.teste,
@@ -347,20 +476,15 @@ export const conferirPedido = async (req: Request, res: Response): Promise<void>
 // ------------------------------------------------------------
 export const testarNota = async (req: Request, res: Response): Promise<void> => {
   try {
-    const pedidoId = String(req.body?.pedidoId || '').trim();
-    if (!pedidoId) {
-      res.status(400).json({ error: 'Informe o pedido para testar.' });
-      return;
-    }
-    const ctx = await montarContexto(pedidoId);
+    const ctx = await contextoDaRequisicao(req);
     if (!ctx) {
-      res.status(404).json({ error: 'Pedido não encontrado.' });
+      res.status(404).json({ error: 'Nota ou pedido não encontrado para testar.' });
       return;
     }
     const nota = await gravarRascunho(ctx, req, ctx.teste.erros.length ? 'rascunho' : 'testada');
     await registrarAuditoria(
       'TESTE_NFE',
-      `Teste de NF-e do pedido ${ctx.pedido.numero || pedidoId} (${ctx.nota.ambiente}): ${ctx.teste.erros.length} erro(s), ${ctx.teste.avisos.length} aviso(s).`,
+      `Teste de NF-e (${ctx.rotulo}, ${ctx.nota.ambiente}): ${ctx.teste.erros.length} erro(s), ${ctx.teste.avisos.length} aviso(s).`,
       `Nota ${nota.id} · ambiente ${ctx.nota.ambiente}`,
       usuarioDe(req)
     );
@@ -378,16 +502,12 @@ export const testarNota = async (req: Request, res: Response): Promise<void> => 
 // ------------------------------------------------------------
 export const emitirNota = async (req: Request, res: Response): Promise<void> => {
   try {
-    const pedidoId = String(req.body?.pedidoId || '').trim();
-    if (!pedidoId) {
-      res.status(400).json({ error: 'Informe o pedido para emitir.' });
-      return;
-    }
-    const ctx = await montarContexto(pedidoId);
+    const ctx = await contextoDaRequisicao(req);
     if (!ctx) {
-      res.status(404).json({ error: 'Pedido não encontrado.' });
+      res.status(404).json({ error: 'Nota ou pedido não encontrado para emitir.' });
       return;
     }
+    const pedidoId = ctx.pedido?.id || '';
     if (ctx.teste.erros.length) {
       const nota = await gravarRascunho(ctx, req, 'rascunho');
       res.status(422).json({
@@ -407,8 +527,9 @@ export const emitirNota = async (req: Request, res: Response): Promise<void> => 
     }
 
     // Trava de idempotência dentro de transação sobre o
-    // documento da tentativa.
-    const existentes = await notasDoPedido(pedidoId, ctx.nota.ambiente);
+    // documento da tentativa. Nota avulsa não tem irmãs por
+    // pedido: a trava é o status do próprio documento.
+    const existentes = pedidoId ? await notasDoPedido(pedidoId, ctx.nota.ambiente) : [];
     const ativa = existentes.find((n) => ['autorizada', 'transmitindo'].includes(n.status));
     if (ativa) {
       res.status(409).json({
@@ -497,7 +618,7 @@ export const emitirNota = async (req: Request, res: Response): Promise<void> => 
     }
     await registrarAuditoria(
       'EMISSAO_NFE',
-      `NF-e do pedido ${ctx.pedido.numero || pedidoId} (${ctx.nota.ambiente}, série ${ctx.nota.serie}) -> ${notaFinal?.status || 'transmitindo'}${notaFinal?.numero ? ` nº ${notaFinal.numero}` : ''}.`,
+      `NF-e (${ctx.rotulo}, ${ctx.nota.ambiente}, série ${ctx.nota.serie}) -> ${notaFinal?.status || 'transmitindo'}${notaFinal?.numero ? ` nº ${notaFinal.numero}` : ''}.`,
       `Nota ${rascunho.id} · ambiente ${ctx.nota.ambiente} · status ${notaFinal?.status || 'transmitindo'}`,
       usuarioDe(req)
     );
@@ -865,7 +986,9 @@ export const editarNota = async (req: Request, res: Response): Promise<void> => 
       });
       return;
     }
-    const irmas = await notasDoPedido(String(atual.pedidoId || ''), String(atual.ambiente || ''));
+    const irmas = atual.pedidoId
+      ? await notasDoPedido(String(atual.pedidoId), String(atual.ambiente || ''))
+      : [];
     if (irmas.some((n) => ['autorizada', 'transmitindo'].includes(n.status))) {
       res.status(409).json({
         error: 'Este pedido já tem NF-e autorizada ou transmitindo neste ambiente. O rascunho não precisa mais de edição.',
@@ -883,7 +1006,9 @@ export const editarNota = async (req: Request, res: Response): Promise<void> => 
     );
     // Revalida já: monta com os ajustes e grava o resultado
     // do teste (testada se passar, rascunho se tiver erro).
-    const ctx = await montarContexto(String(atual.pedidoId || ''));
+    const ctx = atual.pedidoId
+      ? await montarContexto(String(atual.pedidoId))
+      : await montarContextoAvulso({ id, ...atual }, ajustes);
     let nota: any = { id, ...atual, ajustes, status: 'rascunho', historico };
     let teste: any = null;
     if (ctx) {
@@ -892,7 +1017,7 @@ export const editarNota = async (req: Request, res: Response): Promise<void> => 
     }
     await registrarAuditoria(
       'EDICAO_NFE',
-      `Rascunho de NF-e do pedido ${atual.pedidoNumero || atual.pedidoId} editado (${atual.ambiente}).`,
+      `Rascunho de NF-e (${atual.pedidoNumero ? `pedido ${atual.pedidoNumero}` : atual.orcamentoNumero ? `orçamento ${atual.orcamentoNumero}` : 'nota avulsa'}) editado (${atual.ambiente}).`,
       `Nota ${id} · ambiente ${atual.ambiente}`,
       usuarioDe(req)
     );
@@ -932,7 +1057,7 @@ export const excluirNota = async (req: Request, res: Response): Promise<void> =>
     }
     await registrarAuditoria(
       'EXCLUSAO_NFE',
-      `Rascunho de NF-e do pedido ${atual.pedidoNumero || atual.pedidoId} excluído (${atual.ambiente}, status ${atual.status}).`,
+      `Rascunho de NF-e (${atual.pedidoNumero ? `pedido ${atual.pedidoNumero}` : 'nota avulsa'}) excluído (${atual.ambiente}, status ${atual.status}).`,
       `Nota ${id} · ambiente ${atual.ambiente} · total ${atual.totalCentavos ?? '-'} centavos`,
       usuarioDe(req)
     );
@@ -941,6 +1066,126 @@ export const excluirNota = async (req: Request, res: Response): Promise<void> =>
   } catch (error) {
     console.error('Erro ao excluir NF-e:', error);
     res.status(500).json({ error: 'Erro interno ao excluir a nota.' });
+  }
+};
+
+
+// ------------------------------------------------------------
+// Etapa 12 — Cadastrar NF-e direto no formulário (modelo
+// SG): origens para preencher sem sair do modal + criação do
+// rascunho avulso.
+// ------------------------------------------------------------
+
+// GET /api/notas-fiscais/origens — clientes cadastrados,
+// orçamentos aprovados e pedidos pagos, para os seletores
+// dentro do modal de cadastro (preenchem os campos sem sair
+// da tela).
+export const origensNota = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const [clientesSnap, orcamentosSnap, pedidosSnap] = await Promise.all([
+      db.collection('clientes').limit(300).get(),
+      db.collection('orcamentos').orderBy('criadoEm', 'desc').limit(100).get(),
+      db.collection('pedidos').orderBy('criadoEm', 'desc').limit(100).get(),
+    ]);
+    const clientes = clientesSnap.docs
+      .map((d: any) => ({ id: d.id, ...(d.data() as any) }))
+      .filter((c: any) => c.ativo !== false)
+      .map((c: any) => ({
+        id: c.id,
+        nome: c.nome || '',
+        documento: c.documento || '',
+        inscricaoEstadual: c.inscricaoEstadual || null,
+        email: c.email || null,
+        telefone: c.telefone || null,
+        endereco: c.endereco || null,
+      }))
+      .sort((a: any, b: any) => String(a.nome).localeCompare(String(b.nome)));
+    const orcamentos = orcamentosSnap.docs
+      .map((d: any) => ({ id: d.id, ...(d.data() as any) }))
+      .filter((o: any) => o.status === 'aprovado')
+      .map((o: any) => ({
+        id: o.id,
+        numero: o.numero || null,
+        clienteId: o.clienteId || null,
+        cliente: o.cliente || null,
+        itens: Array.isArray(o.itens) ? o.itens : [],
+        descontoCentavos: o.descontoCentavos || 0,
+        freteCentavos: o.frete?.valorCentavos || 0,
+        totalCentavos: o.totalCentavos || 0,
+      }));
+    const STATUS_PAGO_ORIGEM = [
+      'PAGAMENTO_CONFIRMADO',
+      'EM_PREPARO',
+      'PRONTO_RETIRADA',
+      'EM_ENTREGA',
+      'ENTREGUE',
+    ];
+    const pedidos = pedidosSnap.docs
+      .map((d: any) => ({ id: d.id, ...(d.data() as any) }))
+      .filter((p: any) => STATUS_PAGO_ORIGEM.includes(p.status) || p.orcamentoId)
+      .map((p: any) => ({
+        id: p.id,
+        numero: p.numero || null,
+        clienteId: p.clienteId || null,
+        comprador: p.comprador || null,
+        endereco: p.endereco || null,
+        itens: Array.isArray(p.itens) ? p.itens : [],
+        descontoCentavos: p.descontoCentavos || 0,
+        freteCentavos: p.freteCentavos || 0,
+        totalCentavos: p.totalCentavos || 0,
+      }));
+    res.status(200).json({ clientes, orcamentos, pedidos });
+  } catch (error) {
+    console.error('Erro ao listar origens da NF-e:', error);
+    res.status(500).json({ error: 'Erro interno ao listar clientes, orçamentos e pedidos.' });
+  }
+};
+
+// POST /api/notas-fiscais/rascunho — cria o rascunho avulso
+// que o modal de cadastro preenche. Id único por criação
+// (a referencia da Notaas é o id: nunca colide nem duplica
+// transmissão do mesmo documento; a trava é o status).
+export const criarRascunhoNota = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const ajustes = sanitizarAjustes(req.body?.ajustes);
+    const clienteId = String(req.body?.clienteId || '').trim() || null;
+    const orcamentoId = String(req.body?.orcamentoId || '').trim() || null;
+    const orcamentoNumero = String(req.body?.orcamentoNumero || '').trim() || null;
+    const pedidoOrigemId = String(req.body?.pedidoOrigemId || '').trim() || null;
+    const pedidoNumero = String(req.body?.pedidoNumero || '').trim() || null;
+    const id = `avulsa_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    const docBase: any = {
+      id,
+      pedidoId: null,
+      pedidoOrigemId,
+      pedidoNumero,
+      orcamentoId,
+      orcamentoNumero,
+      clienteId,
+      ajustes,
+      status: 'rascunho',
+      numero: null,
+      chaveAcesso: null,
+      protocolo: null,
+      criadoEm: agora(),
+      atualizadoEm: agora(),
+      historico: [
+        entradaHistorico('CRIACAO', 'Rascunho criado pelo Cadastrar NF-e (preenchimento manual).', req),
+      ],
+    };
+    await db.collection(COLECAO).doc(id).set(docBase);
+    const ctx = await montarContextoAvulso(docBase, ajustes);
+    const nota = await gravarRascunho(ctx, req, ctx.teste.erros.length ? 'rascunho' : 'testada');
+    await registrarAuditoria(
+      'CRIACAO_NFE',
+      `Rascunho de NF-e criado (${ctx.rotulo}, ${ctx.nota.ambiente}).`,
+      `Nota ${id} · ambiente ${ctx.nota.ambiente}`,
+      usuarioDe(req)
+    );
+    res.status(201).json({ nota: resumoNota(nota), montada: ctx.nota, teste: ctx.teste });
+  } catch (error) {
+    console.error('Erro ao criar rascunho de NF-e:', error);
+    res.status(500).json({ error: 'Erro interno ao criar o rascunho da nota.' });
   }
 };
 
