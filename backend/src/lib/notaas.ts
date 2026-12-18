@@ -1,3 +1,19 @@
+// CORREÇÃO Etapa 21 (18/12/2026): retransmissão em
+// homologação retornou HTTP 400 "Validação de regras
+// fiscais: intermediador (ou infIntermed) deve ser um objeto
+// contendo cnpj e idCadIntTran; pagamentos: deve conter pelo
+// menos 1 forma de pagamento". Ou seja: `intermediador` não
+// aceita o indicador indIntermed em texto ('0'/'1' da tela)
+// — sem intermediador, omitir; com, objeto {cnpj só dígitos,
+// idCadIntTran}. E o pagamento é `pagamentos: [...]` na raiz
+// (o antigo `pagamento.formas` era ignorado). A doc pública
+// (docs.notaas.com.br/endpoints) não detalha o schema da
+// NF-e; os nomes dentro de pagamentos seguem o padrão
+// amigável + canônico SEFAZ (tPag/vPag/indPag/xPag) das
+// Etapas 18/19. Os vizinhos presencaComprador ('2'),
+// consumidorFinal (boolean), finalidade ('1'),
+// naturezaOperacao (texto) e frete{modalidade,valor} NÃO
+// foram apontados nesse 400 — mantidos como estão.
 // CORREÇÃO Etapa 18 (18/12/2026): o schema real de
 // POST /nfe/emitir espera `dest` e `items` na raiz — a
 // retransmissão em homologação respondeu HTTP 400 "Campos
@@ -237,14 +253,25 @@ export interface PayloadEmissaoNfe {
     cofins: { cst: string };
   }>;
   frete?: { modalidade: string; valor: number }; // AJUSTE-3
-  pagamento: { formas: Array<{ meio: string; valor: number }> };
+  // Etapa 21: array obrigatório, pelo menos 1 forma.
+  pagamentos: Array<{
+    indPag: string; // 0 à vista, 1 a prazo
+    indicadorPagamento: string;
+    tPag: string; // meio de pagamento (17 Pix, 01 dinheiro...)
+    meioPagamento: string;
+    formaPagamento: string;
+    valor: number; // total da NF-e
+    vPag: number;
+    xPag?: string; // descrição, obrigatória se tPag = 99
+    descricao?: string;
+  }>
   informacoesAdicionais?: string;
   // Etapa 13 — 8 etapas do SG (AJUSTE-8, só quando preenchidos)
   tipoOperacao?: string;
   dataSaidaEntrada?: string;
   tipoImpressaoDanfe?: string;
   processoEmissao?: string;
-  intermediador?: string;
+  intermediador?: { cnpj: string; idCadIntTran: string }; // Etapa 21: objeto ou omitido
   contingencia?: string;
   documentoReferenciado?: { tipo?: string; chave?: string; numero?: string };
   transporte?: {
