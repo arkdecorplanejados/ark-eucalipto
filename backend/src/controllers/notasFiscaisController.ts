@@ -911,7 +911,7 @@ export const documentoNota = async (req: Request, res: Response): Promise<void> 
       });
       return;
     }
-    const documento = await baixarDocumentoNotaas(atual.notaasInvoiceId || id, tipo);
+    const documento = await baixarDocumentoNotaas(atual.notaasInvoiceId || id, tipo, atual.chaveAcesso || null);
     if (!documento.ok) {
       res.status(502).json({ error: documento.erro || 'Documento indisponível na Notaas.' });
       return;
