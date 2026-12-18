@@ -54,6 +54,16 @@
 //    nomes mais comuns; sem NOTAAS_WEBHOOK_SECRET o webhook
 //    é tratado só como ping e o estado é reconsultado aqui
 //    (payload nunca é fonte de verdade).
+//  AJUSTE-8 (Etapa 13): blocos das 8 etapas do SG —
+//    tipoOperacao/dataSaidaEntrada/tipoImpressaoDanfe/
+//    processoEmissao/intermediador/contingencia/
+//    documentoReferenciado, transporte{transportadora,rntrc,
+//    placa,ufPlaca,valores}, volumes[], cobranca{fatura,
+//    duplicatas}, localEntrega, autorizadosXml e
+//    informacoesFisco seguem os nomes do layout NF-e/SEFAZ;
+//    a doc pública da Notaas não os confirma. Só são enviados
+//    quando preenchidos. RTC e agro não são enviados (sem
+//    campo correspondente confirmado).
 //  AJUSTE-7: header de autenticação — a doc cita tanto
 //    `Authorization: Bearer` quanto `x-api-key`; enviamos os
 //    dois com a mesma chave de projeto (ntaas_...).
@@ -179,6 +189,60 @@ export interface PayloadEmissaoNfe {
   frete?: { modalidade: string; valor: number }; // AJUSTE-3
   pagamento: { formas: Array<{ meio: string; valor: number }> };
   informacoesAdicionais?: string;
+  // Etapa 13 — 8 etapas do SG (AJUSTE-8, só quando preenchidos)
+  tipoOperacao?: string;
+  dataSaidaEntrada?: string;
+  tipoImpressaoDanfe?: string;
+  processoEmissao?: string;
+  intermediador?: string;
+  contingencia?: string;
+  documentoReferenciado?: { tipo?: string; chave?: string; numero?: string };
+  transporte?: {
+    transportadora?: {
+      nome: string;
+      cpfCnpj?: string;
+      inscricaoEstadual?: string;
+      endereco?: string;
+      cidade?: string;
+      uf?: string;
+    };
+    rntrc?: string;
+    placa?: string;
+    ufPlaca?: string;
+    valorServico?: number;
+    valorPedagio?: number;
+  };
+  volumes?: Array<{
+    quantidade?: number;
+    especie?: string;
+    marca?: string;
+    numeracao?: string;
+    pesoBruto?: number;
+    pesoLiquido?: number;
+  }>;
+  cobranca?: {
+    fatura?: {
+      numero?: string;
+      valorOriginal: number;
+      desconto?: number;
+      valorLiquido: number;
+    };
+    duplicatas: Array<{ numero: string; vencimento?: string; valor: number }>;
+  };
+  localEntrega?: {
+    cpfCnpj?: string;
+    nome?: string;
+    logradouro: string;
+    numero: string;
+    complemento?: string;
+    bairro: string;
+    codigoMunicipio?: string;
+    cidade: string;
+    uf: string;
+    cep: string;
+  };
+  autorizadosXml?: string[];
+  informacoesFisco?: string;
 }
 
 export function emitirNfeNotaas(payload: PayloadEmissaoNfe): Promise<ResultadoNotaas> {
