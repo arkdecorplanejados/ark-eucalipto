@@ -11,6 +11,8 @@
 //  POST /api/notas-fiscais/:id/cancelar     { justificativa }
 //  POST /api/notas-fiscais/:id/carta-correcao { texto }
 //  POST /api/notas-fiscais/:id/reenviar     { canal }
+//  PATCH /api/notas-fiscais/:id/editar      { ajustes } (Etapa 5)
+//  DELETE /api/notas-fiscais/:id            excluir rascunho (Etapa 5)
 //  POST /api/notas-fiscais/webhook/notaas   (público, assinado)
 //
 // Coleção `notas_fiscais`: um documento por TENTATIVA, com id
@@ -37,10 +39,12 @@ import {
   fiscalProdutoPadrao,
 } from '../lib/fiscal.js';
 import {
+  aplicarAjustesNota,
   montarNotaDoPedido,
   payloadNotaas,
   testarNotaMontada,
   traduzirMotivoSefaz,
+  AjustesNota,
   NotaMontada,
 } from '../lib/notaFiscal.js';
 import {
@@ -99,6 +103,9 @@ interface ContextoNota {
   empresaConfigurada: boolean;
   nota: NotaMontada;
   teste: { erros: string[]; avisos: string[] };
+  // Ajustes manuais do rascunho (Etapa 5), reaplicados em
+  // toda montagem para a edição não se perder no Testar/Emitir.
+  ajustes: AjustesNota | null;
 }
 
 async function montarContexto(pedidoId: string): Promise<ContextoNota | null> {
@@ -116,15 +123,34 @@ async function montarContexto(pedidoId: string): Promise<ContextoNota | null> {
     carregarEmpresa(),
     carregarFiscais(),
   ]);
-  const nota = montarNotaDoPedido(pedido, cliente, empresa, fiscais);
+  const montada = montarNotaDoPedido(pedido, cliente, empresa, fiscais);
+  // Etapa 5: se o rascunho (ou a última rejeitada) deste
+  // pedido neste ambiente foi editado à mão, reaplica os
+  // ajustes sobre a nota montada antes de testar/transmitir.
+  const existentes = await notasDoPedido(pedidoId, montada.ambiente);
+  const comAjustes = [...existentes]
+    .reverse()
+    .find(
+      (n) =>
+        ['rascunho', 'testada', 'rejeitada'].includes(n.status) &&
+        n.ajustes &&
+        typeof n.ajustes === 'object'
+    );
+  const ajustes: AjustesNota | null = comAjustes?.ajustes || null;
+  const nota = aplicarAjustesNota(montada, ajustes);
   const teste = testarNotaMontada(nota, pedido, empresa);
+  if (ajustes) {
+    teste.avisos.push(
+      'Nota com ajustes manuais (botão Editar): confira destinatário, itens e valores — eles diferem do pedido original.'
+    );
+  }
   if (!configurada) {
     teste.avisos.push('Configuração fiscal da empresa ainda não salva na tela Fiscal — usando o padrão do SG. Salve lá antes de emitir em produção.');
   }
   if (!notaasConfigurada()) {
     teste.avisos.push('Chave da Notaas ainda não configurada no servidor (NOTAAS_API_KEY no Render): o teste funciona, mas transmitir fica bloqueado até configurar.');
   }
-  return { pedido, cliente, empresa, empresaConfigurada: configurada, nota, teste };
+  return { pedido, cliente, empresa, empresaConfigurada: configurada, nota, teste, ajustes };
 }
 
 async function notasDoPedido(pedidoId: string, ambiente: string): Promise<any[]> {
@@ -182,6 +208,8 @@ async function gravarRascunho(
     protocolo: base.protocolo ?? null,
     status,
     naturezaTipo: ctx.nota.naturezaTipo,
+    ajustes: ctx.ajustes ?? base.ajustes ?? null,
+    editadoManualmente: Boolean(ctx.ajustes ?? base.ajustes),
     destinatario: ctx.nota.destinatario,
     itens: ctx.nota.itens,
     subtotalCentavos: ctx.nota.subtotalCentavos,
@@ -738,6 +766,180 @@ export const reenviarNota = async (req: Request, res: Response): Promise<void> =
   } catch (error) {
     console.error('Erro ao reenviar NF-e:', error);
     res.status(500).json({ error: 'Erro interno ao reenviar a nota.' });
+  }
+};
+
+
+// ------------------------------------------------------------
+// Etapa 5 — ações da nota no painel, padrão SG:
+// editar e excluir só rascunho/testada/rejeitada nunca
+// autorizada. Nota autorizada nunca edita nem exclui
+// (só cancela ou carta de correção, dentro das regras).
+// ------------------------------------------------------------
+const STATUS_EDITAVEL = ['rascunho', 'testada', 'rejeitada'];
+
+// Aceita só os campos editáveis, com tetos de tamanho; o
+// resto do corpo é ignorado (nada de status/chave/numero
+// vindos do cliente).
+function sanitizarAjustes(bruto: any): AjustesNota {
+  const fonte = bruto && typeof bruto === 'object' ? bruto : {};
+  const ajustes: AjustesNota = {};
+  if (
+    fonte.naturezaTipo === 'VENDA_CONTRIBUINTE' ||
+    fonte.naturezaTipo === 'VENDA_USUARIO_FINAL'
+  ) {
+    ajustes.naturezaTipo = fonte.naturezaTipo;
+  }
+  const dest = fonte.destinatario;
+  if (dest && typeof dest === 'object') {
+    const limpo: NonNullable<AjustesNota['destinatario']> = {};
+    if (dest.nome !== undefined) limpo.nome = String(dest.nome || '').slice(0, 120);
+    if (dest.documento !== undefined) limpo.documento = String(dest.documento || '').slice(0, 20);
+    if (dest.inscricaoEstadual !== undefined) {
+      limpo.inscricaoEstadual = dest.inscricaoEstadual
+        ? String(dest.inscricaoEstadual).slice(0, 20)
+        : null;
+    }
+    if (dest.email !== undefined) limpo.email = dest.email ? String(dest.email).slice(0, 120) : null;
+    if (dest.telefone !== undefined) {
+      limpo.telefone = dest.telefone ? String(dest.telefone).slice(0, 20) : null;
+    }
+    const end = dest.endereco;
+    if (end && typeof end === 'object') {
+      limpo.endereco = {
+        logradouro: String(end.logradouro || '').slice(0, 120),
+        numero: String(end.numero || '').slice(0, 20),
+        complemento: String(end.complemento || '').slice(0, 60),
+        bairro: String(end.bairro || '').slice(0, 60),
+        cidade: String(end.cidade || '').slice(0, 60),
+        uf: String(end.uf || '').slice(0, 2),
+        cep: String(end.cep || '').slice(0, 12),
+        codigoIbge: String(end.codigoIbge || '').slice(0, 10),
+      };
+    }
+    ajustes.destinatario = limpo;
+  }
+  if (Array.isArray(fonte.itens)) {
+    ajustes.itens = fonte.itens.slice(0, 100).map((item: any) => ({
+      descricao: item?.descricao !== undefined ? String(item.descricao || '').slice(0, 120) : undefined,
+      cfop: item?.cfop !== undefined ? String(item.cfop || '').slice(0, 4) : undefined,
+      quantidade: item?.quantidade !== undefined ? Number(item.quantidade) || 0 : undefined,
+      precoCentavos:
+        item?.precoCentavos !== undefined
+          ? Math.max(0, Math.round(Number(item.precoCentavos) || 0))
+          : undefined,
+    }));
+  }
+  if (fonte.descontoCentavos !== undefined) {
+    ajustes.descontoCentavos = Math.max(0, Math.round(Number(fonte.descontoCentavos) || 0));
+  }
+  if (fonte.freteCentavos !== undefined) {
+    ajustes.freteCentavos = Math.max(0, Math.round(Number(fonte.freteCentavos) || 0));
+  }
+  if (fonte.informacoesAdicionais !== undefined) {
+    ajustes.informacoesAdicionais = String(fonte.informacoesAdicionais || '').slice(0, 500);
+  }
+  return ajustes;
+}
+
+// PATCH /api/notas-fiscais/:id/editar — grava os ajustes,
+// volta para rascunho e revalida com o mesmo teste do botão
+// Testar. Transmitir depois usa a nota editada.
+export const editarNota = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const id = paramTexto(req.params.id);
+    const ref = db.collection(COLECAO).doc(id);
+    const snap = await ref.get();
+    if (!snap.exists) {
+      res.status(404).json({ error: 'Nota não encontrada.' });
+      return;
+    }
+    const atual: any = snap.data();
+    if (!STATUS_EDITAVEL.includes(atual.status)) {
+      res.status(422).json({
+        error:
+          atual.status === 'autorizada'
+            ? 'NF-e autorizada não se edita. Para corrigir, use carta de correção ou cancele dentro do prazo.'
+            : 'Esta nota não pode ser editada neste status.',
+      });
+      return;
+    }
+    const irmas = await notasDoPedido(String(atual.pedidoId || ''), String(atual.ambiente || ''));
+    if (irmas.some((n) => ['autorizada', 'transmitindo'].includes(n.status))) {
+      res.status(409).json({
+        error: 'Este pedido já tem NF-e autorizada ou transmitindo neste ambiente. O rascunho não precisa mais de edição.',
+      });
+      return;
+    }
+    const ajustes = sanitizarAjustes(req.body?.ajustes);
+    const historico = [
+      ...(Array.isArray(atual.historico) ? atual.historico : []),
+      entradaHistorico('EDICAO', 'Rascunho editado manualmente no painel.', req),
+    ];
+    await ref.set(
+      { ajustes, editadoManualmente: true, status: 'rascunho', historico, atualizadoEm: agora() },
+      { merge: true }
+    );
+    // Revalida já: monta com os ajustes e grava o resultado
+    // do teste (testada se passar, rascunho se tiver erro).
+    const ctx = await montarContexto(String(atual.pedidoId || ''));
+    let nota: any = { id, ...atual, ajustes, status: 'rascunho', historico };
+    let teste: any = null;
+    if (ctx) {
+      teste = ctx.teste;
+      nota = await gravarRascunho(ctx, req, ctx.teste.erros.length ? 'rascunho' : 'testada');
+    }
+    await registrarAuditoria(
+      'EDICAO_NFE',
+      `Rascunho de NF-e do pedido ${atual.pedidoNumero || atual.pedidoId} editado (${atual.ambiente}).`,
+      `Nota ${id} · ambiente ${atual.ambiente}`,
+      usuarioDe(req)
+    );
+    res.status(200).json({ nota: resumoNota(nota), teste, montada: ctx?.nota || null });
+  } catch (error) {
+    console.error('Erro ao editar NF-e:', error);
+    res.status(500).json({ error: 'Erro interno ao editar a nota.' });
+  }
+};
+
+// DELETE /api/notas-fiscais/:id — exclui só rascunho/testada
+// e rejeitada NUNCA transmitida (sem invoice/chave/protocolo
+// e sem tentativa de emissão no histórico). Autorizada,
+// transmitindo e cancelada ficam como registro fiscal.
+export const excluirNota = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const id = paramTexto(req.params.id);
+    const ref = db.collection(COLECAO).doc(id);
+    const snap = await ref.get();
+    if (!snap.exists) {
+      res.status(404).json({ error: 'Nota não encontrada.' });
+      return;
+    }
+    const atual: any = snap.data();
+    const jaTransmitiu =
+      Boolean(atual.notaasInvoiceId || atual.chaveAcesso || atual.protocolo || atual.numero) ||
+      (Array.isArray(atual.historico) &&
+        atual.historico.some((h: any) => h?.tipo === 'EMISSAO'));
+    if (!STATUS_EDITAVEL.includes(atual.status) || jaTransmitiu) {
+      res.status(422).json({
+        error:
+          atual.status === 'autorizada'
+            ? 'NF-e autorizada não se exclui. Se foi emitida errada, cancele dentro do prazo legal.'
+            : 'Esta nota já foi transmitida ou está em andamento e fica como registro. Só exclui rascunho nunca transmitido.',
+      });
+      return;
+    }
+    await registrarAuditoria(
+      'EXCLUSAO_NFE',
+      `Rascunho de NF-e do pedido ${atual.pedidoNumero || atual.pedidoId} excluído (${atual.ambiente}, status ${atual.status}).`,
+      `Nota ${id} · ambiente ${atual.ambiente} · total ${atual.totalCentavos ?? '-'} centavos`,
+      usuarioDe(req)
+    );
+    await ref.delete();
+    res.status(200).json({ excluida: true, id });
+  } catch (error) {
+    console.error('Erro ao excluir NF-e:', error);
+    res.status(500).json({ error: 'Erro interno ao excluir a nota.' });
   }
 };
 
