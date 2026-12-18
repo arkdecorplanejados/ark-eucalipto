@@ -1,3 +1,16 @@
+// Etapa 26 (18/12/2026): sincronização pós-autorização/
+// cancelamento. Prova em produção: NF-e nº 2 série 4
+// AUTORIZADA (SEFAZ 100) e cancelamento registrado na Notaas
+// (2ª tentativa: HTTP 422 "Status atual: cancelled"), mas o
+// painel seguia "Autorizada" e sem botões DANFE/XML. Causas:
+// (1) aplicarEstado testava cStatAutorizada ANTES do
+// cancelamento — o consolidado mantém fiscal.cStat=100 (a
+// autorização) mesmo com status="cancelled"/evento 110111, e
+// o 100 vencia; (2) lerEstadoNota só lia links na raiz com
+// poucos apelidos — a resposta real pode aninhar em
+// data/nota/documentos/links. Agora: leitura profunda
+// (wrappers, fiscal, eventos[], links/documentos) e
+// download autenticado de DANFE/XML como reserva.
 // Etapa 25 (18/12/2026): cancelamento de NF-e autorizada
 // confirmado/completado para a prova gerar-e-cancelar em
 // produção. Rota: POST /emitidas/nfe/invoices/{id}/eventos
@@ -455,6 +468,13 @@ export interface EstadoNotaNotaas {
   protocoloCancelamento: string | null;
   canceladaEm: string | null;
   statusNotaas: string | null;
+  // Etapa 26: cancelamento conclusivo por qualquer sinal
+  // (status cancelled, cStat 101/151/155 ou evento 110111
+  // registrado) — vence o cStat 100 da autorização, que o
+  // consolidado mantém mesmo depois de cancelar.
+  cancelada: boolean;
+  cStatCancelamento: string | null;
+  justificativaCancelamento: string | null;
 }
 
 const textoOuNull = (v: unknown): string | null => {
@@ -462,25 +482,210 @@ const textoOuNull = (v: unknown): string | null => {
   return t ? t : null;
 };
 
+const ehObjeto = (v: unknown): v is Record<string, any> =>
+  Boolean(v) && typeof v === 'object' && !Array.isArray(v);
+
+// Etapa 26: a resposta real pode vir embrulhada
+// ({data:{...}}, {nota:{...}}, {invoice:{...}}) ou com os
+// documentos aninhados (links/documentos/arquivos/urls).
+// Coleta os objetos candidatos em ordem de preferência.
+function objetosCandidatos(dados: any): Record<string, any>[] {
+  const lista: Record<string, any>[] = [];
+  const visitar = (v: any, profundidade: number) => {
+    if (!ehObjeto(v) || profundidade > 3 || lista.includes(v)) return;
+    lista.push(v);
+    for (const chave of [
+      'data', 'nota', 'invoice', 'resultado', 'documentos',
+      'documents', 'links', 'arquivos', 'urls', 'downloads',
+      'fiscal',
+    ]) {
+      if (ehObjeto(v[chave])) visitar(v[chave], profundidade + 1);
+    }
+  };
+  visitar(dados, 0);
+  return lista;
+}
+
+function primeiroTexto(
+  objetos: Record<string, any>[],
+  chaves: string[]
+): string | null {
+  for (const obj of objetos) {
+    for (const chave of chaves) {
+      const valor = textoOuNull(obj[chave]);
+      if (valor) return valor;
+    }
+  }
+  return null;
+}
+
+// URL de documento: aceita absoluta http(s) ou caminho da
+// própria API ("/api/v1/..."), absolutizado na origem da
+// Notaas. Qualquer outra coisa (texto, nome de arquivo) não
+// vira link quebrado na tela.
+function urlDocumento(valor: string | null): string | null {
+  if (!valor) return null;
+  if (/^https?:\/\//i.test(valor)) return valor;
+  if (valor.startsWith('/')) {
+    try {
+      return `${new URL(BASE_URL).origin}${valor}`;
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
 export function lerEstadoNota(dados: any): EstadoNotaNotaas {
-  const d = dados && typeof dados === 'object' ? dados : {};
-  const fiscal = d.fiscal && typeof d.fiscal === 'object' ? d.fiscal : {};
+  const objetos = objetosCandidatos(dados);
+  const raiz = objetos[0] || {};
+  const fiscal = ehObjeto(raiz.fiscal) ? raiz.fiscal : {};
+
+  // Eventos do consolidado (blog oficial Notaas): array
+  // eventos[] com tpEvento/cStat/nProt/dhRegEvento/detEvento.
+  // Cancelamento = evento 110111 registrado (cStat 135
+  // "evento registrado" ou 101/151/155 do cancelamento).
+  const eventos: any[] = Array.isArray(raiz.eventos)
+    ? raiz.eventos
+    : Array.isArray((dados as any)?.eventos)
+      ? (dados as any).eventos
+      : [];
+  const eventoCancelamento = [...eventos]
+    .reverse()
+    .find(
+      (e) =>
+        ehObjeto(e) &&
+        String(e.tpEvento || '') === '110111' &&
+        (e.registered === true ||
+          ['101', '135', '151', '155'].includes(String(e.cStat || '')))
+    );
+
+  const statusNotaas = primeiroTexto(objetos, [
+    'status', 'situacao', 'estado', 'state', 'statusNotaas',
+  ])?.toLowerCase() || null;
+  const cStat = primeiroTexto(objetos, ['cStat', 'codigoStatus']);
+  const cStatCancelamento =
+    textoOuNull(eventoCancelamento?.cStat) ||
+    (cStatCancelada(cStat) ? cStat : null);
+  const cancelada =
+    statusNotaas === 'cancelled' ||
+    statusNotaas === 'cancelada' ||
+    statusNotaas === 'cancelado' ||
+    cStatCancelada(cStat) ||
+    Boolean(eventoCancelamento);
+
+  const xmlInline = primeiroTexto(objetos, ['xmlAutorizado', 'xml_autorizado', 'xml']);
   return {
-    invoiceId: textoOuNull(d.invoiceId || d.id),
-    serie: textoOuNull(d.serie),
-    numero: textoOuNull(d.numero),
-    chaveAcesso: textoOuNull(d.chaveAcesso || d.chave),
-    protocolo: textoOuNull(d.protocolo || d.nProt || d.protocoloAutorizacao),
-    cStat: textoOuNull(fiscal.cStat || d.cStat),
-    xMotivo: textoOuNull(fiscal.xMotivo || d.xMotivo),
-    xmlUrl: textoOuNull(d.xmlUrl || d.urlXml || d.linkXml || d.xml_url),
-    danfeUrl: textoOuNull(d.danfeUrl || d.pdfUrl || d.urlPdf || d.linkPdf || d.danfe_url),
-    xml: typeof d.xml === 'string' && d.xml.includes('<') ? d.xml : null,
-    protocoloCancelamento: textoOuNull(
-      d.cancelProt || d.protocoloCancelamento || d.cancelProtocol || fiscal.cancelProt
+    invoiceId: primeiroTexto(objetos, ['invoiceId', 'id']),
+    serie: primeiroTexto(objetos, ['serie']),
+    numero: primeiroTexto(objetos, ['numero', 'numeroNfe', 'nNF']),
+    chaveAcesso: primeiroTexto(objetos, ['chaveAcesso', 'chave', 'chNFe']),
+    protocolo: primeiroTexto(objetos, [
+      'protocolo', 'nProt', 'protocoloAutorizacao', 'dhRecbtoProtocolo',
+    ]),
+    cStat,
+    xMotivo: primeiroTexto(objetos, ['xMotivo', 'motivo', 'mensagem']),
+    xmlUrl: urlDocumento(
+      primeiroTexto(objetos, [
+        'xmlUrl', 'urlXml', 'linkXml', 'xml_url', 'urlXmlAutorizado',
+        'xml', 'cancelXmlUrl',
+      ])
     ),
-    canceladaEm: textoOuNull(d.cancelledAt || d.canceladaEm || d.dhCancelamento),
-    statusNotaas: textoOuNull(d.status),
+    danfeUrl: urlDocumento(
+      primeiroTexto(objetos, [
+        'danfeUrl', 'pdfUrl', 'urlPdf', 'linkPdf', 'linkDanfe',
+        'danfe_url', 'pdf_url', 'urlDanfe', 'danfe', 'pdf',
+      ])
+    ),
+    xml: xmlInline && xmlInline.includes('<') ? xmlInline : null,
+    protocoloCancelamento:
+      primeiroTexto(objetos, [
+        'cancelProt', 'protocoloCancelamento', 'cancelProtocol',
+      ]) || textoOuNull(eventoCancelamento?.nProt),
+    canceladaEm:
+      primeiroTexto(objetos, ['cancelledAt', 'canceladaEm', 'dhCancelamento']) ||
+      textoOuNull(eventoCancelamento?.dhRegEvento),
+    statusNotaas,
+    cancelada,
+    cStatCancelamento,
+    justificativaCancelamento:
+      primeiroTexto(objetos, ['justificativaCancelamento', 'justificativa']) ||
+      textoOuNull(eventoCancelamento?.detEvento?.xJust),
+  };
+}
+
+// ---------- Download DANFE/XML (Etapa 26) ----------
+// A doc pública confirma o padrão de download autenticado
+// com redirect 302 para CDN em /invoices/{id}/pdf|xml
+// (NFS-e) e /emitidas/{tipo}/invoices/{id}/eventos/{id}/xml
+// + /recebidas/{tipo}/{chave}/pdf|xml (blog oficial). Para a
+// NF-e emitida tentamos, nesta ordem, as rotas do mesmo
+// padrão; a primeira que responder 200/302 entrega o
+// documento. Sem chute silencioso: se nenhuma responder,
+// o erro lista o HTTP de cada tentativa.
+export interface DocumentoNotaas {
+  ok: boolean;
+  url: string | null; // redirect CDN descoberto (link público)
+  conteudoBase64: string | null;
+  contentType: string | null;
+  erro?: string;
+}
+
+export async function baixarDocumentoNotaas(
+  invoiceIdOuReferencia: string,
+  tipo: 'danfe' | 'xml'
+): Promise<DocumentoNotaas> {
+  const chave = process.env.NOTAAS_API_KEY;
+  if (!chave) {
+    return {
+      ok: false, url: null, conteudoBase64: null, contentType: null,
+      erro: 'API fiscal não configurada: falta a variável NOTAAS_API_KEY no servidor (Render).',
+    };
+  }
+  const id = encodeURIComponent(invoiceIdOuReferencia);
+  const extensao = tipo === 'danfe' ? 'pdf' : 'xml';
+  const caminhos = [
+    `/emitidas/nfe/invoices/${id}/${extensao}`,
+    `/invoices/${id}/${extensao}`,
+  ];
+  const tentativas: string[] = [];
+  for (const caminho of caminhos) {
+    try {
+      const resposta = await fetch(`${BASE_URL}${caminho}`, {
+        method: 'GET',
+        headers: { 'x-api-key': chave, 'User-Agent': 'ark-eucalipto-backend/1.0' },
+        redirect: 'manual',
+        signal: AbortSignal.timeout(45000),
+      });
+      const location = resposta.headers.get('location');
+      if ([301, 302, 303, 307, 308].includes(resposta.status) && location) {
+        const url = urlDocumento(location) || location;
+        return { ok: true, url, conteudoBase64: null, contentType: null };
+      }
+      if (resposta.ok) {
+        const buffer = Buffer.from(await resposta.arrayBuffer());
+        // JSON de erro disfarçado de 200 não é documento.
+        const tipoConteudo = resposta.headers.get('content-type') || '';
+        if (tipoConteudo.includes('application/json')) {
+          tentativas.push(`${caminho} -> 200 JSON`);
+          continue;
+        }
+        return {
+          ok: true,
+          url: null,
+          conteudoBase64: buffer.toString('base64'),
+          contentType: tipoConteudo || (tipo === 'danfe' ? 'application/pdf' : 'application/xml'),
+        };
+      }
+      tentativas.push(`${caminho} -> HTTP ${resposta.status}`);
+    } catch (erro: any) {
+      const causa = erro?.cause?.code || erro?.code || erro?.name || 'rede';
+      tentativas.push(`${caminho} -> ${causa}`);
+    }
+  }
+  return {
+    ok: false, url: null, conteudoBase64: null, contentType: null,
+    erro: `A Notaas não entregou o ${tipo === 'danfe' ? 'DANFE' : 'XML'} (${tentativas.join('; ')}).`,
   };
 }
 
