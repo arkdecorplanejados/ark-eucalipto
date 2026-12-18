@@ -614,15 +614,25 @@ export function lerEstadoNota(dados: any): EstadoNotaNotaas {
   };
 }
 
-// ---------- Download DANFE/XML (Etapa 26) ----------
-// A doc pública confirma o padrão de download autenticado
-// com redirect 302 para CDN em /invoices/{id}/pdf|xml
-// (NFS-e) e /emitidas/{tipo}/invoices/{id}/eventos/{id}/xml
-// + /recebidas/{tipo}/{chave}/pdf|xml (blog oficial). Para a
-// NF-e emitida tentamos, nesta ordem, as rotas do mesmo
-// padrão; a primeira que responder 200/302 entrega o
-// documento. Sem chute silencioso: se nenhuma responder,
-// o erro lista o HTTP de cada tentativa.
+// ---------- Download DANFE/XML (Etapas 26/27) ----------
+// Pesquisa 18/12/2026 (docs.notaas.com.br/endpoints,
+// /eventos, /recebidas, llms-full.txt e blog oficial): NÃO
+// há rota documentada de DANFE/XML para NF-e emitida.
+// O que a doc confirma:
+//  - GET /invoices/{id}/status devolve pdfUrl/xmlUrl
+//    públicos (CDN documents.notaas.com.br/pdf|xml/{id}.ext)
+//    quando documentsCached=true, e cancelXmlUrl na
+//    cancelada; GET /invoices/{id}/pdf|xml autenticado com
+//    redirect 302 (seção NFS-e — na NF-e nº 2 série 4
+//    respondeu 404, idem /emitidas/nfe/invoices/{id}/pdf|xml).
+//  - GET /recebidas/nfe/{chave}/pdf|xml gera DANFE/XML pela
+//    chave (notas recebidas; a prova foi emitida para a
+//    própria Ark, então pode constar como recebida).
+// Ordem das tentativas: links do status/consolidado ->
+// padrão CDN documentado -> recebidas pela chave ->
+// /nfe/invoices/{id}/ext -> rotas que deram 404 (últimas,
+// caso a Notaas as libere). Conteúdo é validado (%PDF/<)
+// para um 200 errado não virar arquivo quebrado.
 export interface DocumentoNotaas {
   ok: boolean;
   url: string | null; // redirect CDN descoberto (link público)
@@ -631,9 +641,16 @@ export interface DocumentoNotaas {
   erro?: string;
 }
 
+function conteudoValido(buffer: Buffer, tipo: 'danfe' | 'xml'): boolean {
+  if (!buffer.length) return false;
+  const inicio = buffer.subarray(0, 5).toString('utf8');
+  return tipo === 'danfe' ? inicio.startsWith('%PDF') : inicio.trimStart().startsWith('<');
+}
+
 export async function baixarDocumentoNotaas(
   invoiceIdOuReferencia: string,
-  tipo: 'danfe' | 'xml'
+  tipo: 'danfe' | 'xml',
+  chaveAcesso?: string | null
 ): Promise<DocumentoNotaas> {
   const chave = process.env.NOTAAS_API_KEY;
   if (!chave) {
@@ -644,14 +661,11 @@ export async function baixarDocumentoNotaas(
   }
   const id = encodeURIComponent(invoiceIdOuReferencia);
   const extensao = tipo === 'danfe' ? 'pdf' : 'xml';
-  const caminhos = [
-    `/emitidas/nfe/invoices/${id}/${extensao}`,
-    `/invoices/${id}/${extensao}`,
-  ];
   const tentativas: string[] = [];
-  for (const caminho of caminhos) {
+
+  const tentarUrl = async (url: string, rotulo: string): Promise<DocumentoNotaas | null> => {
     try {
-      const resposta = await fetch(`${BASE_URL}${caminho}`, {
+      const resposta = await fetch(url, {
         method: 'GET',
         headers: { 'x-api-key': chave, 'User-Agent': 'ark-eucalipto-backend/1.0' },
         redirect: 'manual',
@@ -659,29 +673,78 @@ export async function baixarDocumentoNotaas(
       });
       const location = resposta.headers.get('location');
       if ([301, 302, 303, 307, 308].includes(resposta.status) && location) {
-        const url = urlDocumento(location) || location;
-        return { ok: true, url, conteudoBase64: null, contentType: null };
+        return { ok: true, url: urlDocumento(location) || location, conteudoBase64: null, contentType: null };
       }
       if (resposta.ok) {
-        const buffer = Buffer.from(await resposta.arrayBuffer());
-        // JSON de erro disfarçado de 200 não é documento.
         const tipoConteudo = resposta.headers.get('content-type') || '';
+        const buffer = Buffer.from(await resposta.arrayBuffer());
         if (tipoConteudo.includes('application/json')) {
-          tentativas.push(`${caminho} -> 200 JSON`);
-          continue;
+          // Envelope JSON pode trazer a URL do documento.
+          try {
+            const dados = JSON.parse(buffer.toString('utf8'));
+            const estado = lerEstadoNota(dados);
+            const link = tipo === 'danfe' ? estado.danfeUrl : estado.xmlUrl;
+            if (link) return { ok: true, url: link, conteudoBase64: null, contentType: null };
+          } catch { /* segue como tentativa falha */ }
+          tentativas.push(`${rotulo} -> 200 JSON sem link`);
+          return null;
+        }
+        if (!conteudoValido(buffer, tipo)) {
+          tentativas.push(`${rotulo} -> 200 conteúdo inválido`);
+          return null;
         }
         return {
-          ok: true,
-          url: null,
+          ok: true, url: null,
           conteudoBase64: buffer.toString('base64'),
           contentType: tipoConteudo || (tipo === 'danfe' ? 'application/pdf' : 'application/xml'),
         };
       }
-      tentativas.push(`${caminho} -> HTTP ${resposta.status}`);
+      tentativas.push(`${rotulo} -> HTTP ${resposta.status}`);
     } catch (erro: any) {
       const causa = erro?.cause?.code || erro?.code || erro?.name || 'rede';
-      tentativas.push(`${caminho} -> ${causa}`);
+      tentativas.push(`${rotulo} -> ${causa}`);
     }
+    return null;
+  };
+
+  // 1) Links oficiais do status/consolidado (pdfUrl/xmlUrl/
+  // cancelXmlUrl quando documentsCached=true).
+  for (const caminho of [`/invoices/${id}/status`, `/emitidas/nfe/invoices/${id}`]) {
+    const consulta = await chamarNotaas('GET', caminho);
+    if (consulta.ok) {
+      const estado = lerEstadoNota(consulta.dados);
+      const link = tipo === 'danfe' ? estado.danfeUrl : estado.xmlUrl;
+      if (link) {
+        const doc = await tentarUrl(link, `link ${caminho}`);
+        if (doc) return doc;
+      } else {
+        tentativas.push(`${caminho} -> sem ${tipo === 'danfe' ? 'pdfUrl' : 'xmlUrl'}`);
+      }
+    } else {
+      tentativas.push(`${caminho} -> HTTP ${consulta.httpStatus}`);
+    }
+  }
+
+  // 2) Padrão CDN do exemplo oficial:
+  // documents.notaas.com.br/pdf/{invoiceId}.pdf | xml/{id}.xml
+  const cdn = await tentarUrl(
+    `https://documents.notaas.com.br/${extensao}/${id}.${extensao}`,
+    `CDN documents/${extensao}/{id}.${extensao}`
+  );
+  if (cdn) return cdn;
+
+  // 3) Rotas autenticadas, da mais provável à que já deu 404.
+  const caminhos = [
+    ...(chaveAcesso && /^\d{44}$/.test(chaveAcesso)
+      ? [`/recebidas/nfe/${chaveAcesso}/${extensao}`]
+      : []),
+    `/nfe/invoices/${id}/${extensao}`,
+    `/emitidas/nfe/invoices/${id}/${extensao}`,
+    `/invoices/${id}/${extensao}`,
+  ];
+  for (const caminho of caminhos) {
+    const doc = await tentarUrl(`${BASE_URL}${caminho}`, caminho);
+    if (doc) return doc;
   }
   return {
     ok: false, url: null, conteudoBase64: null, contentType: null,
