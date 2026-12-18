@@ -334,6 +334,143 @@ export function testarNotaMontada(
   return { erros, avisos };
 }
 
+
+// ------------------------------------------------------------
+// Etapa 5 — ajustes manuais do rascunho (botão Editar, no
+// padrão do SG). O dono pode corrigir destinatário, natureza,
+// itens e valores ANTES de transmitir; os ajustes ficam
+// gravados na nota (`ajustes`) e são reaplicados sobre a nota
+// montada do pedido em toda montagem (testar/emitir), para a
+// edição não se perder. Nota autorizada nunca é editada.
+// ------------------------------------------------------------
+export interface AjustesNota {
+  naturezaTipo?: 'VENDA_CONTRIBUINTE' | 'VENDA_USUARIO_FINAL';
+  destinatario?: {
+    nome?: string;
+    documento?: string;
+    inscricaoEstadual?: string | null;
+    email?: string | null;
+    telefone?: string | null;
+    endereco?: Partial<NotaMontada['destinatario']['endereco']>;
+  };
+  itens?: {
+    descricao?: string;
+    cfop?: string;
+    quantidade?: number;
+    precoCentavos?: number;
+  }[];
+  descontoCentavos?: number;
+  freteCentavos?: number;
+  informacoesAdicionais?: string;
+}
+
+const textoLimpo = (v: unknown, max: number): string =>
+  String(v ?? '').trim().slice(0, max);
+const centavosLimpos = (v: unknown): number =>
+  Math.max(0, Math.round(Number(v) || 0));
+
+// Aplica os ajustes sobre a nota montada e recalcula os
+// totais (subtotal dos itens, desconto rateado, total).
+// Não valida: quem valida é testarNotaMontada, logo depois.
+export function aplicarAjustesNota(nota: NotaMontada, ajustes: AjustesNota | null | undefined): NotaMontada {
+  if (!ajustes || typeof ajustes !== 'object') return nota;
+  const resultado: NotaMontada = {
+    ...nota,
+    destinatario: { ...nota.destinatario, endereco: { ...nota.destinatario.endereco } },
+    itens: nota.itens.map((i) => ({ ...i })),
+  };
+
+  const dest = ajustes.destinatario;
+  if (dest && typeof dest === 'object') {
+    if (dest.nome !== undefined) resultado.destinatario.nome = textoLimpo(dest.nome, 120);
+    if (dest.documento !== undefined) {
+      const documento = somenteDigitos(dest.documento);
+      resultado.destinatario.documento = documento;
+      resultado.destinatario.tipo =
+        documento.length === 14 ? 'PJ' : documento.length === 11 ? 'PF' : null;
+    }
+    if (dest.inscricaoEstadual !== undefined) {
+      const ie = textoLimpo(dest.inscricaoEstadual, 20).toUpperCase();
+      resultado.destinatario.inscricaoEstadual =
+        ie && ie !== 'ISENTO' ? ie.replace(/[^0-9A-Za-z]/g, '') : null;
+      resultado.destinatario.indicadorIe = resultado.destinatario.inscricaoEstadual
+        ? '1'
+        : resultado.destinatario.tipo === 'PJ' && ie === 'ISENTO'
+          ? '2'
+          : '9';
+    }
+    if (dest.email !== undefined) {
+      resultado.destinatario.email = textoLimpo(dest.email, 120) || null;
+    }
+    if (dest.telefone !== undefined) {
+      resultado.destinatario.telefone = somenteDigitos(dest.telefone) || null;
+    }
+    if (dest.endereco && typeof dest.endereco === 'object') {
+      resultado.destinatario.endereco = normalizarEndereco({
+        ...resultado.destinatario.endereco,
+        ...dest.endereco,
+      });
+    }
+  }
+
+  if (
+    ajustes.naturezaTipo === 'VENDA_CONTRIBUINTE' ||
+    ajustes.naturezaTipo === 'VENDA_USUARIO_FINAL'
+  ) {
+    resultado.naturezaTipo = ajustes.naturezaTipo;
+    resultado.consumidorFinal = ajustes.naturezaTipo !== 'VENDA_CONTRIBUINTE';
+  }
+
+  if (Array.isArray(ajustes.itens)) {
+    ajustes.itens.forEach((ajuste, indice) => {
+      const item = resultado.itens[indice];
+      if (!item || !ajuste || typeof ajuste !== 'object') return;
+      if (ajuste.descricao !== undefined) {
+        item.descricao = textoLimpo(ajuste.descricao, 120) || item.descricao;
+      }
+      if (ajuste.cfop !== undefined) item.cfop = somenteDigitos(ajuste.cfop).slice(0, 4);
+      if (ajuste.quantidade !== undefined) {
+        item.quantidade = Math.max(0, Number(ajuste.quantidade) || 0);
+      }
+      if (ajuste.precoCentavos !== undefined) {
+        item.precoCentavos = centavosLimpos(ajuste.precoCentavos);
+      }
+      item.subtotalCentavos = Math.round(item.quantidade * item.precoCentavos);
+    });
+  }
+
+  if (ajustes.descontoCentavos !== undefined) {
+    resultado.descontoCentavos = centavosLimpos(ajustes.descontoCentavos);
+  }
+  if (ajustes.freteCentavos !== undefined) {
+    resultado.freteCentavos = centavosLimpos(ajustes.freteCentavos);
+  }
+  if (ajustes.informacoesAdicionais !== undefined) {
+    resultado.informacoesAdicionais = textoLimpo(ajustes.informacoesAdicionais, 500);
+  }
+
+  // Recalcula subtotal, rateio do desconto e total para a
+  // nota editada fechar (o teste confere essas somas).
+  resultado.subtotalCentavos = resultado.itens.reduce((soma, i) => soma + i.subtotalCentavos, 0);
+  resultado.descontoCentavos = Math.min(resultado.descontoCentavos, resultado.subtotalCentavos);
+  let descontoRestante = resultado.descontoCentavos;
+  resultado.itens.forEach((item, indice) => {
+    let descontoItem = 0;
+    if (resultado.descontoCentavos > 0 && resultado.subtotalCentavos > 0) {
+      descontoItem =
+        indice === resultado.itens.length - 1
+          ? descontoRestante
+          : Math.round((resultado.descontoCentavos * item.subtotalCentavos) / resultado.subtotalCentavos);
+      descontoItem = Math.min(descontoItem, item.subtotalCentavos, descontoRestante);
+      descontoRestante -= descontoItem;
+    }
+    item.descontoCentavos = descontoItem;
+  });
+  resultado.totalCentavos =
+    resultado.subtotalCentavos - resultado.descontoCentavos + resultado.freteCentavos;
+  return resultado;
+}
+
 // Converte a nota montada no payload da Notaas (centavos ->
 // reais com 2 casas). Campos AJUSTE estão em lib/notaas.ts.
 export function payloadNotaas(nota: NotaMontada, referencia: string): PayloadEmissaoNfe {
