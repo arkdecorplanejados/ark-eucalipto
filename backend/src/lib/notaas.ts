@@ -195,20 +195,20 @@ export interface PayloadEmissaoNfe {
   finalidade: string;
   consumidorFinal: boolean;
   presencaComprador: string;
-  // Etapa 18: `dest`/`items` são os nomes que o validador
+  // Etapa 18/19: `dest`/`items` são os nomes que o validador
   // da Notaas exige (HTTP 400 em 18/12/2026). Dentro deles,
-  // nomes amigáveis + aliases canônicos SEFAZ, mesmos valores.
+  // só nomes amigáveis minúsculos (padrão do tomador na doc
+  // oficial); aliases canônicos maiúsculos não são lidos.
   dest: {
-    cpfCnpj: string;
-    CNPJ?: string;
-    CPF?: string;
-    razaoSocial: string;
+    // Etapa 19: documento em `cnpj` (14 dígitos) ou `cpf`
+    // (11 dígitos), só números — HTTP 400 em 18/12/2026:
+    // "dest.cpf ou dest.cnpj inválido" com cpfCnpj/CNPJ/CPF.
+    cnpj?: string;
+    cpf?: string;
     nome: string;
-    xNome: string;
+    razaoSocial: string;
     indicadorIe: string; // '1' contribuinte, '2' isento, '9' não contribuinte
-    indIEDest: string;
-    inscricaoEstadual?: string;
-    IE?: string;
+    ie?: string;
     email?: string;
     endereco: {
       logradouro: string;
@@ -216,48 +216,25 @@ export interface PayloadEmissaoNfe {
       complemento?: string;
       bairro: string;
       codigoMunicipio?: string;
-      cidade?: string;
+      municipio: string;
+      cidade: string;
       uf: string;
-      cep: string;
-    };
-    enderDest: {
-      xLgr: string;
-      nro: string;
-      xCpl?: string;
-      xBairro: string;
-      cMun?: string;
-      xMun: string;
-      UF: string;
-      CEP: string;
+      cep: string; // só dígitos
     };
   };
   items: Array<{
     codigo: string;
-    cProd: string;
     descricao: string;
-    xProd: string;
     ncm: string;
-    NCM: string;
     cfop: string;
-    CFOP: string;
     unidade: string;
-    uCom: string;
     quantidade: number;
-    qCom: number;
     valorUnitario: number;
-    vUnCom: number;
     valorTotal: number;
-    vProd: number;
     desconto?: number; // AJUSTE-3
-    vDesc?: number;
-    icms: { origem: string; orig: string; csosn: string; CSOSN: string }; // AJUSTE-1
-    pis: { cst: string; CST: string };
-    cofins: { cst: string; CST: string };
-    imposto: {
-      ICMS: { orig: string; CSOSN: string };
-      PIS: { CST: string };
-      COFINS: { CST: string };
-    };
+    icms: { origem: string; csosn: string }; // AJUSTE-1
+    pis: { cst: string };
+    cofins: { cst: string };
   }>;
   frete?: { modalidade: string; valor: number }; // AJUSTE-3
   pagamento: { formas: Array<{ meio: string; valor: number }> };
@@ -273,8 +250,9 @@ export interface PayloadEmissaoNfe {
   transporte?: {
     transportadora?: {
       nome: string;
-      cpfCnpj?: string;
-      inscricaoEstadual?: string;
+      cnpj?: string;
+      cpf?: string;
+      ie?: string;
       endereco?: string;
       cidade?: string;
       uf?: string;
@@ -303,13 +281,15 @@ export interface PayloadEmissaoNfe {
     duplicatas: Array<{ numero: string; vencimento?: string; valor: number }>;
   };
   localEntrega?: {
-    cpfCnpj?: string;
+    cnpj?: string;
+    cpf?: string;
     nome?: string;
     logradouro: string;
     numero: string;
     complemento?: string;
     bairro: string;
     codigoMunicipio?: string;
+    municipio: string;
     cidade: string;
     uf: string;
     cep: string;
