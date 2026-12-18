@@ -27,7 +27,10 @@ export type TipoAuditoria =
   | 'EDICAO_ORCAMENTO'
   | 'STATUS_ORCAMENTO'
   | 'ENVIO_ORCAMENTO_EMAIL'
-  | 'CONVERSAO_ORCAMENTO';
+  | 'CONVERSAO_ORCAMENTO'
+  // 🧾 Módulo Comercial — Etapa 3 (preparação fiscal NF-e)
+  | 'EDICAO_CONFIG_FISCAL'
+  | 'EDICAO_FISCAL_PRODUTO';
 
 export interface EventoAuditoria {
   tipo: TipoAuditoria;
