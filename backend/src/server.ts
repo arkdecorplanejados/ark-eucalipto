@@ -57,6 +57,8 @@ import resumoRoutes from './routes/resumo.js';
 import clientesRoutes from './routes/clientes.js';
 // 🧾 Módulo Comercial — Etapa 2: orçamentos do pátio
 import orcamentosRoutes from './routes/orcamentos.js';
+// 🧾 Módulo Comercial — Etapa 3: preparação fiscal da NF-e
+import fiscalRoutes from './routes/fiscal.js';
 // 🛡️ Pacote Admin 11: auditoria de alterações (só admin, leitura)
 import auditoriaRoutes from './routes/auditoria.js';
 // ✉️ E-mail marketing: captura, campanhas, descadastro e
@@ -145,6 +147,7 @@ app.use('/api/frete', freteRoutes);
 app.use('/api/resumo', resumoRoutes);
 app.use('/api/clientes', clientesRoutes);
 app.use('/api/orcamentos', orcamentosRoutes);
+app.use('/api/fiscal', fiscalRoutes);
 app.use('/api/auditoria', auditoriaRoutes);
 app.use('/api/email-marketing', emailMarketingRoutes);
 
