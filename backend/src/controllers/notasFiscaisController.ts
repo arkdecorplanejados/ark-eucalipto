@@ -66,6 +66,24 @@ import {
 
 const COLECAO = 'notas_fiscais';
 
+// Etapa 15 — o Firestore rejeita `undefined` em qualquer
+// profundidade ("Cannot use undefined as a Firestore value").
+// Remove chaves undefined recursivamente antes de gravar;
+// null, 0, '' e false sao preservados.
+function semUndefined<T>(valor: T): T {
+  if (Array.isArray(valor)) {
+    return valor.map((item) => semUndefined(item)) as T;
+  }
+  if (valor && typeof valor === 'object') {
+    const limpo: any = {};
+    for (const [chave, v] of Object.entries(valor as any)) {
+      if (v !== undefined) limpo[chave] = semUndefined(v);
+    }
+    return limpo;
+  }
+  return valor;
+}
+
 const paramTexto = (valor: string | string[] | undefined): string =>
   Array.isArray(valor) ? String(valor[0] || '') : String(valor || '');
 
@@ -309,7 +327,7 @@ async function gravarRascunho(
         ),
       ],
     };
-    await ref.set(doc, { merge: true });
+    await ref.set(semUndefined(doc), { merge: true });
     return { id: ctx.notaId, ...doc };
   }
   const existentes = await notasDoPedido(ctx.pedido!.id, ctx.nota.ambiente);
@@ -359,7 +377,7 @@ async function gravarRascunho(
       ),
     ],
   };
-  await ref.set(doc, { merge: true });
+  await ref.set(semUndefined(doc), { merge: true });
   return { id, ...doc };
 }
 
@@ -404,7 +422,7 @@ async function aplicarEstado(
       ),
     ],
   };
-  await ref.set(doc, { merge: true });
+  await ref.set(semUndefined(doc), { merge: true });
   return { id: notaId, ...doc };
 }
 
@@ -602,7 +620,7 @@ export const emitirNota = async (req: Request, res: Response): Promise<void> => 
           entradaHistorico('REJEICAO', resultado.erro || 'A Notaas recusou a operação.', req),
         ],
       };
-      await ref.set(doc, { merge: true });
+      await ref.set(semUndefined(doc), { merge: true });
       res.status(502).json({ error: resultado.erro || 'A Notaas recusou a operação.', nota: resumoNota({ id: ref.id, ...doc }) });
       return;
     }
@@ -941,16 +959,18 @@ function sanitizarAjustes(bruto: any): AjustesNota {
     ajustes.destinatario = limpo;
   }
   if (Array.isArray(fonte.itens)) {
-    ajustes.itens = fonte.itens.slice(0, 100).map((item: any) => ({
-      produtoId: item?.produtoId ? String(item.produtoId).slice(0, 80) : undefined,
-      descricao: item?.descricao !== undefined ? String(item.descricao || '').slice(0, 120) : undefined,
-      cfop: item?.cfop !== undefined ? String(item.cfop || '').slice(0, 4) : undefined,
-      quantidade: item?.quantidade !== undefined ? Number(item.quantidade) || 0 : undefined,
-      precoCentavos:
-        item?.precoCentavos !== undefined
-          ? Math.max(0, Math.round(Number(item.precoCentavos) || 0))
-          : undefined,
-    }));
+    ajustes.itens = fonte.itens.slice(0, 100).map((item: any) =>
+      semUndefined({
+        produtoId: item?.produtoId ? String(item.produtoId).slice(0, 80) : undefined,
+        descricao: item?.descricao !== undefined ? String(item.descricao || '').slice(0, 120) : undefined,
+        cfop: item?.cfop !== undefined ? String(item.cfop || '').slice(0, 4) : undefined,
+        quantidade: item?.quantidade !== undefined ? Number(item.quantidade) || 0 : undefined,
+        precoCentavos:
+          item?.precoCentavos !== undefined
+            ? Math.max(0, Math.round(Number(item.precoCentavos) || 0))
+            : undefined,
+      })
+    );
   }
   if (fonte.descontoCentavos !== undefined) {
     ajustes.descontoCentavos = Math.max(0, Math.round(Number(fonte.descontoCentavos) || 0));
@@ -1029,13 +1049,18 @@ function sanitizarAjustes(bruto: any): AjustesNota {
   if (fonte.informacoesFisco !== undefined) {
     ajustes.informacoesFisco = texto(fonte.informacoesFisco, 500);
   }
-  ajustes.rtc = grupo(fonte.rtc, [
+  // Etapa 15: grupo() devolve undefined quando vazio; atribuir
+  // undefined fazia o Firestore recusar a gravacao inteira
+  // (bug do Cadastrar NF-e na Etapa 13). So entra com conteudo.
+  const rtc = grupo(fonte.rtc, [
     ['cst', 10], ['classificacaoTributaria', 10], ['aliquotaIbs', 10],
     ['aliquotaCbs', 10], ['observacao', 500],
   ]);
-  ajustes.agro = grupo(fonte.agro, [
+  if (rtc) ajustes.rtc = rtc;
+  const agro = grupo(fonte.agro, [
     ['guiaTransito', 60], ['defensivo', 120], ['pedidoCompra', 60], ['observacao', 500],
   ]);
+  if (agro) ajustes.agro = agro;
   if (Array.isArray(fonte.autorizadosXml)) {
     ajustes.autorizadosXml = fonte.autorizadosXml.slice(0, 10).map((doc: any) => texto(doc, 20));
   }
@@ -1085,7 +1110,7 @@ export const editarNota = async (req: Request, res: Response): Promise<void> => 
       entradaHistorico('EDICAO', 'Rascunho editado manualmente no painel.', req),
     ];
     await ref.set(
-      { ajustes, editadoManualmente: true, status: 'rascunho', historico, atualizadoEm: agora() },
+      semUndefined({ ajustes, editadoManualmente: true, status: 'rascunho', historico, atualizadoEm: agora() }),
       { merge: true }
     );
     // Revalida já: monta com os ajustes e grava o resultado
@@ -1257,7 +1282,7 @@ export const criarRascunhoNota = async (req: Request, res: Response): Promise<vo
         entradaHistorico('CRIACAO', 'Rascunho criado pelo Cadastrar NF-e (preenchimento manual).', req),
       ],
     };
-    await db.collection(COLECAO).doc(id).set(docBase);
+    await db.collection(COLECAO).doc(id).set(semUndefined(docBase));
     const ctx = await montarContextoAvulso(docBase, ajustes);
     const nota = await gravarRascunho(ctx, req, ctx.teste.erros.length ? 'rascunho' : 'testada');
     await registrarAuditoria(
