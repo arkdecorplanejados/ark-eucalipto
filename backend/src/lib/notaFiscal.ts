@@ -873,81 +873,63 @@ export function payloadNotaas(nota: NotaMontada, referencia: string): PayloadEmi
       : {}),
     // Etapa 18: a Notaas exige `dest` e `items` na raiz
     // (HTTP 400 em 18/12/2026 com destinatario/itens).
-    // Dentro, nomes amigáveis + aliases canônicos SEFAZ.
+    // Dentro, só nomes amigáveis minúsculos (Etapa 19:
+    // aliases canônicos maiúsculos não são lidos e o
+    // documento precisa ser dest.cpf/dest.cnpj).
     dest: (() => {
       const nomeDest =
         nota.ambiente === 'homologacao'
           ? 'NF-E EMITIDA EM AMBIENTE DE HOMOLOGACAO - SEM VALOR FISCAL'
           : dest.nome;
+      // Etapa 19: a Notaas valida `dest.cpf`/`dest.cnpj`
+      // minúsculos, só dígitos (HTTP 400 em 18/12/2026 com
+      // cpfCnpj/CNPJ/CPF). Mesmo padrão do tomador na doc
+      // oficial (docs.notaas.com.br/endpoints): cpf/cnpj,
+      // nome (alias razaoSocial), endereco{logradouro,numero,
+      // complemento,bairro,cidade,uf,cep só dígitos}.
+      const documento = somenteDigitos(dest.documento);
       return {
-        cpfCnpj: dest.documento,
-        ...(dest.documento.length === 14
-          ? { CNPJ: dest.documento }
-          : dest.documento.length === 11
-            ? { CPF: dest.documento }
+        ...(documento.length === 14
+          ? { cnpj: documento }
+          : documento.length === 11
+            ? { cpf: documento }
             : {}),
         // Em homologação a SEFAZ exige esse texto exato no
         // nome do destinatário (rejeição 598 sem ele). Em
         // produção vai o nome real do cliente.
-        razaoSocial: nomeDest,
         nome: nomeDest,
-        xNome: nomeDest,
+        razaoSocial: nomeDest,
         indicadorIe: dest.indicadorIe,
-        indIEDest: dest.indicadorIe,
-        ...(dest.inscricaoEstadual
-          ? { inscricaoEstadual: dest.inscricaoEstadual, IE: dest.inscricaoEstadual }
-          : {}),
+        ...(dest.inscricaoEstadual ? { ie: somenteDigitos(dest.inscricaoEstadual) } : {}),
         ...(dest.email ? { email: dest.email } : {}),
         endereco: {
           logradouro: dest.endereco.logradouro,
           numero: dest.endereco.numero,
           ...(dest.endereco.complemento ? { complemento: dest.endereco.complemento } : {}),
           bairro: dest.endereco.bairro,
-          ...(dest.endereco.codigoIbge ? { codigoMunicipio: dest.endereco.codigoIbge } : {}),
+          ...(dest.endereco.codigoIbge
+            ? { codigoMunicipio: somenteDigitos(dest.endereco.codigoIbge) }
+            : {}),
+          municipio: dest.endereco.cidade,
           cidade: dest.endereco.cidade,
           uf: dest.endereco.uf,
-          cep: dest.endereco.cep,
-        },
-        enderDest: {
-          xLgr: dest.endereco.logradouro,
-          nro: dest.endereco.numero,
-          ...(dest.endereco.complemento ? { xCpl: dest.endereco.complemento } : {}),
-          xBairro: dest.endereco.bairro,
-          ...(dest.endereco.codigoIbge ? { cMun: dest.endereco.codigoIbge } : {}),
-          xMun: dest.endereco.cidade,
-          UF: dest.endereco.uf,
-          CEP: dest.endereco.cep,
+          cep: somenteDigitos(dest.endereco.cep),
         },
       };
     })(),
     items: nota.itens.map((item) => ({
       codigo: item.codigo,
-      cProd: item.codigo,
       descricao: item.descricao,
-      xProd: item.descricao,
-      ncm: item.ncm,
-      NCM: item.ncm,
-      cfop: item.cfop,
-      CFOP: item.cfop,
+      ncm: somenteDigitos(item.ncm),
+      cfop: somenteDigitos(item.cfop),
       unidade: item.unidade,
-      uCom: item.unidade,
       quantidade: item.quantidade,
-      qCom: item.quantidade,
       valorUnitario: reais(item.precoCentavos),
-      vUnCom: reais(item.precoCentavos),
       valorTotal: reais(item.subtotalCentavos),
-      vProd: reais(item.subtotalCentavos),
-      ...(item.descontoCentavos > 0
-        ? { desconto: reais(item.descontoCentavos), vDesc: reais(item.descontoCentavos) }
-        : {}),
-      icms: { origem: item.origem, orig: item.origem, csosn: item.csosn, CSOSN: item.csosn },
-      pis: { cst: item.pisCst, CST: item.pisCst },
-      cofins: { cst: item.cofinsCst, CST: item.cofinsCst },
-      imposto: {
-        ICMS: { orig: item.origem, CSOSN: item.csosn },
-        PIS: { CST: item.pisCst },
-        COFINS: { CST: item.cofinsCst },
-      },
+      ...(item.descontoCentavos > 0 ? { desconto: reais(item.descontoCentavos) } : {}),
+      icms: { origem: item.origem, csosn: item.csosn },
+      pis: { cst: item.pisCst },
+      cofins: { cst: item.cofinsCst },
     })),
     frete: {
       modalidade:
@@ -963,10 +945,12 @@ export function payloadNotaas(nota: NotaMontada, referencia: string): PayloadEmi
                   transportadora: {
                     nome: nota.transporte.transportadoraNome,
                     ...(nota.transporte.transportadoraDocumento
-                      ? { cpfCnpj: nota.transporte.transportadoraDocumento }
+                      ? somenteDigitos(nota.transporte.transportadoraDocumento).length === 14
+                        ? { cnpj: somenteDigitos(nota.transporte.transportadoraDocumento) }
+                        : { cpf: somenteDigitos(nota.transporte.transportadoraDocumento) }
                       : {}),
                     ...(nota.transporte.transportadoraIe
-                      ? { inscricaoEstadual: nota.transporte.transportadoraIe }
+                      ? { ie: somenteDigitos(nota.transporte.transportadoraIe) }
                       : {}),
                     ...(nota.transporte.transportadoraEndereco
                       ? { endereco: nota.transporte.transportadoraEndereco }
@@ -1040,16 +1024,21 @@ export function payloadNotaas(nota: NotaMontada, referencia: string): PayloadEmi
     ...(nota.localEntrega
       ? {
           localEntrega: {
-            ...(nota.localEntrega.documento ? { cpfCnpj: nota.localEntrega.documento } : {}),
+            ...(nota.localEntrega.documento
+              ? somenteDigitos(nota.localEntrega.documento).length === 14
+                ? { cnpj: somenteDigitos(nota.localEntrega.documento) }
+                : { cpf: somenteDigitos(nota.localEntrega.documento) }
+              : {}),
             ...(nota.localEntrega.nome ? { nome: nota.localEntrega.nome } : {}),
             logradouro: nota.localEntrega.logradouro || '',
             numero: nota.localEntrega.numero || '',
             ...(nota.localEntrega.complemento ? { complemento: nota.localEntrega.complemento } : {}),
             bairro: nota.localEntrega.bairro || '',
             ...(nota.localEntrega.codigoIbge ? { codigoMunicipio: nota.localEntrega.codigoIbge } : {}),
+            municipio: nota.localEntrega.cidade || '',
             cidade: nota.localEntrega.cidade || '',
             uf: nota.localEntrega.uf || '',
-            cep: nota.localEntrega.cep || '',
+            cep: somenteDigitos(nota.localEntrega.cep),
           },
         }
       : {}),
