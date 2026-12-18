@@ -531,7 +531,13 @@ export function payloadNotaas(nota: NotaMontada, referencia: string): PayloadEmi
     presencaComprador: '2',
     destinatario: {
       cpfCnpj: dest.documento,
-      razaoSocial: dest.nome,
+      // Em homologação a SEFAZ exige esse texto exato no nome do
+      // destinatário (rejeição 598 sem ele). Em produção vai o
+      // nome real do cliente.
+      razaoSocial:
+        nota.ambiente === 'homologacao'
+          ? 'NF-E EMITIDA EM AMBIENTE DE HOMOLOGACAO - SEM VALOR FISCAL'
+          : dest.nome,
       indicadorIe: dest.indicadorIe,
       ...(dest.inscricaoEstadual ? { inscricaoEstadual: dest.inscricaoEstadual } : {}),
       ...(dest.email ? { email: dest.email } : {}),
@@ -607,6 +613,7 @@ export function traduzirMotivoSefaz(cStat: string | null, xMotivo: string | null
     '422': 'NF-e não encontrada na base da SEFAZ (pode ainda estar processando).',
     '423': 'Certificado digital difere do emitente.',
     '539': 'Duplicidade de NF-e com diferença na chave de acesso.',
+    '598': 'Nota de homologação sem o texto obrigatório no nome do destinatário. Confira se o ambiente está em homologação dos dois lados (painel e Notaas).',
     '656': 'Consumo indevido: consultas demais à SEFAZ. Aguarde e consulte o status depois.',
   };
   const traducao = cStat ? conhecidos[cStat] : null;
