@@ -518,7 +518,14 @@ export default function LeadsPage() {
                           <MessageCircle className="w-3.5 h-3.5" /> WhatsApp
                         </a>
                       )}
-                      {/* 🗑️ Excluir lead (pede confirmação antes) */}
+                      {/* 🧾 Novo orçamento a partir do lead (Etapa 2) */}
+                    <a
+                      href={`/dashboard/orcamentos?novo=1&leadId=${leadSelecionado.id}&nome=${encodeURIComponent(leadSelecionado.contactName || leadSelecionado.companyName || '')}&telefone=${encodeURIComponent(leadSelecionado.phone || '')}&email=${encodeURIComponent(leadSelecionado.email || '')}${leadSelecionado.origemVenda ? `&origem=${encodeURIComponent(leadSelecionado.origemVenda)}` : ''}`}
+                      className="mt-2 w-full min-h-11 bg-white border border-emerald-200 hover:bg-emerald-50 text-emerald-800 px-4 rounded-xl text-xs font-black uppercase tracking-wider transition-all flex items-center justify-center gap-2 shadow-sm"
+                    >
+                      Novo orçamento
+                    </a>
+                    {/* 🗑️ Excluir lead (pede confirmação antes) */}
                       <button
                         type="button"
                         onClick={() => { setErroExclusao(null); setLeadParaExcluir(lead); }}
