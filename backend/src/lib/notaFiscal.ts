@@ -734,13 +734,17 @@ export function aplicarAjustesNota(
   }
   // RTC e agro: salvos nos ajustes; sem campo confirmado na
   // Notaas, NÃO entram no payload (ver payloadNotaas).
-  resultado.rtc = grupoTexto<RtcNota>(ajustes.rtc, [
+  // Etapa 15: sem atribuir undefined (o Firestore rejeita);
+  // grupo vazio simplesmente nao entra na nota montada.
+  const rtc = grupoTexto<RtcNota>(ajustes.rtc, [
     ['cst', 10], ['classificacaoTributaria', 10], ['aliquotaIbs', 10],
     ['aliquotaCbs', 10], ['observacao', 500],
   ]);
-  resultado.agro = grupoTexto<AgroNota>(ajustes.agro, [
+  if (rtc) resultado.rtc = rtc;
+  const agro = grupoTexto<AgroNota>(ajustes.agro, [
     ['guiaTransito', 60], ['defensivo', 120], ['pedidoCompra', 60], ['observacao', 500],
   ]);
+  if (agro) resultado.agro = agro;
   if (Array.isArray(ajustes.autorizadosXml)) {
     resultado.autorizadosXml = ajustes.autorizadosXml
       .map((doc) => somenteDigitos(doc))
