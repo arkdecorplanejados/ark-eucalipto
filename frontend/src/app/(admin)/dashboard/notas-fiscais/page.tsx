@@ -482,17 +482,27 @@ export default function NotasFiscaisPage() {
   // Etapa 9 (modelo SG): uma área só — abas Notas e
   // Configuração fiscal dentro de Notas Fiscais.
   const [aba, setAba] = useState<'notas' | 'configuracao'>('notas');
-  const [modalCadastrar, setModalCadastrar] = useState(false);
+  // Etapa 12: Cadastrar NF-e abre MODAL em tela cheia com os
+  // campos de preenchimento da NF (modelo SG) — nada de ir
+  // para outro menu. O rascunho é criado na abertura e o
+  // formulário de etapas preenche dentro do modal.
+  const [notaNovaId, setNotaNovaId] = useState<string | null>(null);
+  const [origens, setOrigens] = useState<{
+    clientes: any[];
+    orcamentos: any[];
+    pedidos: any[];
+  }>({ clientes: [], orcamentos: [], pedidos: [] });
 
-  // Esc fecha o modal de cadastrar NF-e.
+  // Esc fecha o modal de cadastro (o rascunho fica salvo na lista).
   useEffect(() => {
-    if (!modalCadastrar) return;
+    if (!notaNovaId) return;
     const aoTeclar = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setModalCadastrar(false);
+      if (e.key === 'Escape') fecharCadastro();
     };
     window.addEventListener('keydown', aoTeclar);
     return () => window.removeEventListener('keydown', aoTeclar);
-  }, [modalCadastrar]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [notaNovaId]);
   // Etapa 10: topo modelo SG.
   const [dataInicial, setDataInicial] = useState('');
   const [dataFinal, setDataFinal] = useState('');
@@ -706,6 +716,126 @@ export default function NotasFiscaisPage() {
     setPainelAcao({ notaId: nota.id, tipo: 'editar' });
   }
 
+  // Etapa 12 — Cadastrar NF-e: cria o rascunho avulso e abre
+  // o modal de preenchimento na hora (modelo SG).
+  async function carregarOrigens() {
+    try {
+      const res = await apiFetch('/api/notas-fiscais/origens');
+      if (!res.ok) return;
+      const dados = await res.json().catch(() => ({}));
+      setOrigens({
+        clientes: Array.isArray(dados.clientes) ? dados.clientes : [],
+        orcamentos: Array.isArray(dados.orcamentos) ? dados.orcamentos : [],
+        pedidos: Array.isArray(dados.pedidos) ? dados.pedidos : [],
+      });
+    } catch {
+      // Sem origens os seletores ficam vazios; preencher à mão segue.
+    }
+  }
+
+  async function criarNovaNota() {
+    setAba('notas');
+    setAcaoEmCurso('criar-nota');
+    setAviso(null);
+    try {
+      const dados = await chamar('/api/notas-fiscais/rascunho', {
+        ajustes: { itens: [] },
+      });
+      const nota = dados.nota as Nota;
+      setNotaNovaId(nota.id);
+      setAberta(nota.id);
+      abrirEdicao(nota);
+      void carregarOrigens();
+      await carregar();
+    } catch (e: any) {
+      setAviso(e.message || 'Não foi possível abrir o cadastro da nota.');
+    } finally {
+      setAcaoEmCurso(null);
+    }
+  }
+
+  function fecharCadastro() {
+    setNotaNovaId(null);
+    setPainelAcao(null);
+    setFormEdicao(null);
+    void carregar();
+  }
+
+  // Preenche o formulário a partir de cliente/orçamento/pedido
+  // sem sair do modal.
+  function preencherDestinatario(origem: any) {
+    if (!formEdicao || !origem) return;
+    const end = origem.endereco || {};
+    setFormEdicao({
+      ...formEdicao,
+      nome: origem.nome || formEdicao.nome,
+      documento: origem.documento || formEdicao.documento,
+      inscricaoEstadual: origem.inscricaoEstadual || '',
+      email: origem.email || '',
+      telefone: origem.telefone || '',
+      logradouro: end.logradouro || '',
+      numero: end.numero || '',
+      complemento: end.complemento || '',
+      bairro: end.bairro || '',
+      cidade: end.cidade || '',
+      uf: String(end.uf || '').toUpperCase(),
+      cep: end.cep || '',
+      codigoIbge: end.codigoIbge || '',
+    });
+  }
+
+  function preencherDaOrigem(origem: any, tipo: 'orcamento' | 'pedido') {
+    if (!formEdicao || !origem) return;
+    const cliente = origem.cliente || origem.comprador || {};
+    const end = origem.endereco || cliente.endereco || {};
+    const uf = String(end.uf || '').toUpperCase();
+    setFormEdicao({
+      ...formEdicao,
+      nome: cliente.nome || formEdicao.nome,
+      documento: cliente.documento || cliente.cpf || formEdicao.documento,
+      inscricaoEstadual: cliente.inscricaoEstadual || '',
+      email: cliente.email || '',
+      telefone: cliente.telefone || '',
+      logradouro: end.logradouro || '',
+      numero: end.numero || '',
+      complemento: end.complemento || '',
+      bairro: end.bairro || '',
+      cidade: end.cidade || '',
+      uf,
+      cep: end.cep || '',
+      codigoIbge: end.codigoIbge || '',
+      desconto: centavosParaTexto(origem.descontoCentavos || 0),
+      frete: centavosParaTexto(
+        origem.freteCentavos ?? origem.frete?.valorCentavos ?? 0
+      ),
+      informacoesAdicionais:
+        tipo === 'orcamento'
+          ? `Orcamento ${origem.numero || ''}`.trim()
+          : `Pedido ${origem.numero || ''}`.trim(),
+      itens: (origem.itens || []).map((item: any) => ({
+        produtoId: item.produtoId || '',
+        descricao: item.titulo || item.descricao || '',
+        cfop: item.cfop || (uf && uf !== 'BA' ? '6102' : '5102'),
+        quantidade: String(item.quantidade ?? 1),
+        preco: centavosParaTexto(item.precoCentavos || 0),
+      })),
+    });
+    setAviso(
+      `${tipo === 'orcamento' ? 'Orçamento' : 'Pedido'} ${origem.numero || ''} carregado no formulário. Confira e toque em Testar.`
+    );
+  }
+
+  // Barra do modal: salvar (PATCH revalida) e, se pedido,
+  // testar/transmitir em seguida sobre o rascunho salvo.
+  async function salvarFormulario(nota: Nota, depois: 'testar' | 'transmitir' | null) {
+    await acaoNota(nota, 'salvar-edicao');
+    if (depois === 'testar') await acaoNota(nota, 'testar');
+    if (depois === 'transmitir') {
+      await acaoNota(nota, 'transmitir');
+      fecharCadastro();
+    }
+  }
+
   async function acaoNota(
     nota: Nota,
     tipo:
@@ -742,14 +872,14 @@ export default function NotasFiscaisPage() {
         const dados = await chamar(`/api/notas-fiscais/${encodeURIComponent(nota.id)}/reenviar`, { canal: 'whatsapp' });
         if (dados.link) window.open(dados.link, '_blank', 'noopener,noreferrer');
       } else if (tipo === 'testar') {
-        const dados = await chamar('/api/notas-fiscais/testar', { pedidoId: nota.pedidoId });
+        const dados = await chamar('/api/notas-fiscais/testar', { notaId: nota.id });
         setAviso(
           dados.teste?.erros?.length
             ? `Teste com ${dados.teste.erros.length} erro(s). Veja os erros no detalhe da nota.`
             : 'Teste aprovado: a nota pode ser transmitida.'
         );
       } else if (tipo === 'transmitir') {
-        const dados = await chamar('/api/notas-fiscais/emitir', { pedidoId: nota.pedidoId });
+        const dados = await chamar('/api/notas-fiscais/emitir', { notaId: nota.id });
         setPainelAcao(null);
         setAviso(
           dados.nota?.status === 'autorizada'
@@ -798,12 +928,14 @@ export default function NotasFiscaisPage() {
             },
           }
         );
-        setPainelAcao(null);
-        setFormEdicao(null);
+        if (notaNovaId !== nota.id) {
+          setPainelAcao(null);
+          setFormEdicao(null);
+        }
         setAviso(
           dados.teste?.erros?.length
-            ? `Edição salva, mas o teste achou ${dados.teste.erros.length} erro(s). Corrija antes de transmitir.`
-            : 'Edição salva e teste aprovado: a nota pode ser transmitida.'
+            ? `Rascunho salvo, mas o teste achou ${dados.teste.erros.length} erro(s): ${dados.teste.erros[0]}`
+            : 'Rascunho salvo e teste aprovado: a nota pode ser transmitida.'
         );
       }
       await carregar();
@@ -1195,6 +1327,263 @@ export default function NotasFiscaisPage() {
   const jaAutorizada = conferencia?.notasExistentes.some((n) => n.status === 'autorizada');
   const transmitindo = conferencia?.notasExistentes.some((n) => n.status === 'transmitindo');
 
+  // Formulário da nota (edição e cadastro no modal, Etapa 12)
+  const formularioNota = (nota: Nota) => (
+        <div className="bg-zinc-50/70 border border-zinc-200 rounded-2xl p-5">
+          {/* Indicadores no topo (padrão SG) */}
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-1 pb-3 border-b border-zinc-200">
+            <BotaoHamburguerEtapas
+              aberto={menuEdicaoAberto}
+              aoAlternar={() => setMenuEdicaoAberto((v) => !v)}
+            />
+            <p className={tituloSecaoClasse}>{notaNovaId === nota.id ? 'Cadastrar NF-e' : 'Editar rascunho da nota'}</p>
+            <p className="text-xs font-bold text-zinc-500">
+              Qtd. itens: <strong className="text-zinc-900">{totaisEdicao.qtdItens}</strong>
+            </p>
+            <p className="text-xs font-bold text-zinc-500">
+              Total produtos: <strong className="text-zinc-900">{reais(totaisEdicao.subtotal)}</strong>
+            </p>
+            <p className="text-xs font-bold text-zinc-500">
+              Total NF-e: <strong className="text-emerald-800">{reais(totaisEdicao.total)}</strong>
+            </p>
+            <SeloAmbiente ambiente={nota.ambiente} />
+          </div>
+          <p className="text-xs text-zinc-500 py-2">
+            {notaNovaId === nota.id ? 'Preencha os campos, teste e só transmita quando estiver tudo certo. O rascunho fica salvo na lista.' : 'Vale só para esta nota, antes de transmitir. Ao salvar, o teste roda de novo e mostra erros e avisos.'}
+          </p>
+
+          <div
+            className={`grid gap-4 ${menuEdicaoAberto ? 'lg:grid-cols-[1fr_210px]' : ''}`}
+          >
+            <div className="space-y-8 min-w-0">
+              <SecaoEtapa id="nf-dados" titulo="Dados da nota" ok={etapasEdicao[0]?.ok ?? true}>
+          {/* Etapa 12: origem opcional sem sair do modal */}
+          <div className="grid sm:grid-cols-3 gap-3 pb-1">
+            <label className={rotuloClasse}>Cliente cadastrado
+              <select className={inputClasse} defaultValue="" onChange={(e) => {
+                const cliente = origens.clientes.find((c: any) => c.id === e.target.value);
+                if (cliente) preencherDestinatario(cliente);
+                e.target.value = '';
+              }}>
+                <option value="">Preencher à mão…</option>
+                {origens.clientes.map((c: any) => (
+                  <option key={c.id} value={c.id}>{c.nome}{c.documento ? ` · ${c.documento}` : ''}</option>
+                ))}
+              </select>
+            </label>
+            <label className={rotuloClasse}>Carregar de orçamento aprovado
+              <select className={inputClasse} defaultValue="" onChange={(e) => {
+                const orc = origens.orcamentos.find((o: any) => o.id === e.target.value);
+                if (orc) preencherDaOrigem(orc, 'orcamento');
+                e.target.value = '';
+              }}>
+                <option value="">Nenhum…</option>
+                {origens.orcamentos.map((o: any) => (
+                  <option key={o.id} value={o.id}>{o.numero || o.id} · {o.cliente?.nome || ''} · {reais(o.totalCentavos)}</option>
+                ))}
+              </select>
+            </label>
+            <label className={rotuloClasse}>Carregar de pedido pago
+              <select className={inputClasse} defaultValue="" onChange={(e) => {
+                const ped = origens.pedidos.find((x: any) => x.id === e.target.value);
+                if (ped) preencherDaOrigem(ped, 'pedido');
+                e.target.value = '';
+              }}>
+                <option value="">Nenhum…</option>
+                {origens.pedidos.map((x: any) => (
+                  <option key={x.id} value={x.id}>{x.numero || x.id} · {x.comprador?.nome || ''} · {reais(x.totalCentavos)}</option>
+                ))}
+              </select>
+            </label>
+          </div>
+                <div className="grid sm:grid-cols-2 gap-3">
+                  <label className={rotuloClasse}>Natureza
+                    <select className={inputClasse} value={formEdicao.naturezaTipo} onChange={(e) => setFormEdicao({ ...formEdicao, naturezaTipo: e.target.value })}>
+                      <option value="VENDA_USUARIO_FINAL">Venda — usuário final</option>
+                      <option value="VENDA_CONTRIBUINTE">Venda — contribuinte do ICMS</option>
+                    </select>
+                  </label>
+                  <div className={rotuloClasse}>
+                    Ambiente e série
+                    <p className="min-h-11 flex items-center gap-2 text-sm font-medium text-zinc-700">
+                      {nota.ambiente === 'producao' ? 'Produção' : 'Homologação (teste)'} · série {nota.serie}
+                    </p>
+                  </div>
+                </div>
+              </SecaoEtapa>
+
+              <SecaoEtapa id="nf-destinatario" titulo="Destinatário" ok={etapasEdicao[1]?.ok ?? true}>
+                <div className="grid sm:grid-cols-2 gap-3">
+                  <label className={rotuloClasse}>Nome do destinatário *
+                    <input className={inputClasse} value={formEdicao.nome} onChange={(e) => setFormEdicao({ ...formEdicao, nome: e.target.value })} />
+                  </label>
+                  <label className={rotuloClasse}>CPF/CNPJ *
+                    <input className={inputClasse} value={formEdicao.documento} onChange={(e) => setFormEdicao({ ...formEdicao, documento: e.target.value })} />
+                  </label>
+                  <label className={rotuloClasse}>Inscrição estadual (ou ISENTO)
+                    <input className={inputClasse} value={formEdicao.inscricaoEstadual} onChange={(e) => setFormEdicao({ ...formEdicao, inscricaoEstadual: e.target.value })} />
+                  </label>
+                  <label className={rotuloClasse}>E-mail
+                    <input className={inputClasse} value={formEdicao.email} onChange={(e) => setFormEdicao({ ...formEdicao, email: e.target.value })} />
+                  </label>
+                  <label className={rotuloClasse}>Telefone/WhatsApp
+                    <input className={inputClasse} value={formEdicao.telefone} onChange={(e) => setFormEdicao({ ...formEdicao, telefone: e.target.value })} />
+                  </label>
+                  <label className={rotuloClasse}>Logradouro *
+                    <input className={inputClasse} value={formEdicao.logradouro} onChange={(e) => setFormEdicao({ ...formEdicao, logradouro: e.target.value })} />
+                  </label>
+                  <label className={rotuloClasse}>Número *
+                    <input className={inputClasse} value={formEdicao.numero} onChange={(e) => setFormEdicao({ ...formEdicao, numero: e.target.value })} />
+                  </label>
+                  <label className={rotuloClasse}>Complemento
+                    <input className={inputClasse} value={formEdicao.complemento} onChange={(e) => setFormEdicao({ ...formEdicao, complemento: e.target.value })} />
+                  </label>
+                  <label className={rotuloClasse}>Bairro *
+                    <input className={inputClasse} value={formEdicao.bairro} onChange={(e) => setFormEdicao({ ...formEdicao, bairro: e.target.value })} />
+                  </label>
+                  <label className={rotuloClasse}>Cidade *
+                    <input className={inputClasse} value={formEdicao.cidade} onChange={(e) => setFormEdicao({ ...formEdicao, cidade: e.target.value })} />
+                  </label>
+                  <label className={rotuloClasse}>UF *
+                    <input className={inputClasse} maxLength={2} value={formEdicao.uf} onChange={(e) => setFormEdicao({ ...formEdicao, uf: e.target.value.toUpperCase() })} />
+                  </label>
+                  <label className={rotuloClasse}>CEP *
+                    <input className={inputClasse} value={formEdicao.cep} onChange={(e) => setFormEdicao({ ...formEdicao, cep: e.target.value })} />
+                  </label>
+                  <label className={rotuloClasse}>Código IBGE do município
+                    <input className={inputClasse} value={formEdicao.codigoIbge} onChange={(e) => setFormEdicao({ ...formEdicao, codigoIbge: e.target.value })} />
+                  </label>
+                </div>
+              </SecaoEtapa>
+
+              <SecaoEtapa id="nf-itens" titulo="Itens da NF-e" ok={etapasEdicao[2]?.ok ?? true}>
+                {formEdicao.itens.length === 0 && (
+                  <p className="text-sm text-zinc-500 border border-dashed border-zinc-300 rounded-2xl px-4 py-5 text-center">
+                    Nenhum item na nota. Toque em “Selecionar produtos” para escolher do catálogo.
+                  </p>
+                )}
+                <div className="space-y-2">
+                  {formEdicao.itens.map((item: any, indice: number) => (
+                    <div key={indice} className="bg-white border border-zinc-200 rounded-2xl p-4 space-y-3 shadow-sm">
+                      <div className="flex gap-2 items-start">
+                        <label className={`${rotuloClasse} flex-1 normal-case tracking-normal text-xs font-bold text-zinc-600`}>Descrição *
+                          <input className={inputClasse} value={item.descricao} onChange={(e) => {
+                            const itens = [...formEdicao.itens];
+                            itens[indice] = { ...itens[indice], descricao: e.target.value };
+                            setFormEdicao({ ...formEdicao, itens });
+                          }} />
+                        </label>
+                        <button
+                          type="button"
+                          aria-label="Remover item da nota"
+                          onClick={() => setFormEdicao({
+                            ...formEdicao,
+                            itens: formEdicao.itens.filter((_: any, i: number) => i !== indice),
+                          })}
+                          className="min-h-11 min-w-11 mt-5 flex items-center justify-center rounded-xl border border-zinc-200 text-zinc-500 hover:border-red-200 hover:bg-red-50 hover:text-red-700 transition-all"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                      <div className="grid grid-cols-3 gap-3">
+                        <label className={rotuloClasse}>CFOP *
+                          <input className={inputClasse} maxLength={4} value={item.cfop} onChange={(e) => {
+                            const itens = [...formEdicao.itens];
+                            itens[indice] = { ...itens[indice], cfop: e.target.value };
+                            setFormEdicao({ ...formEdicao, itens });
+                          }} />
+                        </label>
+                        <label className={rotuloClasse}>Quantidade *
+                          <input className={inputClasse} inputMode="decimal" value={item.quantidade} onChange={(e) => {
+                            const itens = [...formEdicao.itens];
+                            itens[indice] = { ...itens[indice], quantidade: e.target.value };
+                            setFormEdicao({ ...formEdicao, itens });
+                          }} />
+                        </label>
+                        <label className={rotuloClasse}>Preço unitário (R$) *
+                          <input className={inputClasse} inputMode="decimal" value={item.preco} onChange={(e) => {
+                            const itens = [...formEdicao.itens];
+                            itens[indice] = { ...itens[indice], preco: e.target.value };
+                            setFormEdicao({ ...formEdicao, itens });
+                          }} />
+                        </label>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <button type="button" onClick={() => setSelecaoAberta(true)} className={botaoPrimario}>
+                    <ListPlus className="w-4 h-4" /> Selecionar produtos
+                  </button>
+                  <button type="button" onClick={adicionarItemLivreNota} className={botaoSecundario}>
+                    <Plus className="w-4 h-4" /> Item livre
+                  </button>
+                </div>
+              </SecaoEtapa>
+
+              <SecaoEtapa id="nf-totais" titulo="Totais e frete" ok={etapasEdicao[3]?.ok ?? true}>
+                <div className="grid sm:grid-cols-2 gap-3">
+                  <label className={rotuloClasse}>Desconto total (R$)
+                    <input className={inputClasse} inputMode="decimal" value={formEdicao.desconto} onChange={(e) => setFormEdicao({ ...formEdicao, desconto: e.target.value })} />
+                  </label>
+                  <label className={rotuloClasse}>Frete (R$)
+                    <input className={inputClasse} inputMode="decimal" value={formEdicao.frete} onChange={(e) => setFormEdicao({ ...formEdicao, frete: e.target.value })} />
+                  </label>
+                </div>
+                <div className="bg-emerald-50 border border-emerald-100 rounded-2xl p-4 text-sm font-medium text-zinc-700 space-y-1.5">
+                  <p>Total produtos: <strong>{reais(totaisEdicao.subtotal)}</strong></p>
+                  <p>Total NF-e: <strong className="text-emerald-800">{reais(totaisEdicao.total)}</strong></p>
+                </div>
+              </SecaoEtapa>
+
+              <SecaoEtapa id="nf-adicionais" titulo="Informações adicionais" ok>
+                <label className={rotuloClasse}>Texto que sai na nota (opcional)
+                  <textarea
+                    className={inputClasse}
+                    rows={3}
+                    maxLength={500}
+                    value={formEdicao.informacoesAdicionais}
+                    onChange={(e) => setFormEdicao({ ...formEdicao, informacoesAdicionais: e.target.value })}
+                    placeholder="Ex.: Entrega combinada no WhatsApp; pedido do cliente..."
+                  />
+                </label>
+              </SecaoEtapa>
+            </div>
+
+            {/* Menu de etapas (padrão SG): gaveta
+                no celular, coluna fixa no desktop */}
+            <PainelEtapas
+              aberto={menuEdicaoAberto}
+              aoFechar={() => setMenuEdicaoAberto(false)}
+              etapas={etapasEdicao}
+              ativa={etapaAtiva}
+              aoIr={irParaEtapa}
+            />
+          </div>
+
+          {/* Barra inferior fixa de ações (padrão SG) */}
+          <div className="sticky bottom-0 -mx-4 -mb-4 mt-4 px-4 py-3 bg-white/95 backdrop-blur border-t border-zinc-200 rounded-b-2xl flex flex-wrap items-center gap-2">
+            <p className="text-xs font-bold text-zinc-500 flex-1 min-w-36">
+              Total NF-e: <strong className="text-emerald-800">{reais(totaisEdicao.total)}</strong>
+            </p>
+            <button type="button" onClick={() => (notaNovaId === nota.id ? fecharCadastro() : (setPainelAcao(null), setFormEdicao(null)))} className={botaoSecundario}>
+              {notaNovaId === nota.id ? 'Fechar' : 'Voltar'}
+            </button>
+            <button type="button" onClick={() => salvarFormulario(nota, null)} disabled={acaoEmCurso !== null} className={botaoSecundario}>
+              {acaoEmCurso === `salvar-edicao-${nota.id}` ? <Loader2 className="w-4 h-4 animate-spin" /> : <Pencil className="w-4 h-4" />}
+              Salvar rascunho
+            </button>
+            <button type="button" onClick={() => salvarFormulario(nota, 'testar')} disabled={acaoEmCurso !== null} className={botaoSecundario}>
+              Testar
+            </button>
+            <button type="button" onClick={() => salvarFormulario(nota, 'transmitir')} disabled={acaoEmCurso !== null} className={botaoPrimario}>
+              {acaoEmCurso === `transmitir-${nota.id}` ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
+              Transmitir
+            </button>
+          </div>
+        </div>
+  );
+
   return (
     <div className="max-w-5xl mx-auto px-4 py-6 space-y-6">
       <div className="flex flex-wrap items-center gap-3">
@@ -1251,10 +1640,8 @@ export default function NotasFiscaisPage() {
         </button>
         <button
           type="button"
-          onClick={() => {
-            setAba('notas');
-            setModalCadastrar(true);
-          }}
+          onClick={() => void criarNovaNota()}
+          disabled={acaoEmCurso !== null}
           className="min-h-11 inline-flex items-center gap-1.5 bg-emerald-800 hover:bg-emerald-900 text-white text-xs font-black uppercase tracking-wider px-4 rounded-xl transition-all shadow-sm sm:ml-auto"
         >
           <Plus className="w-4 h-4" /> Cadastrar NF-e
@@ -2004,213 +2391,7 @@ export default function NotasFiscaisPage() {
                         </div>
                       </div>
                     )}
-                    {painelAcao?.notaId === nota.id && painelAcao.tipo === 'editar' && formEdicao && (
-                      <div className="bg-zinc-50/70 border border-zinc-200 rounded-2xl p-5">
-                        {/* Indicadores no topo (padrão SG) */}
-                        <div className="flex flex-wrap items-center gap-x-5 gap-y-1 pb-3 border-b border-zinc-200">
-                          <BotaoHamburguerEtapas
-                            aberto={menuEdicaoAberto}
-                            aoAlternar={() => setMenuEdicaoAberto((v) => !v)}
-                          />
-                          <p className={tituloSecaoClasse}>Editar rascunho da nota</p>
-                          <p className="text-xs font-bold text-zinc-500">
-                            Qtd. itens: <strong className="text-zinc-900">{totaisEdicao.qtdItens}</strong>
-                          </p>
-                          <p className="text-xs font-bold text-zinc-500">
-                            Total produtos: <strong className="text-zinc-900">{reais(totaisEdicao.subtotal)}</strong>
-                          </p>
-                          <p className="text-xs font-bold text-zinc-500">
-                            Total NF-e: <strong className="text-emerald-800">{reais(totaisEdicao.total)}</strong>
-                          </p>
-                          <SeloAmbiente ambiente={nota.ambiente} />
-                        </div>
-                        <p className="text-xs text-zinc-500 py-2">
-                          Vale só para esta nota, antes de transmitir. Ao salvar, o teste roda de novo e mostra erros e avisos.
-                        </p>
-
-                        <div
-                          className={`grid gap-4 ${menuEdicaoAberto ? 'lg:grid-cols-[1fr_210px]' : ''}`}
-                        >
-                          <div className="space-y-8 min-w-0">
-                            <SecaoEtapa id="nf-dados" titulo="Dados da nota" ok={etapasEdicao[0]?.ok ?? true}>
-                              <div className="grid sm:grid-cols-2 gap-3">
-                                <label className={rotuloClasse}>Natureza
-                                  <select className={inputClasse} value={formEdicao.naturezaTipo} onChange={(e) => setFormEdicao({ ...formEdicao, naturezaTipo: e.target.value })}>
-                                    <option value="VENDA_USUARIO_FINAL">Venda — usuário final</option>
-                                    <option value="VENDA_CONTRIBUINTE">Venda — contribuinte do ICMS</option>
-                                  </select>
-                                </label>
-                                <div className={rotuloClasse}>
-                                  Ambiente e série
-                                  <p className="min-h-11 flex items-center gap-2 text-sm font-medium text-zinc-700">
-                                    {nota.ambiente === 'producao' ? 'Produção' : 'Homologação (teste)'} · série {nota.serie}
-                                  </p>
-                                </div>
-                              </div>
-                            </SecaoEtapa>
-
-                            <SecaoEtapa id="nf-destinatario" titulo="Destinatário" ok={etapasEdicao[1]?.ok ?? true}>
-                              <div className="grid sm:grid-cols-2 gap-3">
-                                <label className={rotuloClasse}>Nome do destinatário *
-                                  <input className={inputClasse} value={formEdicao.nome} onChange={(e) => setFormEdicao({ ...formEdicao, nome: e.target.value })} />
-                                </label>
-                                <label className={rotuloClasse}>CPF/CNPJ *
-                                  <input className={inputClasse} value={formEdicao.documento} onChange={(e) => setFormEdicao({ ...formEdicao, documento: e.target.value })} />
-                                </label>
-                                <label className={rotuloClasse}>Inscrição estadual (ou ISENTO)
-                                  <input className={inputClasse} value={formEdicao.inscricaoEstadual} onChange={(e) => setFormEdicao({ ...formEdicao, inscricaoEstadual: e.target.value })} />
-                                </label>
-                                <label className={rotuloClasse}>E-mail
-                                  <input className={inputClasse} value={formEdicao.email} onChange={(e) => setFormEdicao({ ...formEdicao, email: e.target.value })} />
-                                </label>
-                                <label className={rotuloClasse}>Telefone/WhatsApp
-                                  <input className={inputClasse} value={formEdicao.telefone} onChange={(e) => setFormEdicao({ ...formEdicao, telefone: e.target.value })} />
-                                </label>
-                                <label className={rotuloClasse}>Logradouro *
-                                  <input className={inputClasse} value={formEdicao.logradouro} onChange={(e) => setFormEdicao({ ...formEdicao, logradouro: e.target.value })} />
-                                </label>
-                                <label className={rotuloClasse}>Número *
-                                  <input className={inputClasse} value={formEdicao.numero} onChange={(e) => setFormEdicao({ ...formEdicao, numero: e.target.value })} />
-                                </label>
-                                <label className={rotuloClasse}>Complemento
-                                  <input className={inputClasse} value={formEdicao.complemento} onChange={(e) => setFormEdicao({ ...formEdicao, complemento: e.target.value })} />
-                                </label>
-                                <label className={rotuloClasse}>Bairro *
-                                  <input className={inputClasse} value={formEdicao.bairro} onChange={(e) => setFormEdicao({ ...formEdicao, bairro: e.target.value })} />
-                                </label>
-                                <label className={rotuloClasse}>Cidade *
-                                  <input className={inputClasse} value={formEdicao.cidade} onChange={(e) => setFormEdicao({ ...formEdicao, cidade: e.target.value })} />
-                                </label>
-                                <label className={rotuloClasse}>UF *
-                                  <input className={inputClasse} maxLength={2} value={formEdicao.uf} onChange={(e) => setFormEdicao({ ...formEdicao, uf: e.target.value.toUpperCase() })} />
-                                </label>
-                                <label className={rotuloClasse}>CEP *
-                                  <input className={inputClasse} value={formEdicao.cep} onChange={(e) => setFormEdicao({ ...formEdicao, cep: e.target.value })} />
-                                </label>
-                                <label className={rotuloClasse}>Código IBGE do município
-                                  <input className={inputClasse} value={formEdicao.codigoIbge} onChange={(e) => setFormEdicao({ ...formEdicao, codigoIbge: e.target.value })} />
-                                </label>
-                              </div>
-                            </SecaoEtapa>
-
-                            <SecaoEtapa id="nf-itens" titulo="Itens da NF-e" ok={etapasEdicao[2]?.ok ?? true}>
-                              {formEdicao.itens.length === 0 && (
-                                <p className="text-sm text-zinc-500 border border-dashed border-zinc-300 rounded-2xl px-4 py-5 text-center">
-                                  Nenhum item na nota. Toque em “Selecionar produtos” para escolher do catálogo.
-                                </p>
-                              )}
-                              <div className="space-y-2">
-                                {formEdicao.itens.map((item: any, indice: number) => (
-                                  <div key={indice} className="bg-white border border-zinc-200 rounded-2xl p-4 space-y-3 shadow-sm">
-                                    <div className="flex gap-2 items-start">
-                                      <label className={`${rotuloClasse} flex-1 normal-case tracking-normal text-xs font-bold text-zinc-600`}>Descrição *
-                                        <input className={inputClasse} value={item.descricao} onChange={(e) => {
-                                          const itens = [...formEdicao.itens];
-                                          itens[indice] = { ...itens[indice], descricao: e.target.value };
-                                          setFormEdicao({ ...formEdicao, itens });
-                                        }} />
-                                      </label>
-                                      <button
-                                        type="button"
-                                        aria-label="Remover item da nota"
-                                        onClick={() => setFormEdicao({
-                                          ...formEdicao,
-                                          itens: formEdicao.itens.filter((_: any, i: number) => i !== indice),
-                                        })}
-                                        className="min-h-11 min-w-11 mt-5 flex items-center justify-center rounded-xl border border-zinc-200 text-zinc-500 hover:border-red-200 hover:bg-red-50 hover:text-red-700 transition-all"
-                                      >
-                                        <Trash2 className="w-4 h-4" />
-                                      </button>
-                                    </div>
-                                    <div className="grid grid-cols-3 gap-3">
-                                      <label className={rotuloClasse}>CFOP *
-                                        <input className={inputClasse} maxLength={4} value={item.cfop} onChange={(e) => {
-                                          const itens = [...formEdicao.itens];
-                                          itens[indice] = { ...itens[indice], cfop: e.target.value };
-                                          setFormEdicao({ ...formEdicao, itens });
-                                        }} />
-                                      </label>
-                                      <label className={rotuloClasse}>Quantidade *
-                                        <input className={inputClasse} inputMode="decimal" value={item.quantidade} onChange={(e) => {
-                                          const itens = [...formEdicao.itens];
-                                          itens[indice] = { ...itens[indice], quantidade: e.target.value };
-                                          setFormEdicao({ ...formEdicao, itens });
-                                        }} />
-                                      </label>
-                                      <label className={rotuloClasse}>Preço unitário (R$) *
-                                        <input className={inputClasse} inputMode="decimal" value={item.preco} onChange={(e) => {
-                                          const itens = [...formEdicao.itens];
-                                          itens[indice] = { ...itens[indice], preco: e.target.value };
-                                          setFormEdicao({ ...formEdicao, itens });
-                                        }} />
-                                      </label>
-                                    </div>
-                                  </div>
-                                ))}
-                              </div>
-                              <div className="flex flex-wrap gap-2">
-                                <button type="button" onClick={() => setSelecaoAberta(true)} className={botaoPrimario}>
-                                  <ListPlus className="w-4 h-4" /> Selecionar produtos
-                                </button>
-                                <button type="button" onClick={adicionarItemLivreNota} className={botaoSecundario}>
-                                  <Plus className="w-4 h-4" /> Item livre
-                                </button>
-                              </div>
-                            </SecaoEtapa>
-
-                            <SecaoEtapa id="nf-totais" titulo="Totais e frete" ok={etapasEdicao[3]?.ok ?? true}>
-                              <div className="grid sm:grid-cols-2 gap-3">
-                                <label className={rotuloClasse}>Desconto total (R$)
-                                  <input className={inputClasse} inputMode="decimal" value={formEdicao.desconto} onChange={(e) => setFormEdicao({ ...formEdicao, desconto: e.target.value })} />
-                                </label>
-                                <label className={rotuloClasse}>Frete (R$)
-                                  <input className={inputClasse} inputMode="decimal" value={formEdicao.frete} onChange={(e) => setFormEdicao({ ...formEdicao, frete: e.target.value })} />
-                                </label>
-                              </div>
-                              <div className="bg-emerald-50 border border-emerald-100 rounded-2xl p-4 text-sm font-medium text-zinc-700 space-y-1.5">
-                                <p>Total produtos: <strong>{reais(totaisEdicao.subtotal)}</strong></p>
-                                <p>Total NF-e: <strong className="text-emerald-800">{reais(totaisEdicao.total)}</strong></p>
-                              </div>
-                            </SecaoEtapa>
-
-                            <SecaoEtapa id="nf-adicionais" titulo="Informações adicionais" ok>
-                              <label className={rotuloClasse}>Texto que sai na nota (opcional)
-                                <textarea
-                                  className={inputClasse}
-                                  rows={3}
-                                  maxLength={500}
-                                  value={formEdicao.informacoesAdicionais}
-                                  onChange={(e) => setFormEdicao({ ...formEdicao, informacoesAdicionais: e.target.value })}
-                                  placeholder="Ex.: Entrega combinada no WhatsApp; pedido do cliente..."
-                                />
-                              </label>
-                            </SecaoEtapa>
-                          </div>
-
-                          {/* Menu de etapas (padrão SG): gaveta
-                              no celular, coluna fixa no desktop */}
-                          <PainelEtapas
-                            aberto={menuEdicaoAberto}
-                            aoFechar={() => setMenuEdicaoAberto(false)}
-                            etapas={etapasEdicao}
-                            ativa={etapaAtiva}
-                            aoIr={irParaEtapa}
-                          />
-                        </div>
-
-                        {/* Barra inferior fixa de ações (padrão SG) */}
-                        <div className="sticky bottom-0 -mx-4 -mb-4 mt-4 px-4 py-3 bg-white/95 backdrop-blur border-t border-zinc-200 rounded-b-2xl flex flex-wrap items-center gap-2">
-                          <p className="text-xs font-bold text-zinc-500 flex-1 min-w-36">
-                            Total NF-e: <strong className="text-emerald-800">{reais(totaisEdicao.total)}</strong>
-                          </p>
-                          <button type="button" onClick={() => { setPainelAcao(null); setFormEdicao(null); }} className={botaoSecundario}>Voltar</button>
-                          <button type="button" onClick={() => acaoNota(nota, 'salvar-edicao')} disabled={acaoEmCurso !== null} className={botaoPrimario}>
-                            {acaoEmCurso === `salvar-edicao-${nota.id}` ? <Loader2 className="w-4 h-4 animate-spin" /> : <Pencil className="w-4 h-4" />}
-                            Salvar e testar
-                          </button>
-                        </div>
-                      </div>
-                    )}
+                    {painelAcao?.notaId === nota.id && painelAcao.tipo === 'editar' && formEdicao && notaNovaId !== nota.id && formularioNota(nota)}
 
                     {painelAcao?.notaId === nota.id && painelAcao.tipo === 'cancelar' && (
                       <div className="bg-white border border-red-200 rounded-2xl p-5 space-y-3">
@@ -2272,78 +2453,46 @@ export default function NotasFiscaisPage() {
         </>
       )}
 
-      {/* Modal Cadastrar NF-e (Etapa 11): sobreposto, fecha no
-          X, clicando fora ou com Esc. */}
-      {modalCadastrar && (
-        <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-emerald-950/60 p-0 sm:p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Cadastrar NF-e"
-          onClick={() => setModalCadastrar(false)}
-        >
+      {/* Etapa 12 — Modal Cadastrar NF-e em tela cheia, com
+          os campos de preenchimento da NF dentro (modelo SG).
+          Nada de ir para outro menu. */}
+      {notaNovaId && formEdicao && (() => {
+        const notaNova = notas.find((n) => n.id === notaNovaId) || ({
+          id: notaNovaId,
+          ambiente,
+          serie: Number(serie) || 4,
+          status: 'rascunho',
+        } as Nota);
+        return (
           <div
-            className="w-full sm:max-w-lg bg-white rounded-t-3xl sm:rounded-3xl shadow-xl p-5 sm:p-6 space-y-4 max-h-[92dvh] overflow-y-auto"
-            onClick={(e) => e.stopPropagation()}
+            className="fixed inset-0 z-50 bg-emerald-950/60 p-0 sm:p-4 overflow-y-auto"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Cadastrar NF-e"
+            onClick={fecharCadastro}
           >
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <h2 className={tituloSecaoClasse}>Cadastrar NF-e</h2>
-                <p className="text-xs text-zinc-500 font-medium mt-0.5">
+            <div
+              className="w-full max-w-5xl mx-auto bg-[#f7f5ef] sm:rounded-3xl shadow-xl p-3 sm:p-5 min-h-full sm:min-h-0"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-center justify-between gap-3 px-1 pb-3">
+                <p className="text-xs font-bold text-zinc-500">
                   Série {serie || '—'} · {ambiente === 'producao' ? 'Produção' : 'Homologação (teste, sem valor fiscal)'}
                 </p>
+                <button
+                  type="button"
+                  aria-label="Fechar cadastro"
+                  onClick={fecharCadastro}
+                  className="min-h-11 min-w-11 inline-flex items-center justify-center rounded-xl border border-zinc-200 bg-white text-zinc-600 hover:bg-emerald-50 hover:text-emerald-900 transition-all shrink-0"
+                >
+                  <X className="w-5 h-5" />
+                </button>
               </div>
-              <button
-                type="button"
-                aria-label="Fechar"
-                onClick={() => setModalCadastrar(false)}
-                className="min-h-11 min-w-11 inline-flex items-center justify-center rounded-xl border border-zinc-200 text-zinc-600 hover:bg-emerald-50 hover:text-emerald-900 transition-all shrink-0"
-              >
-                <X className="w-5 h-5" />
-              </button>
+              {formularioNota(notaNova)}
             </div>
-            <p className="text-sm text-zinc-600 font-medium">
-              A nota nasce de um <strong>pedido pago</strong> ou de um{' '}
-              <strong>orçamento aprovado</strong> convertido em pedido — os dados do cliente e
-              dos itens já vêm preenchidos, igual ao DAV do SG. Abra o pedido e toque em
-              “Emitir NF-e”: a conferência abre aqui, com Testar antes de transmitir.
-            </p>
-            <div className="grid gap-2.5">
-              <a
-                href="/dashboard/orcamentos"
-                className="flex items-center justify-between gap-3 border border-zinc-200 rounded-2xl px-4 py-3.5 hover:border-emerald-300 hover:bg-emerald-50/60 transition-all"
-              >
-                <span>
-                  <span className="block text-sm font-black text-emerald-950">A partir de um orçamento</span>
-                  <span className="block text-xs text-zinc-500 font-medium mt-0.5">
-                    Orçamento aprovado, convertido em pedido, com cliente e itens preenchidos.
-                  </span>
-                </span>
-                <ChevronDown className="w-4 h-4 -rotate-90 text-zinc-400 shrink-0" />
-              </a>
-              <a
-                href="/dashboard/site"
-                className="flex items-center justify-between gap-3 border border-zinc-200 rounded-2xl px-4 py-3.5 hover:border-emerald-300 hover:bg-emerald-50/60 transition-all"
-              >
-                <span>
-                  <span className="block text-sm font-black text-emerald-950">A partir de um pedido pago</span>
-                  <span className="block text-xs text-zinc-500 font-medium mt-0.5">
-                    Pedidos em Gerenciar Site: abra o pedido e toque em “Emitir NF-e”.
-                  </span>
-                </span>
-                <ChevronDown className="w-4 h-4 -rotate-90 text-zinc-400 shrink-0" />
-              </a>
-            </div>
-            <button
-              type="button"
-              onClick={() => setModalCadastrar(false)}
-              className={`${botaoSecundario} w-full justify-center`}
-            >
-              Fechar
-            </button>
           </div>
-        </div>
-      )}
+        );
+      })()}
     </div>
   );
 }
