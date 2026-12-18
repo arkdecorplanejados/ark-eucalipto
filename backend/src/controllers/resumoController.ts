@@ -13,6 +13,20 @@
 // cotações de frete expirando em 48h, estoque baixo, contas
 // vencendo em 3 dias (e vencidas) e leads novos. Seções vazias
 // não entram na mensagem — resumo enxuto, só pendência real.
+//
+// 🧶 Amarrações de rotina (varredura 18/12/2026, item C3):
+// orçamentos parados e pedidos pagos/entregues sem NF-e
+// autorizada, com os MESMOS critérios da fila "Precisa de
+// você" do Painel Geral (frontend PainelVendasPendencias.tsx)
+// — mudou lá, muda aqui:
+//   - Orçamento 'enviado' sem resposta há +3 dias (data da
+//     última entrada 'enviado' do histórico; fallback
+//     atualizadoEm/criadoEm) ou 'aprovado' não convertido
+//     há +2 dias. Rascunho não entra.
+//   - Pedido pago sem nota 'autorizada' ligada
+//     (notas_fiscais.pedidoId): ENTREGUE entra na hora, os
+//     demais 24h após o pagamento; só pagos nos últimos
+//     60 dias (pedidos de antes da NF-e não inundam).
 // Datas no fuso da Bahia (UTC-3, sem horário de verão).
 
 import { Request, Response, NextFunction } from 'express';
@@ -23,6 +37,12 @@ import { enviarTelegram, formatarReaisCentavos, telegramConfigurado } from '../l
 
 const DESLOCAMENTO_BAHIA_MS = -3 * 60 * 60 * 1000;
 const DIA_MS = 24 * 60 * 60 * 1000;
+
+// 🧶 Critérios das amarrações (espelhados no Painel Geral).
+const ORCAMENTO_ENVIADO_PARADO_DIAS = 3;
+const ORCAMENTO_APROVADO_PARADO_DIAS = 2;
+const PEDIDO_SEM_NFE_HORAS = 24;
+const PEDIDO_SEM_NFE_JANELA_DIAS = 60;
 
 function paraMillis(valor: any): number {
   if (!valor) return 0;
@@ -54,13 +74,15 @@ export async function montarResumoDiario() {
   const inicioHoje = inicioDiaBahia(0);
   const inicioOntem = inicioDiaBahia(-1);
 
-  const [pedidosSnap, cotacoesSnap, estoqueSnap, configSnap, despesasSnap, leadsSnap] = await Promise.all([
+  const [pedidosSnap, cotacoesSnap, estoqueSnap, configSnap, despesasSnap, leadsSnap, orcamentosSnap, notasSnap] = await Promise.all([
     db.collection('pedidos').orderBy('criadoEm', 'desc').limit(300).get(),
     db.collection('cotacoes_frete').orderBy('criadoEm', 'desc').limit(100).get(),
     db.collection('estoque').get(),
     db.collection('site').doc('config').get(),
     db.collection('expenses').get(),
     db.collection('leads').where('status', '==', 'NEW').get(),
+    db.collection('orcamentos').orderBy('criadoEm', 'desc').limit(500).get(),
+    db.collection('notas_fiscais').orderBy('criadoEm', 'desc').limit(200).get(),
   ]);
 
   const pedidos = pedidosSnap.docs.map((d) => ({ id: d.id, ...(d.data() as any) }));
@@ -127,6 +149,54 @@ export async function montarResumoDiario() {
   // --- Leads novos ---
   const leadsNovos = leadsSnap.size;
 
+  // --- 🧶 Orçamentos parados (enviado +3d / aprovado +2d) ---
+  // A expiração automática só roda na leitura da tela de
+  // orçamentos: um 'enviado' vencido pode continuar 'enviado'
+  // aqui. Por isso o válido-até vencido sai da lista (não é
+  // cobrança, é orçamento morto) — a tela marca 'expirado'
+  // na próxima abertura.
+  const dataDoStatusOrcamento = (o: any): number => {
+    const historico = Array.isArray(o.historico) ? o.historico : [];
+    for (let i = historico.length - 1; i >= 0; i--) {
+      if (historico[i]?.status === o.status) {
+        const ms = paraMillis(historico[i]?.em);
+        if (ms) return ms;
+      }
+    }
+    return paraMillis(o.atualizadoEm) || paraMillis(o.criadoEm);
+  };
+  const orcamentosParados = orcamentosSnap.docs
+    .map((d: any) => ({ id: d.id, ...(d.data() as any) }))
+    .filter((o: any) => o.status === 'enviado' || (o.status === 'aprovado' && !o.pedidoId))
+    .filter((o: any) => {
+      const validoAteMs = paraMillis(o.validoAte);
+      return o.status !== 'enviado' || !validoAteMs || validoAteMs >= agora;
+    })
+    .map((o: any) => ({ ...o, desdeMs: dataDoStatusOrcamento(o) }))
+    .filter((o: any) => {
+      if (!o.desdeMs) return false;
+      const limiteDias =
+        o.status === 'enviado' ? ORCAMENTO_ENVIADO_PARADO_DIAS : ORCAMENTO_APROVADO_PARADO_DIAS;
+      return agora - o.desdeMs >= limiteDias * DIA_MS;
+    })
+    .sort((a: any, b: any) => a.desdeMs - b.desdeMs);
+
+  // --- 🧶 Pedidos pagos/entregues sem NF-e autorizada ---
+  const notas = notasSnap.docs.map((d: any) => ({ id: d.id, ...(d.data() as any) }));
+  const pedidosComNotaAutorizada = new Set(
+    notas.filter((n: any) => n.status === 'autorizada' && n.pedidoId).map((n: any) => String(n.pedidoId))
+  );
+  const pedidosSemNfe = pedidos
+    .filter((p: any) => STATUS_PAGO.includes(p.status) && !pedidosComNotaAutorizada.has(String(p.id)))
+    .map((p: any) => ({ ...p, pagoMs: paraMillis(p.pagoEm) || paraMillis(p.criadoEm) }))
+    .filter((p: any) => {
+      if (!p.pagoMs) return false;
+      const idade = agora - p.pagoMs;
+      if (idade > PEDIDO_SEM_NFE_JANELA_DIAS * DIA_MS) return false;
+      return p.status === 'ENTREGUE' || idade >= PEDIDO_SEM_NFE_HORAS * 60 * 60 * 1000;
+    })
+    .sort((a: any, b: any) => a.pagoMs - b.pagoMs);
+
   // --- Mensagem enxuta ---
   const linhas: string[] = [`🌅 Bom dia, Fabiano — resumo Ark (${formatarDataCurta(agora)})`, ''];
   linhas.push(
@@ -165,12 +235,40 @@ export async function montarResumoDiario() {
   if (leadsNovos > 0) {
     linhas.push('', `🙋 Leads novos sem resposta: ${leadsNovos}`);
   }
+  if (orcamentosParados.length > 0) {
+    linhas.push('', '🧾 Orçamentos parados:');
+    for (const o of orcamentosParados.slice(0, 10)) {
+      const dias = Math.floor((agora - o.desdeMs) / DIA_MS);
+      linhas.push(
+        `• ${String(o.numero || 'sem número')} — ${String(o.cliente?.nome || 'cliente')}: ` +
+          `${formatarReaisCentavos(o.totalCentavos)} ` +
+          `(${o.status === 'enviado' ? 'enviado sem resposta' : 'aprovado sem virar pedido'} há ${dias} dia${dias === 1 ? '' : 's'})`
+      );
+    }
+    if (orcamentosParados.length > 10) {
+      linhas.push(`• +${orcamentosParados.length - 10} outro(s) na tela de orçamentos`);
+    }
+  }
+  if (pedidosSemNfe.length > 0) {
+    linhas.push('', '📄 Pedidos pagos sem NF-e:');
+    for (const p of pedidosSemNfe.slice(0, 10)) {
+      linhas.push(
+        `• ${String(p.numero || 'sem número')} — ${String(p.comprador?.nome || 'cliente')}: ` +
+          `${formatarReaisCentavos(p.totalCentavos)} (${p.status === 'ENTREGUE' ? 'entregue' : 'pago'} em ${formatarDataCurta(p.pagoMs)})`
+      );
+    }
+    if (pedidosSemNfe.length > 10) {
+      linhas.push(`• +${pedidosSemNfe.length - 10} outro(s) na tela de notas fiscais`);
+    }
+  }
   const temPendencia =
     aguardandoRecentes.length > 0 ||
     cotacoesExpirando.length > 0 ||
     estoqueBaixo.length > 0 ||
     contas.length > 0 ||
-    leadsNovos > 0;
+    leadsNovos > 0 ||
+    orcamentosParados.length > 0 ||
+    pedidosSemNfe.length > 0;
   if (!temPendencia) linhas.push('', '✅ Sem pendências. Bom trabalho!');
 
   return {
@@ -198,6 +296,20 @@ export async function montarResumoDiario() {
       })),
     },
     leadsNovos,
+    orcamentosParados: orcamentosParados.map((o: any) => ({
+      numero: String(o.numero || ''),
+      cliente: String(o.cliente?.nome || ''),
+      status: String(o.status || ''),
+      totalCentavos: Number(o.totalCentavos) || 0,
+      desde: new Date(o.desdeMs).toISOString(),
+    })),
+    pedidosSemNfe: pedidosSemNfe.map((p: any) => ({
+      numero: String(p.numero || ''),
+      cliente: String(p.comprador?.nome || ''),
+      status: String(p.status || ''),
+      totalCentavos: Number(p.totalCentavos) || 0,
+      pagoEm: new Date(p.pagoMs).toISOString(),
+    })),
     mensagem: linhas.join('\n'),
   };
 }

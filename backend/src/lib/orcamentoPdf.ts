@@ -10,6 +10,15 @@
 // Acentos: o texto é convertido para WinAnsi (latin1), que a
 // Helvetica padrão do PDF entende; caracteres fora disso viram
 // '?' em vez de quebrar o documento.
+//
+// 🧶 MULTIPÁGINA (varredura 18/12/2026, item C3): antes o PDF
+// tinha UMA página e cortava os itens quando o orçamento era
+// grande ("o link público mostra tudo") — totais e condições
+// podiam cair fora da folha. Agora o conteúdo quebra em
+// quantas páginas precisar: cabeçalho completo só na primeira,
+// cabeçalho curto de continuação nas demais, rodapé
+// "Página X de Y" em todas, item nunca partido no meio (se
+// couber numa página) e bloco de totais sempre junto.
 
 const LOGO_URL = 'https://www.arkeucalipto.com.br/images/logo-ark.jpg';
 
@@ -87,21 +96,51 @@ function quebrar(texto: string, max: number): string[] {
   return linhas.length ? linhas : [''];
 }
 
+// A4: 595 x 842 pt. Margens: 50 laterais, conteúdo até y=60,
+// rodapé em y=36.
+const Y_TOPO = 800;
+const Y_MINIMO = 60;
+
 export async function gerarPdfOrcamento(orcamento: any): Promise<Buffer> {
   const logo = await carregarLogo();
-  const linhas: Linha[] = [];
   const verde = '0.05 0.35 0.2';
   const cinza = '0.35 0.35 0.35';
-  let y = 800;
+
+  // Paginação: cada página é uma lista de linhas posicionadas.
+  const paginas: Linha[][] = [[]];
+  let y = Y_TOPO;
+
+  const novaPagina = () => {
+    paginas.push([]);
+    y = Y_TOPO;
+    // Cabeçalho curto de continuação (sem logo, sem repetir
+    // endereço — a primeira página já identifica a empresa).
+    add('ARK EUCALIPTO', 50, 13, true, verde, 16);
+    add(
+      `Orçamento ${orcamento.numero || ''} (continuação)`.trim(),
+      50, 10, false, cinza, 24
+    );
+  };
+
+  // Garante `altura` pt livres; sem espaço, vira a página.
+  const garantirEspaco = (altura: number) => {
+    if (y - altura < Y_MINIMO) novaPagina();
+  };
 
   const add = (texto: string, x: number, tamanho = 11, negrito = false, cor?: string, dy = 16) => {
-    linhas.push({ texto, x, y, tamanho, negrito, cor });
+    paginas[paginas.length - 1].push({ texto, x, y, tamanho, negrito, cor });
     y -= dy;
+  };
+
+  // Linha solta que vira a página se não couber.
+  const addFluxo = (texto: string, x: number, tamanho = 11, negrito = false, cor?: string, dy = 16) => {
+    garantirEspaco(dy);
+    add(texto, x, tamanho, negrito, cor, dy);
   };
 
   // Cabeçalho (a logo, quando existe, entra à esquerda via imagem).
   const xTexto = logo ? 150 : 50;
-  y = 800;
+  y = Y_TOPO;
   add('ARK EUCALIPTO', xTexto, 20, true, verde, 22);
   add('Mourões de eucalipto in natura e tratado', xTexto, 11, false, cinza, 15);
   add('Rua B, quadra A, lote 06 — Ibirapuera, Vitória da Conquista - BA, CEP 45075-375', xTexto, 10, false, cinza, 14);
@@ -118,23 +157,30 @@ export async function gerarPdfOrcamento(orcamento: any): Promise<Buffer> {
   if (contato) add(contato, 50, 10, false, cinza, 15);
   y -= 8;
 
-  add('Itens', 50, 12, true, verde, 18);
+  addFluxo('Itens', 50, 12, true, verde, 18);
   const itens: any[] = Array.isArray(orcamento.itens) ? orcamento.itens : [];
   for (const item of itens) {
     const desc = `${item.quantidade}x ${item.titulo}`;
-    for (const parte of quebrar(desc, 62)) add(parte, 50, 11, false, undefined, 14);
-    add(
+    const partes = quebrar(desc, 62);
+    // Item inteiro junto quando cabe numa página (descrição +
+    // linha de preço); descrição gigante flui linha a linha.
+    const alturaItem = partes.length * 14 + 18;
+    if (alturaItem <= Y_TOPO - 40 - Y_MINIMO) garantirEspaco(alturaItem);
+    for (const parte of partes) addFluxo(parte, 50, 11, false, undefined, 14);
+    addFluxo(
       `${reais(item.precoCentavos)} un. · Subtotal ${reais(item.subtotalCentavos)}`,
       66, 10, false, cinza, 18
     );
-    if (y < 150) break; // orçamento gigante: o link público mostra tudo
   }
   y -= 6;
 
+  // Bloco de totais sempre junto (nunca partido entre páginas).
+  const temDesconto = Number(orcamento.descontoCentavos) > 0;
+  garantirEspaco(16 * (temDesconto ? 3 : 2) + 20 + 10);
   const total = (rotulo: string, valor: number, negrito = false) =>
     add(`${rotulo}: ${reais(valor)}`, 330, negrito ? 13 : 11, negrito, negrito ? verde : undefined, negrito ? 20 : 16);
   total('Subtotal', orcamento.subtotalCentavos);
-  if (Number(orcamento.descontoCentavos) > 0) total('Desconto', -Number(orcamento.descontoCentavos));
+  if (temDesconto) total('Desconto', -Number(orcamento.descontoCentavos));
   if (orcamento.frete?.tipo === 'RETIRADA') {
     add('Frete: retirada no pátio (sem custo)', 330, 11, false, undefined, 16);
   } else {
@@ -143,69 +189,109 @@ export async function gerarPdfOrcamento(orcamento: any): Promise<Buffer> {
   total('TOTAL', orcamento.totalCentavos, true);
   y -= 10;
 
-  add('Condições', 50, 12, true, verde, 16);
+  addFluxo('Condições', 50, 12, true, verde, 16);
   for (const parte of quebrar(String(orcamento.condicoesPagamento || ''), 92)) {
-    add(parte, 50, 10, false, cinza, 14);
+    addFluxo(parte, 50, 10, false, cinza, 14);
   }
   if (orcamento.observacoes) {
     for (const parte of quebrar(String(orcamento.observacoes), 92)) {
-      add(parte, 50, 10, false, cinza, 14);
+      addFluxo(parte, 50, 10, false, cinza, 14);
     }
   }
-  add(`Validade: este orçamento vale até ${dataBR(orcamento.validoAte)}. Depois disso, os preços podem mudar.`, 50, 10, false, cinza, 14);
-  add('Para aprovar, responda no WhatsApp (77) 99806-0448 citando o número do orçamento.', 50, 10, false, cinza, 14);
+  for (const parte of quebrar(
+    `Validade: este orçamento vale até ${dataBR(orcamento.validoAte)}. Depois disso, os preços podem mudar.`,
+    92
+  )) {
+    addFluxo(parte, 50, 10, false, cinza, 14);
+  }
+  for (const parte of quebrar(
+    'Para aprovar, responda no WhatsApp (77) 99806-0448 citando o número do orçamento.',
+    92
+  )) {
+    addFluxo(parte, 50, 10, false, cinza, 14);
+  }
+
+  // Rodapé com paginação (só agora o total de páginas é conhecido).
+  paginas.forEach((linhas, i) => {
+    linhas.push({
+      texto:
+        `Página ${i + 1} de ${paginas.length}` +
+        (orcamento.numero ? ` · Orçamento ${orcamento.numero}` : '') +
+        ' · Ark Eucalipto · WhatsApp (77) 99806-0448',
+      x: 50,
+      y: 36,
+      tamanho: 9,
+      cor: cinza,
+    });
+  });
 
   // ---- Montagem do PDF (A4: 595 x 842) ----
-  const conteudo: string[] = [];
-  if (logo) conteudo.push('q 84 0 0 84 50 728 cm /Logo Do Q');
-  for (const l of linhas) {
-    conteudo.push(
-      `BT /${l.negrito ? 'F2' : 'F1'} ${l.tamanho} Tf ${l.cor ? `${l.cor} rg` : '0 0 0 rg'} ` +
-        `${l.x} ${l.y} Td (${textoPdf(l.texto)}) Tj ET`
-    );
-  }
-  const stream = Buffer.from(conteudo.join('\n'), 'latin1');
-
+  // Objetos: 1 catálogo, 2 páginas, 3/4 fontes, 5 logo (se
+  // houver) e, por página, um objeto de página + um de
+  // conteúdo. A logo só é desenhada na primeira página.
   const objetos: Buffer[] = [];
-  const addObj = (corpo: Buffer | string) => {
-    objetos.push(typeof corpo === 'string' ? Buffer.from(corpo, 'latin1') : corpo);
+  const addObj = (corpoObj: Buffer | string) => {
+    objetos.push(typeof corpoObj === 'string' ? Buffer.from(corpoObj, 'latin1') : corpoObj);
     return objetos.length; // número do objeto (1-based)
   };
 
-  // Reserva: 1 catálogo, 2 páginas, 3 página, 4 conteúdo, 5/6 fontes, 7 logo.
-  addObj(''); addObj(''); addObj(''); addObj(''); addObj(''); addObj(''); addObj('');
-  objetos[4] = Buffer.from('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>');
-  objetos[5] = Buffer.from('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>');
+  addObj(''); // 1 catálogo (preenchido no fim)
+  addObj(''); // 2 páginas (preenchido no fim)
+  const fonteNormal = addObj('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>');
+  const fonteNegrito = addObj('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>');
+  let logoObj = 0;
   if (logo) {
-    objetos[6] = Buffer.concat([
-      Buffer.from(
-        `<< /Type /XObject /Subtype /Image /Width 1254 /Height 1254 /ColorSpace /DeviceRGB ` +
-          `/BitsPerComponent 8 /Filter /DCTDecode /Length ${logo.length} >>\nstream\n`
-      ),
-      logo,
-      Buffer.from('\nendstream'),
-    ]);
+    logoObj = addObj(
+      Buffer.concat([
+        Buffer.from(
+          `<< /Type /XObject /Subtype /Image /Width 1254 /Height 1254 /ColorSpace /DeviceRGB ` +
+            `/BitsPerComponent 8 /Filter /DCTDecode /Length ${logo.length} >>\nstream\n`
+        ),
+        logo,
+        Buffer.from('\nendstream'),
+      ])
+    );
   }
-  objetos[3] = Buffer.concat([
-    Buffer.from(`<< /Length ${stream.length} >>\nstream\n`),
-    stream,
-    Buffer.from('\nendstream'),
-  ]);
-  objetos[2] = Buffer.from(
-    `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R ` +
-      `/Resources << /Font << /F1 5 0 R /F2 6 0 R >>${logo ? ' /XObject << /Logo 7 0 R >>' : ''} >> >>`
+
+  const paginasObj: number[] = [];
+  paginas.forEach((linhas, indicePagina) => {
+    const conteudo: string[] = [];
+    if (logo && indicePagina === 0) conteudo.push('q 84 0 0 84 50 728 cm /Logo Do Q');
+    for (const l of linhas) {
+      conteudo.push(
+        `BT /${l.negrito ? 'F2' : 'F1'} ${l.tamanho} Tf ${l.cor ? `${l.cor} rg` : '0 0 0 rg'} ` +
+          `${l.x} ${l.y} Td (${textoPdf(l.texto)}) Tj ET`
+      );
+    }
+    const stream = Buffer.from(conteudo.join('\n'), 'latin1');
+    const conteudoObj = addObj(
+      Buffer.concat([
+        Buffer.from(`<< /Length ${stream.length} >>\nstream\n`),
+        stream,
+        Buffer.from('\nendstream'),
+      ])
+    );
+    const paginaObj = addObj(
+      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents ${conteudoObj} 0 R ` +
+        `/Resources << /Font << /F1 ${fonteNormal} 0 R /F2 ${fonteNegrito} 0 R >>` +
+        `${logo && indicePagina === 0 ? ` /XObject << /Logo ${logoObj} 0 R >>` : ''} >> >>`
+    );
+    paginasObj.push(paginaObj);
+  });
+
+  objetos[1] = Buffer.from(
+    `<< /Type /Pages /Kids [${paginasObj.map((n) => `${n} 0 R`).join(' ')}] /Count ${paginasObj.length} >>`
   );
-  objetos[1] = Buffer.from('<< /Type /Pages /Kids [3 0 R] /Count 1 >>');
   objetos[0] = Buffer.from('<< /Type /Catalog /Pages 2 0 R >>');
 
   const partes: Buffer[] = [Buffer.from('%PDF-1.4\n%\xe2\xe3\xcf\xd3\n', 'latin1')];
   const offsets: number[] = [];
   let posicao = partes[0].length;
-  objetos.forEach((corpo, i) => {
+  objetos.forEach((corpoObj, i) => {
     offsets.push(posicao);
     const bloco = Buffer.concat([
       Buffer.from(`${i + 1} 0 obj\n`),
-      corpo,
+      corpoObj,
       Buffer.from('\nendobj\n'),
     ]);
     partes.push(bloco);

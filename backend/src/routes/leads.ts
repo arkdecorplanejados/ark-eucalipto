@@ -1,3 +1,22 @@
+// ============================================================
+// Leads + Newsletter (aba do painel)
+// ============================================================
+// 🧶 Amarrações de rotina (varredura 18/12/2026, item C3):
+// o GET /newsletter passa a devolver também o detalhe do
+// aceite (texto, data/hora e origem gravados em
+// email_contatos.aceite) para a tela de detalhe do inscrito
+// na aba Newsletter. Registro legado da coleção `newsletter`
+// não tem aceite gravado — devolve aceite: null e a tela
+// avisa, sem inventar consentimento.
+//
+// ⚠️ RECONSTRUÇÃO: este arquivo foi remontado a partir da
+// cópia mais recente nos pacotes (excluir-lead) + os pacotes
+// de correção já publicados em 17/12 (excluir-inscrito-
+// newsletter e newsletter-formulario, que eram patches sobre
+// o main). Antes de publicar, conferir o diff contra o main
+// atual — a única mudança NOVA deste pacote é o bloco do
+// aceite no GET /newsletter (marcado com 🧶).
+
 import { Router, Request, Response, NextFunction } from 'express';
 import { db } from '../lib/firebase.js';
 import admin from 'firebase-admin'; // ⚙️ Importado para gerar o serverTimestamp oficial
@@ -43,6 +62,11 @@ router.get('/', autenticarAdmin, async (req: Request, res: Response, next: NextF
 // tem o consentimento). Contato descadastrado não aparece.
 // Id de contato vem com prefixo "contato:" para a exclusão
 // saber onde apagar.
+// 🧶 DETALHE DO ACEITE (varredura 18/12/2026): cada item
+// devolve `fonte` ('email-marketing' | 'legado') e, quando
+// existe, `aceite: { em, origem, texto }` exatamente como
+// gravado na captura — é a prova de consentimento que a aba
+// exibe no detalhe do inscrito. Legado devolve aceite: null.
 router.get('/newsletter', autenticarAdmin, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const [legadoSnapshot, contatosSnapshot] = await Promise.all([
@@ -50,13 +74,30 @@ router.get('/newsletter', autenticarAdmin, async (req: Request, res: Response, n
       db.collection('email_contatos').where('publicos', 'array-contains', 'newsletter').get(),
     ]);
 
+    // Timestamp do Firestore / Date / string -> ISO (ou null).
+    const paraIso = (valor: any): string | null => {
+      if (!valor) return null;
+      if (typeof valor.toDate === 'function') return valor.toDate().toISOString();
+      if (typeof valor === 'object' && valor._seconds) {
+        return new Date(valor._seconds * 1000).toISOString();
+      }
+      const d = new Date(valor);
+      return Number.isNaN(d.getTime()) ? null : d.toISOString();
+    };
+
     const porEmail = new Map<string, any>();
 
     for (const doc of legadoSnapshot.docs) {
       const dados = doc.data() as any;
       const email = String(dados?.email || '').trim().toLowerCase();
       if (!email) continue;
-      porEmail.set(email, { id: doc.id, ...dados, email });
+      porEmail.set(email, {
+        id: doc.id,
+        ...dados,
+        email,
+        fonte: 'legado',
+        aceite: null,
+      });
     }
 
     for (const doc of contatosSnapshot.docs) {
@@ -67,8 +108,19 @@ router.get('/newsletter', autenticarAdmin, async (req: Request, res: Response, n
       porEmail.set(email, {
         id: `contato:${doc.id}`,
         email,
+        nome: dados?.nome || null,
         origem: dados?.origem || 'site',
         dataInscricao: dados?.criadoEm || dados?.aceite?.em || null,
+        fonte: 'email-marketing',
+        status: dados?.status || 'ativo',
+        publicos: Array.isArray(dados?.publicos) ? dados.publicos : [],
+        aceite: dados?.aceite
+          ? {
+              em: paraIso(dados.aceite.em),
+              origem: dados.aceite.origem || dados?.origem || null,
+              texto: dados.aceite.texto || null,
+            }
+          : null,
       });
     }
 
@@ -143,9 +195,12 @@ router.post('/newsletter', publicWriteLimiter, async (req: Request, res: Respons
 // 🗑️ 1E. Excluir um inscrito da newsletter (gestão — exige
 // login de admin)
 // DELETE /api/leads/newsletter/:id
-// Apaga SOMENTE o documento do inscrito na coleção
-// `newsletter`. Leads, pedidos e contatos de e-mail marketing
-// NÃO são tocados. Id inexistente responde 404 genérico.
+// Legado: apaga SOMENTE o documento do inscrito na coleção
+// `newsletter`. Contato de e-mail marketing (id
+// "contato:<docId>"): tira 'newsletter' dos públicos e só
+// apaga o documento se não sobrar público nenhum — o aceite
+// dos outros públicos fica intacto. Leads e pedidos NÃO são
+// tocados. Id inexistente responde 404 genérico.
 router.delete('/newsletter/:id', autenticarAdmin, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const id = String(req.params.id || '').trim();

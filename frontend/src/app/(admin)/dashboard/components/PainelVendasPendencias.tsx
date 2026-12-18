@@ -20,12 +20,21 @@
 //      resumo de origens (A3). São contadores do período, NÃO
 //      a jornada do mesmo cliente — lead, cotação e pedido não
 //      têm vínculo individual garantido.
+//   5. AMARRAÇÕES DE ROTINA (varredura 18/12/2026, item C3) —
+//      a fila ganha orçamentos parados e pedidos pagos sem
+//      NF-e autorizada; o funil ganha as etapas de orçamentos
+//      (criados → aprovados → convertidos em pedido). Os
+//      mesmos critérios valem no resumo diário do Telegram
+//      (backend/src/controllers/resumoController.ts) — mudou
+//      aqui, muda lá.
 //
 // Fontes (todas já existentes, somente leitura):
 //   GET /api/pedidos            (auth do painel via apiFetch)
 //   GET /api/leads              (auth)
 //   GET /api/estoque/resumo     (auth)
 //   GET /api/frete/cotacoes     (auth)
+//   GET /api/orcamentos         (auth, até 500 recentes)
+//   GET /api/notas-fiscais      (auth, até 200 recentes)
 // Nenhum endpoint novo, nenhuma escrita, pagamento/webhook/
 // estoque intocados. Fonte que falha mostra "—" e aviso, nunca
 // zero falso (mesmo padrão do restante do dashboard).
@@ -42,6 +51,20 @@
 //   - Estoque: abaixoDoMinimo, estoqueAtual = 0 ou sem
 //     cadastro (estoqueAtual null).
 //   - Lead sem resposta: status NEW (o mais antigo primeiro).
+//   - Orçamento parado: 'enviado' sem resposta há +3 dias
+//     (validade padrão é 7 dias — cobra no meio do caminho,
+//     antes de expirar; data = última entrada 'enviado' do
+//     histórico, com fallback atualizadoEm/criadoEm) ou
+//     'aprovado' ainda não convertido em pedido há +2 dias.
+//     Rascunho não entra: ainda não saiu para o cliente.
+//   - Pedido sem NF-e: pago (STATUS_PAGO) sem nenhuma nota
+//     'autorizada' ligada (nota.pedidoId = pedido.id).
+//     ENTREGUE sem nota entra na hora; os demais pagos entram
+//     24h depois do pagamento (tempo de emitir sem alarme
+//     falso). Só pedidos pagos nos últimos 60 dias, para
+//     pedidos antigos/testes de antes da NF-e não inundarem
+//     a fila. Rascunho/testada/rejeitada/cancelada NÃO conta
+//     como nota emitida — o detalhe avisa quando existe uma.
 // A fila mostra no máximo 12 itens, do mais urgente para o
 // menos urgente; o restante vira "+N outras pendências".
 
@@ -63,6 +86,27 @@ const ROTULO_STATUS_PEDIDO: Record<string, string> = {
 
 const HORA_MS = 60 * 60 * 1000;
 const DIA_MS = 24 * HORA_MS;
+
+// 🧶 Amarrações de rotina — critérios (espelhados no resumo
+// do Telegram, backend/src/controllers/resumoController.ts).
+const ORCAMENTO_ENVIADO_PARADO_DIAS = 3;
+const ORCAMENTO_APROVADO_PARADO_DIAS = 2;
+const PEDIDO_SEM_NFE_HORAS = 24;
+const PEDIDO_SEM_NFE_JANELA_DIAS = 60;
+
+// Data em que o orçamento entrou no status atual: última
+// entrada do histórico com esse status; sem histórico
+// confiável, atualizadoEm e depois criadoEm.
+function dataDoStatusOrcamento(orcamento: any): Date | null {
+  const historico = Array.isArray(orcamento.historico) ? orcamento.historico : [];
+  for (let i = historico.length - 1; i >= 0; i--) {
+    if (historico[i]?.status === orcamento.status) {
+      const d = extrairData(historico[i]?.em);
+      if (d) return d;
+    }
+  }
+  return extrairData(orcamento.atualizadoEm) || extrairData(orcamento.criadoEm);
+}
 
 // Data tolerante: ISO, Firestore Timestamp serializado
 // ({_seconds}/{seconds}) ou ausente (null = sem data confiável;
@@ -107,6 +151,8 @@ export default function PainelVendasPendencias() {
   const [leads, setLeads] = useState<any[]>([]);
   const [estoque, setEstoque] = useState<any[]>([]);
   const [cotacoes, setCotacoes] = useState<any[]>([]);
+  const [orcamentos, setOrcamentos] = useState<any[]>([]);
+  const [notasFiscais, setNotasFiscais] = useState<any[]>([]);
   const [carregando, setCarregando] = useState(true);
   const [falhas, setFalhas] = useState<string[]>([]);
   // 🧭 A2: período do funil — mês atual ou últimos 30 dias.
@@ -121,23 +167,30 @@ export default function PainelVendasPendencias() {
         if (!res.ok) throw new Error(fonte);
         const dados = await res.json();
         if (Array.isArray(dados)) return dados;
-        return dados?.pedidos || dados?.leads || dados?.cotacoes || dados?.data || [];
+        return (
+          dados?.pedidos || dados?.leads || dados?.cotacoes ||
+          dados?.orcamentos || dados?.notas || dados?.data || []
+        );
       } catch {
         falhasLocais.push(fonte);
         return [];
       }
     };
 
-    const [p, l, e, c] = await Promise.all([
+    const [p, l, e, c, o, n] = await Promise.all([
       buscar('/api/pedidos', 'pedidos'),
       buscar('/api/leads', 'leads'),
       buscar('/api/estoque/resumo', 'estoque'),
       buscar('/api/frete/cotacoes?limite=100', 'cotações'),
+      buscar('/api/orcamentos', 'orçamentos'),
+      buscar('/api/notas-fiscais', 'notas fiscais'),
     ]);
     setPedidos(p);
     setLeads(l);
     setEstoque(e);
     setCotacoes(c);
+    setOrcamentos(o);
+    setNotasFiscais(n);
     setFalhas(falhasLocais);
     setCarregando(false);
   }, []);
@@ -251,11 +304,27 @@ export default function PainelVendasPendencias() {
       return p.pagoEm ? noPeriodo(p.pagoEm) : noPeriodo(p.criadoEm);
     }).length;
 
+    // 🧶 Etapas de orçamentos: criados pela criação; aprovados
+    // pela entrada 'aprovado' do histórico (fallback: status
+    // atual aprovado/convertido com atualizadoEm no período);
+    // convertidos pelos pedidos do período nascidos de
+    // orçamento (pedido.orcamentoId) — data exata da conversão.
+    const orcamentosCriados = orcamentos.filter((o) => noPeriodo(o.criadoEm)).length;
+    const orcamentosAprovados = orcamentos.filter((o) => {
+      const historico = Array.isArray(o.historico) ? o.historico : [];
+      const aprovacao = [...historico].reverse().find((h: any) => h?.status === 'aprovado');
+      if (aprovacao) return noPeriodo(aprovacao.em);
+      return (o.status === 'aprovado' || o.pedidoId) && noPeriodo(o.atualizadoEm || o.criadoEm);
+    }).length;
+    const orcamentosConvertidos = pedidosCriadosLista.filter((p) => p.orcamentoId).length;
+
     const etapas = [
       { rotulo: 'Leads / simulações', valor: leadsPeriodo.length, fonte: 'leads', detalhe: `${leadsCalculadora} da calculadora` },
       { rotulo: 'Cotações de frete', valor: cotacoesGeradas, fonte: 'cotações', detalhe: 'códigos gerados' },
       { rotulo: 'Códigos usados', valor: codigosUsados, fonte: 'cotações', detalhe: 'frete no checkout' },
-      { rotulo: 'Pedidos criados', valor: pedidosCriadosLista.length, fonte: 'pedidos', detalhe: 'checkout do site' },
+      { rotulo: 'Orçamentos criados', valor: orcamentosCriados, fonte: 'orçamentos', detalhe: 'no pátio/painel' },
+      { rotulo: 'Orçamentos aprovados', valor: orcamentosAprovados, fonte: 'orçamentos', detalhe: `${orcamentosConvertidos} viraram pedido` },
+      { rotulo: 'Pedidos criados', valor: pedidosCriadosLista.length, fonte: 'pedidos', detalhe: 'checkout + orçamentos' },
       { rotulo: 'Pedidos pagos', valor: pedidosPagos, fonte: 'pedidos', detalhe: 'Pix confirmado' },
     ];
 
@@ -276,7 +345,7 @@ export default function PainelVendasPendencias() {
       origensPedidos: contarOrigens(pedidosCriadosLista),
       origensLeads: contarOrigens(leadsPeriodo),
     };
-  }, [leads, cotacoes, pedidos, periodoFunil]);
+  }, [leads, cotacoes, pedidos, orcamentos, periodoFunil]);
 
   // ---------- Fila "Precisa de você" ----------
   const pendencias = useMemo<Pendencia[]>(() => {
@@ -383,8 +452,96 @@ export default function PainelVendasPendencias() {
         });
       });
 
+    // 🧶 Orçamentos parados: enviado sem resposta há +3 dias
+    // ou aprovado sem virar pedido há +2 dias (mais antigos
+    // primeiro, até 5). Sem a fonte, nada aparece — o aviso
+    // de falha no rodapé da fila cobre o caso.
+    if (!falhou('orçamentos')) {
+      orcamentos
+        .filter((o) => o.status === 'enviado' || (o.status === 'aprovado' && !o.pedidoId))
+        .map((o) => ({ orcamento: o, desde: dataDoStatusOrcamento(o) }))
+        .filter(({ orcamento, desde }) => {
+          if (!desde) return false;
+          const limiteDias =
+            orcamento.status === 'enviado'
+              ? ORCAMENTO_ENVIADO_PARADO_DIAS
+              : ORCAMENTO_APROVADO_PARADO_DIAS;
+          return agora.getTime() - desde.getTime() >= limiteDias * DIA_MS;
+        })
+        .sort((a, b) => (a.desde as Date).getTime() - (b.desde as Date).getTime())
+        .slice(0, 5)
+        .forEach(({ orcamento: o, desde }) => {
+          const validade = extrairData(o.validoAte);
+          lista.push({
+            chave: `orcamento-parado-${o.id || o.numero}`,
+            urgencia: 2,
+            titulo:
+              o.status === 'enviado'
+                ? `Orçamento ${o.numero || ''} sem resposta`.trim()
+                : `Orçamento ${o.numero || ''} aprovado sem virar pedido`.trim(),
+            detalhe:
+              `${o.cliente?.nome || 'cliente'} · ${formatarMoeda((Number(o.totalCentavos) || 0) / 100)}` +
+              ` · ${o.status === 'enviado' ? 'enviado' : 'aprovado'} ${idadeTexto(desde as Date, agora)}` +
+              (o.status === 'enviado' && validade
+                ? ` · válido até ${validade.toLocaleDateString('pt-BR')}`
+                : ''),
+            href: '/dashboard/orcamentos',
+            rotuloLink: 'Ver orçamentos',
+          });
+        });
+    }
+
+    // 🧶 Pedidos pagos/entregues sem NF-e autorizada. Só com
+    // as duas fontes carregadas: sem a lista de notas, todo
+    // pedido pareceria sem nota (alarme falso).
+    if (!falhou('pedidos') && !falhou('notas fiscais')) {
+      const pedidosComNotaAutorizada = new Set(
+        notasFiscais
+          .filter((n) => n.status === 'autorizada' && n.pedidoId)
+          .map((n) => String(n.pedidoId))
+      );
+      const notaPendentePorPedido = new Map<string, string>();
+      notasFiscais.forEach((n) => {
+        if (n.pedidoId && n.status !== 'autorizada' && n.status !== 'cancelada') {
+          notaPendentePorPedido.set(String(n.pedidoId), String(n.status));
+        }
+      });
+      const ROTULO_NOTA_PENDENTE: Record<string, string> = {
+        rascunho: 'nota em rascunho',
+        testada: 'nota testada, não transmitida',
+        transmitindo: 'nota transmitindo',
+        rejeitada: 'nota rejeitada — corrigir e reemitir',
+      };
+      pedidos
+        .filter((p) => STATUS_PAGO.includes(p.status) && p.id)
+        .filter((p) => !pedidosComNotaAutorizada.has(String(p.id)))
+        .map((p) => ({ pedido: p, pagoEm: extrairData(p.pagoEm) || extrairData(p.criadoEm) }))
+        .filter(({ pedido, pagoEm }) => {
+          if (!pagoEm) return false;
+          const idade = agora.getTime() - pagoEm.getTime();
+          if (idade > PEDIDO_SEM_NFE_JANELA_DIAS * DIA_MS) return false;
+          return pedido.status === 'ENTREGUE' || idade >= PEDIDO_SEM_NFE_HORAS * HORA_MS;
+        })
+        .sort((a, b) => (a.pagoEm as Date).getTime() - (b.pagoEm as Date).getTime())
+        .slice(0, 5)
+        .forEach(({ pedido: p, pagoEm }) => {
+          const pendente = notaPendentePorPedido.get(String(p.id));
+          lista.push({
+            chave: `pedido-sem-nfe-${p.id}`,
+            urgencia: p.status === 'ENTREGUE' ? 1 : 2,
+            titulo: `Pedido ${p.numero || ''} sem NF-e`.trim(),
+            detalhe:
+              `${p.status === 'ENTREGUE' ? 'Entregue' : 'Pago'} ${idadeTexto(pagoEm as Date, agora)}` +
+              ` · ${p.comprador?.nome || 'cliente'} · ${formatarMoeda((Number(p.totalCentavos) || 0) / 100)}` +
+              (pendente ? ` · ${ROTULO_NOTA_PENDENTE[pendente] || `nota ${pendente}`}` : ''),
+            href: `/dashboard/notas-fiscais?pedidoId=${encodeURIComponent(String(p.id))}`,
+            rotuloLink: 'Emitir NF-e',
+          });
+        });
+    }
+
     return lista.sort((a, b) => a.urgencia - b.urgencia);
-  }, [pedidos, cotacoes, estoque, leads]);
+  }, [pedidos, cotacoes, estoque, leads, orcamentos, notasFiscais, falhas]);
 
   const pendenciasVisiveis = pendencias.slice(0, 12);
   const pendenciasOcultas = pendencias.length - pendenciasVisiveis.length;
@@ -465,7 +622,8 @@ export default function PainelVendasPendencias() {
             <h3 className="text-xl font-extrabold tracking-tight text-white">Funil de vendas</h3>
             <p className="mt-0.5 text-xs text-zinc-500">
               Contadores do período — mostram onde o cliente desiste. Não é a jornada do mesmo
-              cliente: lead, cotação e pedido são registros separados.
+              cliente: lead, cotação, orçamento e pedido são registros separados (orçamento
+              aprovado conta pela data da aprovação; convertido, pelo pedido que ele gerou).
             </p>
           </div>
           <div className="flex gap-2">
@@ -490,14 +648,14 @@ export default function PainelVendasPendencias() {
         </div>
 
         {carregando ? (
-          <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-            {[0, 1, 2, 3, 4].map((i) => (
+          <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-7">
+            {[0, 1, 2, 3, 4, 5, 6].map((i) => (
               <span key={i} className="block h-20 animate-pulse rounded-2xl bg-white/[0.06]" />
             ))}
           </div>
         ) : (
           <>
-            <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+            <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-7">
               {funil.etapas.map((etapa, i) => {
                 const anterior = i > 0 ? funil.etapas[i - 1].valor : null;
                 const conversao =
@@ -573,7 +731,7 @@ export default function PainelVendasPendencias() {
             <div>
               <h3 className="text-xl font-extrabold tracking-tight text-white">Precisa de você</h3>
               <p className="mt-0.5 text-xs text-zinc-500">
-                Pendências reais de pedidos, cotações, estoque e leads — do mais urgente ao menos urgente.
+                Pendências reais de pedidos, cotações, orçamentos, NF-e, estoque e leads — do mais urgente ao menos urgente.
               </p>
             </div>
             {!carregando && pendencias.length > 0 && (
@@ -591,7 +749,7 @@ export default function PainelVendasPendencias() {
             </div>
           ) : pendencias.length === 0 ? (
             <p className="mt-5 rounded-2xl border border-emerald-400/20 bg-emerald-400/10 px-4 py-3 text-sm font-semibold text-emerald-200">
-              Nada pendente por aqui. Pedidos, cotações, estoque e leads em dia.
+              Nada pendente por aqui. Pedidos, cotações, orçamentos, NF-e, estoque e leads em dia.
             </p>
           ) : (
             <ul className="mt-5 space-y-2.5">
@@ -617,7 +775,7 @@ export default function PainelVendasPendencias() {
           {!carregando && pendenciasOcultas > 0 && (
             <p className="mt-3 text-[11px] text-zinc-500">
               +{pendenciasOcultas} outra{pendenciasOcultas === 1 ? '' : 's'} pendência
-              {pendenciasOcultas === 1 ? '' : 's'} nas telas de pedidos, estoque e leads.
+              {pendenciasOcultas === 1 ? '' : 's'} nas telas de pedidos, orçamentos, notas fiscais, estoque e leads.
             </p>
           )}
           {!carregando && falhas.length > 0 && (
