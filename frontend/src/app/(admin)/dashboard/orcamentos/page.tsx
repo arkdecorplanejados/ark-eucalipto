@@ -42,6 +42,9 @@ import {
 import { apiFetch } from '@/services/api';
 import { ORIGENS_VENDA } from '@/lib/origem';
 import { infoPrecoProduto } from '@/lib/promocao';
+import SelecaoProdutoModal, {
+  ProdutoSelecionavel,
+} from '../components/SelecaoProdutoModal';
 
 interface ItemOrcamento {
   tipo: 'catalogo' | 'livre';
@@ -87,6 +90,8 @@ interface ProdutoCatalogo {
   id: string;
   titulo: string;
   precoCentavos: number | null;
+  estoqueAtual: number | null;
+  situacao: string;
 }
 
 const STATUS_ROTULO: Record<string, string> = {
@@ -144,14 +149,6 @@ interface ItemEditor {
 }
 
 let proximaChave = 1;
-const itemVazio = (): ItemEditor => ({
-  chave: proximaChave++,
-  tipo: 'catalogo',
-  produtoId: '',
-  titulo: '',
-  quantidade: '1',
-  precoTexto: '',
-});
 
 const inputCls =
   'w-full min-h-11 rounded-xl border border-zinc-200 px-3 text-base sm:text-sm font-medium text-zinc-900 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600/40';
@@ -177,7 +174,8 @@ export default function OrcamentosPage() {
   const [nomeAvulso, setNomeAvulso] = useState('');
   const [telefoneAvulso, setTelefoneAvulso] = useState('');
   const [emailAvulso, setEmailAvulso] = useState('');
-  const [itens, setItens] = useState<ItemEditor[]>([itemVazio()]);
+  const [itens, setItens] = useState<ItemEditor[]>([]);
+  const [selecaoAberta, setSelecaoAberta] = useState(false);
   const [freteTipo, setFreteTipo] = useState<'RETIRADA' | 'VALOR' | 'CODIGO'>('RETIRADA');
   const [freteValorTexto, setFreteValorTexto] = useState('');
   const [freteCodigo, setFreteCodigo] = useState('');
@@ -198,10 +196,11 @@ export default function OrcamentosPage() {
   const carregar = useCallback(async () => {
     setCarregando(true);
     try {
-      const [resOrc, resCli, resCfg] = await Promise.all([
+      const [resOrc, resCli, resCfg, resEstoque] = await Promise.all([
         apiFetch('/api/orcamentos'),
         apiFetch('/api/clientes').catch(() => null),
         apiFetch('/api/site/config').catch(() => null),
+        apiFetch('/api/estoque/resumo').catch(() => null),
       ]);
       if (resOrc.ok) setOrcamentos(await resOrc.json());
       else setErro('Não foi possível carregar os orçamentos.');
@@ -213,17 +212,39 @@ export default function OrcamentosPage() {
             .map((c: any) => ({ id: c.id, nome: c.nome, telefone: c.telefone, ativo: c.ativo }))
         );
       }
+      // Estoque para a coluna do modal de seleção (padrão SG);
+      // sem resumo, a coluna mostra "—" e nada quebra.
+      const estoquePorProduto = new Map<string, number | null>();
+      if (resEstoque?.ok) {
+        const resumo = await resEstoque.json().catch(() => null);
+        const lista = Array.isArray(resumo) ? resumo : resumo?.resumo;
+        if (Array.isArray(lista)) {
+          for (const r of lista) {
+            estoquePorProduto.set(
+              String(r.produtoId),
+              r.estoqueAtual === null || r.estoqueAtual === undefined
+                ? null
+                : Number(r.estoqueAtual)
+            );
+          }
+        }
+      }
       if (resCfg?.ok) {
         const cfg = await resCfg.json();
         const vitrine = Array.isArray(cfg?.produtosVitrine) ? cfg.produtosVitrine : [];
         setProdutos(
           vitrine
             .filter((p: any) => p.visivel !== false)
-            .map((p: any) => ({
-              id: String(p.id),
-              titulo: p.nome || p.titulo || 'Produto',
-              precoCentavos: infoPrecoProduto(p).efetivoCentavos,
-            }))
+            .map((p: any) => {
+              const precoCentavos = infoPrecoProduto(p).efetivoCentavos;
+              return {
+                id: String(p.id),
+                titulo: p.nome || p.titulo || 'Produto',
+                precoCentavos,
+                estoqueAtual: estoquePorProduto.get(String(p.id)) ?? null,
+                situacao: precoCentavos === null ? 'Sem preço' : 'Ativo',
+              };
+            })
         );
       }
     } catch {
@@ -282,7 +303,7 @@ export default function OrcamentosPage() {
     setNomeAvulso('');
     setTelefoneAvulso('');
     setEmailAvulso('');
-    setItens([itemVazio()]);
+    setItens([]);
     setFreteTipo('RETIRADA');
     setFreteValorTexto('');
     setFreteCodigo('');
@@ -521,6 +542,39 @@ export default function OrcamentosPage() {
   const atualizarItem = (chave: number, mudanca: Partial<ItemEditor>) =>
     setItens((atuais) => atuais.map((i) => (i.chave === chave ? { ...i, ...mudanca } : i)));
 
+  // Etapa 6 (padrão SG): produtos entram pelo modal de seleção,
+  // com quantidade 1; produto já na grade soma +1 na quantidade.
+  function adicionarSelecionados(selecionados: ProdutoSelecionavel[]) {
+    setItens((atuais) => {
+      const proximo = [...atuais];
+      for (const produto of selecionados) {
+        const existente = proximo.find(
+          (i) => i.tipo === 'catalogo' && i.produtoId === produto.id
+        );
+        if (existente) {
+          existente.quantidade = String((Number(existente.quantidade) || 0) + 1);
+        } else {
+          proximo.push({
+            chave: proximaChave++,
+            tipo: 'catalogo',
+            produtoId: produto.id,
+            titulo: produto.titulo,
+            quantidade: '1',
+            precoTexto: '',
+          });
+        }
+      }
+      return proximo;
+    });
+  }
+
+  function adicionarItemLivre() {
+    setItens((atuais) => [
+      ...atuais,
+      { chave: proximaChave++, tipo: 'livre', produtoId: '', titulo: '', quantidade: '1', precoTexto: '' },
+    ]);
+  }
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-3">
@@ -682,82 +736,115 @@ export default function OrcamentosPage() {
 
               <div className="space-y-2">
                 <p className={rotuloCls}>Itens</p>
-                {itens.map((item) => (
-                  <div key={item.chave} className="border border-zinc-200 rounded-2xl p-3 space-y-2">
-                    <div className="flex gap-2">
-                      <select
-                        value={item.tipo}
-                        onChange={(e) => atualizarItem(item.chave, { tipo: e.target.value as any })}
-                        className="min-h-11 rounded-xl border border-zinc-200 px-2 text-sm font-bold bg-white"
-                        aria-label="Tipo do item"
-                      >
-                        <option value="catalogo">Catálogo</option>
-                        <option value="livre">Item livre</option>
-                      </select>
-                      {item.tipo === 'catalogo' ? (
-                        <select
-                          value={item.produtoId}
-                          onChange={(e) => atualizarItem(item.chave, { produtoId: e.target.value })}
-                          className={`${inputCls} flex-1`}
-                          aria-label="Produto do catálogo"
-                        >
-                          <option value="">Escolha o produto...</option>
-                          {produtos.map((p) => (
-                            <option key={p.id} value={p.id}>
-                              {p.titulo}
-                              {p.precoCentavos !== null ? ` — ${formatarReais(p.precoCentavos)}` : ' — sem preço'}
-                            </option>
-                          ))}
-                        </select>
-                      ) : (
-                        <input
-                          value={item.titulo}
-                          onChange={(e) => atualizarItem(item.chave, { titulo: e.target.value })}
-                          placeholder="Descrição (ex.: Esticador BT 14-16 x 2,50m)"
-                          className={`${inputCls} flex-1`}
-                        />
-                      )}
-                      <button
-                        type="button"
-                        aria-label="Remover item"
-                        onClick={() => setItens((atuais) => atuais.filter((i) => i.chave !== item.chave))}
-                        className="min-h-11 min-w-11 flex items-center justify-center rounded-xl border border-rose-200 text-rose-600 hover:bg-rose-50"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    </div>
-                    <div className="grid grid-cols-2 gap-2">
-                      <div>
-                        <label className={rotuloCls}>Quantidade</label>
-                        <input
-                          value={item.quantidade}
-                          onChange={(e) => atualizarItem(item.chave, { quantidade: e.target.value })}
-                          className={inputCls}
-                          inputMode="numeric"
-                        />
-                      </div>
-                      {item.tipo === 'livre' && (
-                        <div>
-                          <label className={rotuloCls}>Preço unitário (R$) *</label>
+                {/* Etapa 6 (padrão SG): catálogo não fica visível;
+                    produto entra pelo modal de seleção. */}
+                {itens.length === 0 && (
+                  <p className="text-sm text-zinc-500 border border-dashed border-zinc-300 rounded-2xl px-4 py-5 text-center">
+                    Nenhum item ainda. Toque em “Selecionar produtos” para escolher do
+                    catálogo, ou adicione um item livre (esticador, arame...).
+                  </p>
+                )}
+                {itens.map((item) => {
+                  const produto =
+                    item.tipo === 'catalogo'
+                      ? produtos.find((p) => p.id === item.produtoId)
+                      : null;
+                  const precoCentavos =
+                    item.tipo === 'catalogo'
+                      ? produto?.precoCentavos ?? null
+                      : dinheiroParaCentavos(item.precoTexto);
+                  const subtotalLinha =
+                    (precoCentavos || 0) * (Number(item.quantidade) || 0);
+                  return (
+                    <div key={item.chave} className="border border-zinc-200 rounded-2xl p-3 space-y-2">
+                      <div className="flex gap-2 items-start">
+                        {item.tipo === 'catalogo' ? (
+                          <div className="flex-1 min-w-0">
+                            <p className="font-bold text-zinc-900 text-sm">
+                              {produto?.titulo || item.titulo || 'Produto do catálogo'}
+                            </p>
+                            <p className="text-xs font-medium text-zinc-500">
+                              {precoCentavos !== null
+                                ? `${formatarReais(precoCentavos)} un.`
+                                : 'sem preço no catálogo'}
+                              {produto && produto.estoqueAtual !== null
+                                ? ` · estoque ${produto.estoqueAtual.toLocaleString('pt-BR')}`
+                                : ''}
+                            </p>
+                          </div>
+                        ) : (
                           <input
-                            value={item.precoTexto}
-                            onChange={(e) => atualizarItem(item.chave, { precoTexto: e.target.value })}
-                            placeholder="0,00"
+                            value={item.titulo}
+                            onChange={(e) => atualizarItem(item.chave, { titulo: e.target.value })}
+                            placeholder="Item livre — descrição (ex.: Esticador BT 14-16 x 2,50m)"
+                            className={`${inputCls} flex-1`}
+                            aria-label="Descrição do item livre"
+                          />
+                        )}
+                        <button
+                          type="button"
+                          aria-label="Remover item"
+                          onClick={() => setItens((atuais) => atuais.filter((i) => i.chave !== item.chave))}
+                          className="min-h-11 min-w-11 flex items-center justify-center rounded-xl border border-rose-200 text-rose-600 hover:bg-rose-50"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                      <div className="grid grid-cols-3 gap-2 items-end">
+                        <div>
+                          <label className={rotuloCls}>Quantidade</label>
+                          <input
+                            value={item.quantidade}
+                            onChange={(e) => atualizarItem(item.chave, { quantidade: e.target.value })}
                             className={inputCls}
-                            inputMode="decimal"
+                            inputMode="numeric"
                           />
                         </div>
-                      )}
+                        {item.tipo === 'livre' ? (
+                          <div>
+                            <label className={rotuloCls}>Preço unitário (R$) *</label>
+                            <input
+                              value={item.precoTexto}
+                              onChange={(e) => atualizarItem(item.chave, { precoTexto: e.target.value })}
+                              placeholder="0,00"
+                              className={inputCls}
+                              inputMode="decimal"
+                            />
+                          </div>
+                        ) : (
+                          <div>
+                            <label className={rotuloCls}>Preço unitário</label>
+                            <p className="min-h-11 flex items-center text-sm font-bold text-zinc-700">
+                              {precoCentavos !== null ? formatarReais(precoCentavos) : '—'}
+                            </p>
+                          </div>
+                        )}
+                        <div>
+                          <label className={rotuloCls}>Subtotal</label>
+                          <p className="min-h-11 flex items-center text-sm font-black text-emerald-800">
+                            {formatarReais(subtotalLinha)}
+                          </p>
+                        </div>
+                      </div>
                     </div>
-                  </div>
-                ))}
-                <button
-                  type="button"
-                  onClick={() => setItens((atuais) => [...atuais, itemVazio()])}
-                  className={`${botaoCls} bg-white border border-emerald-200 text-emerald-800 hover:bg-emerald-50`}
-                >
-                  <Plus className="w-4 h-4" /> Adicionar item
-                </button>
+                  );
+                })}
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setSelecaoAberta(true)}
+                    className={`${botaoCls} bg-emerald-700 hover:bg-emerald-800 text-white`}
+                  >
+                    <Plus className="w-4 h-4" /> Selecionar produtos
+                  </button>
+                  <button
+                    type="button"
+                    onClick={adicionarItemLivre}
+                    className={`${botaoCls} bg-white border border-emerald-200 text-emerald-800 hover:bg-emerald-50`}
+                  >
+                    <Plus className="w-4 h-4" /> Item livre
+                  </button>
+                </div>
               </div>
 
               <div className="grid sm:grid-cols-3 gap-3">
@@ -858,6 +945,14 @@ export default function OrcamentosPage() {
       )}
 
       {/* Detalhe / pré-visualização */}
+      <SelecaoProdutoModal
+        aberto={selecaoAberta}
+        produtos={produtos}
+        aoFechar={() => setSelecaoAberta(false)}
+        aoAdicionar={adicionarSelecionados}
+        aoAdicionarLivre={adicionarItemLivre}
+      />
+
       {detalhe && (
         <div className="fixed inset-0 z-40 bg-zinc-950/50 overflow-y-auto p-3 sm:p-6">
           <div className="bg-white rounded-2xl w-full max-w-2xl mx-auto shadow-xl">
