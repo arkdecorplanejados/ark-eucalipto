@@ -60,6 +60,7 @@ import { infoPrecoProduto } from '@/lib/promocao';
 import SelecaoProdutoModal, {
   ProdutoSelecionavel,
 } from '../components/SelecaoProdutoModal';
+import ConfiguracaoFiscal from '../components/ConfiguracaoFiscal';
 
 interface ItemNota {
   descricao: string;
@@ -434,6 +435,10 @@ export default function NotasFiscaisPage() {
   const [selecaoAberta, setSelecaoAberta] = useState(false);
   // Etapa 7: menu de etapas aberto por padrão no desktop;
   // no celular começa fechado (gaveta pelo hambúrguer).
+  // Etapa 9 (modelo SG): uma área só — abas Notas e
+  // Configuração fiscal dentro de Notas Fiscais.
+  const [aba, setAba] = useState<'notas' | 'configuracao'>('notas');
+  const [painelEmitir, setPainelEmitir] = useState(false);
   const [menuConfAberto, setMenuConfAberto] = useState(true);
   const [menuEdicaoAberto, setMenuEdicaoAberto] = useState(true);
   useEffect(() => {
@@ -531,6 +536,7 @@ export default function NotasFiscaisPage() {
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
+    if (params.get('aba') === 'configuracao') setAba('configuracao');
     const id = params.get('pedidoId');
     if (id) {
       setPedidoId(id);
@@ -895,7 +901,67 @@ export default function NotasFiscaisPage() {
         <button type="button" onClick={carregar} className={`${botaoSecundario} ml-auto`}>
           <RefreshCw className="w-4 h-4" /> Atualizar
         </button>
+        <button
+          type="button"
+          onClick={() => {
+            setAba('notas');
+            setPainelEmitir((v) => !v);
+          }}
+          className="min-h-11 inline-flex items-center gap-1.5 bg-emerald-800 hover:bg-emerald-900 text-white text-xs font-black uppercase tracking-wider px-4 rounded-xl transition-all shadow-sm"
+        >
+          <Plus className="w-4 h-4" /> Emitir NF-e
+        </button>
       </div>
+
+      {/* Abas (modelo SG): Notas e Configuração fiscal numa área só */}
+      <div className="flex gap-1 bg-white border border-zinc-200 rounded-2xl p-1.5 shadow-sm" role="tablist" aria-label="Notas Fiscais">
+        {(
+          [
+            { id: 'notas', rotulo: 'Notas' },
+            { id: 'configuracao', rotulo: 'Configuração fiscal' },
+          ] as const
+        ).map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            role="tab"
+            aria-selected={aba === item.id}
+            onClick={() => setAba(item.id)}
+            className={`min-h-11 flex-1 px-4 rounded-xl text-sm font-black transition-all ${
+              aba === item.id
+                ? 'bg-emerald-800 text-white shadow-sm'
+                : 'text-zinc-600 hover:bg-emerald-50 hover:text-emerald-900'
+            }`}
+          >
+            {item.rotulo}
+          </button>
+        ))}
+      </div>
+
+      {aba === 'configuracao' ? (
+        <ConfiguracaoFiscal />
+      ) : (
+        <>
+          {painelEmitir && (
+            <section className="bg-white border border-zinc-200 rounded-2xl p-5 shadow-sm space-y-3">
+              <h2 className={tituloSecaoClasse}>Emitir NF-e</h2>
+              <p className="text-sm text-zinc-600 font-medium">
+                A nota nasce de um <strong>pedido pago</strong> ou de um{' '}
+                <strong>orçamento aprovado</strong> convertido em pedido — os dados do cliente e
+                dos itens já vêm preenchidos, igual ao DAV do SG. Abra o pedido e toque em
+                “Emitir NF-e”: a conferência abre aqui, com Testar antes de transmitir.
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <a href="/dashboard/orcamentos" className={botaoSecundario}>
+                  Ir para Orçamentos
+                </a>
+                <a href="/dashboard/site" className={botaoSecundario}>
+                  Ir para Pedidos (Gerenciar Site)
+                </a>
+              </div>
+            </section>
+          )}
+
 
       {!notaasConfigurada && (
         <div className="flex gap-2.5 bg-white border border-zinc-200 text-zinc-700 text-sm font-medium rounded-2xl px-4 py-3.5 shadow-sm">
@@ -1587,6 +1653,8 @@ export default function NotasFiscaisPage() {
         aoAdicionar={adicionarItensNota}
         aoAdicionarLivre={adicionarItemLivreNota}
       />
+        </>
+      )}
     </div>
   );
 }
