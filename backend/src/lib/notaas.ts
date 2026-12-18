@@ -1,3 +1,10 @@
+// Etapa 25 (18/12/2026): cancelamento de NF-e autorizada
+// confirmado/completado para a prova gerar-e-cancelar em
+// produção. Rota: POST /emitidas/nfe/invoices/{id}/eventos
+// {tpEvento:'110111', detEvento:{xJust,nProt}} (AJUSTE-4 —
+// a doc pública confirma o contrato de eventos e a CC-e
+// 110110; o webhook nfe.cancelled traz cancelProt/cStat/
+// xMotivo, lidos em lerEstadoNota). Justificativa 15-255.
 // CORREÇÃO Etapa 22 (18/12/2026): retransmissão em
 // homologação retornou HTTP 400 "Validação de regras
 // fiscais: Total da nota (vNF) inválido para cálculo de
@@ -444,6 +451,10 @@ export interface EstadoNotaNotaas {
   xmlUrl: string | null;
   danfeUrl: string | null;
   xml: string | null;
+  // Etapa 25: cancelamento (webhook nfe.cancelled / consolidado)
+  protocoloCancelamento: string | null;
+  canceladaEm: string | null;
+  statusNotaas: string | null;
 }
 
 const textoOuNull = (v: unknown): string | null => {
@@ -465,6 +476,11 @@ export function lerEstadoNota(dados: any): EstadoNotaNotaas {
     xmlUrl: textoOuNull(d.xmlUrl || d.urlXml || d.linkXml || d.xml_url),
     danfeUrl: textoOuNull(d.danfeUrl || d.pdfUrl || d.urlPdf || d.linkPdf || d.danfe_url),
     xml: typeof d.xml === 'string' && d.xml.includes('<') ? d.xml : null,
+    protocoloCancelamento: textoOuNull(
+      d.cancelProt || d.protocoloCancelamento || d.cancelProtocol || fiscal.cancelProt
+    ),
+    canceladaEm: textoOuNull(d.cancelledAt || d.canceladaEm || d.dhCancelamento),
+    statusNotaas: textoOuNull(d.status),
   };
 }
 
