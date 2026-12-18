@@ -49,6 +49,12 @@
 // Destinatário/Remetente, Itens da NF-e, Informações
 // adicionais, RTC, Agricultura/Pecuária/Florestal e
 // CPF/CNPJ autorizados a baixar o XML.
+// Etapa 24: botão Espelho na barra do modal (modelo SG) —
+// prévia visual da nota em formato DANFE de conferência, com
+// selo "ESPELHO — SEM VALOR FISCAL", impressão/PDF pelo
+// navegador e campos faltantes destacados. Só frontend,
+// sobre o preenchimento atual do formulário; não grava nem
+// transmite nada.
 // ============================================================
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -60,6 +66,7 @@ import {
   CheckCircle,
   ChevronDown,
   Download,
+  Eye,
   FileText,
   FileUp,
   ListChecks,
@@ -488,6 +495,417 @@ function campoCsv(valor: string | number | null | undefined): string {
   return `"${String(valor ?? '').replace(/"/g, '""')}"`;
 }
 
+
+// ------------------------------------------------------------
+// Etapa 24 — Espelho da NF-e (modelo SG): prévia visual da
+// nota montada, em formato DANFE de conferência, a partir do
+// preenchimento atual do formulário. Não grava, não testa e
+// não transmite; funciona com rascunho incompleto, destacando
+// o que falta. Imprimir usa a área limpa #espelho-nfe.
+// ------------------------------------------------------------
+const EMITENTE_ARK = {
+  razaoSocial: '41 959 345 FABIANO SOUZA ROCHA',
+  nomeFantasia: 'ARK EUCALIPTO',
+  cnpj: '41.959.345/0001-54',
+  ie: '179919521',
+  endereco: 'Rua B, quadra A, lote 06 — Ibirapuera',
+  cidadeUf: 'Vitória da Conquista/BA',
+  cep: '45075-375',
+};
+
+const FORMA_PAGAMENTO_ROTULO: Record<string, string> = {
+  '': 'Automática (Pix/combinado)',
+  '17': '17 — Pix',
+  '01': '01 — Dinheiro',
+  '03': '03 — Cartão de crédito',
+  '04': '04 — Cartão de débito',
+  '15': '15 — Boleto',
+  '99': '99 — Outros/combinado',
+};
+
+const MODALIDADE_FRETE_ROTULO: Record<string, string> = {
+  '': 'Automática pelo valor do frete',
+  '0': '0 — Por conta do emitente (CIF)',
+  '1': '1 — Por conta do destinatário (FOB)',
+  '2': '2 — Por conta de terceiros',
+  '3': '3 — Próprio do emitente',
+  '4': '4 — Próprio do destinatário',
+  '9': '9 — Sem frete',
+};
+
+function EspelhoNota({
+  nota,
+  form,
+  totais,
+  ambiente,
+  serie,
+  aoFechar,
+}: {
+  nota: Nota;
+  form: any;
+  totais: { qtdItens: number; subtotal: number; total: number };
+  ambiente: string;
+  serie: number | string;
+  aoFechar: () => void;
+}) {
+  const homologacao = ambiente !== 'producao';
+  const desconto = Math.min(textoParaCentavos(form.desconto), totais.subtotal);
+  const frete = textoParaCentavos(form.frete);
+  // Fiscal do item: o formulário guarda descrição/CFOP/qtd/preço;
+  // NCM/CSOSN/unidade vêm do item salvo da nota (cadastro fiscal
+  // do produto) e, sem ele, do padrão do SG para madeira.
+  const itens = (form.itens || []).map((item: any, indice: number) => {
+    const salvo =
+      (nota.itens || []).find(
+        (i: any) => item.produtoId && i.produtoId === item.produtoId
+      ) || (nota.itens || [])[indice];
+    const quantidade = Number(String(item.quantidade).replace(',', '.')) || 0;
+    const preco = textoParaCentavos(item.preco);
+    return {
+      descricao: item.descricao || '',
+      ncm: salvo?.ncm || '44170090',
+      cfop: item.cfop || salvo?.cfop || '',
+      csosn: salvo?.csosn || '102',
+      unidade: salvo?.unidade || 'UN',
+      quantidade,
+      preco,
+      subtotal: Math.round(quantidade * preco),
+    };
+  });
+  const faltantes: string[] = [];
+  if (!String(form.nome || '').trim()) faltantes.push('Nome do destinatário');
+  if (![11, 14].includes(String(form.documento || '').replace(/\D/g, '').length))
+    faltantes.push('CPF/CNPJ válido do destinatário');
+  if (!String(form.logradouro || '').trim() || !String(form.numero || '').trim())
+    faltantes.push('Endereço do destinatário (logradouro e número)');
+  if (!String(form.bairro || '').trim()) faltantes.push('Bairro do destinatário');
+  if (!String(form.cidade || '').trim() || !String(form.uf || '').trim())
+    faltantes.push('Cidade/UF do destinatário');
+  if (String(form.cep || '').replace(/\D/g, '').length !== 8)
+    faltantes.push('CEP do destinatário');
+  if (itens.length === 0) faltantes.push('Pelo menos um item');
+  itens.forEach((item: any, i: number) => {
+    if (!item.descricao.trim()) faltantes.push(`Descrição do item ${i + 1}`);
+    if (!item.cfop) faltantes.push(`CFOP do item ${i + 1}`);
+    if (!(item.quantidade > 0)) faltantes.push(`Quantidade do item ${i + 1}`);
+    if (!(item.preco > 0)) faltantes.push(`Preço do item ${i + 1}`);
+  });
+
+  const caixa = 'rounded-2xl border border-stone-300 bg-white p-4';
+  const rotulo =
+    'text-[10px] font-black uppercase tracking-[0.12em] text-stone-500';
+  const valor = 'text-sm font-semibold text-stone-800';
+  const faltando = (texto: string) => (
+    <span className="rounded bg-amber-100 px-1.5 py-0.5 font-bold text-amber-900">
+      {texto}
+    </span>
+  );
+  const campo = (rot: string, conteudo: any) => (
+    <div>
+      <p className={rotulo}>{rot}</p>
+      <p className={valor}>{conteudo}</p>
+    </div>
+  );
+
+  return (
+    <div className="fixed inset-0 z-[90] overflow-y-auto bg-emerald-950/70 p-3 backdrop-blur-sm sm:p-6">
+      <style>{`@media print {
+        body * { visibility: hidden !important; }
+        #espelho-nfe, #espelho-nfe * { visibility: visible !important; }
+        #espelho-nfe { position: absolute !important; inset: 0 !important; margin: 0 !important; box-shadow: none !important; }
+        .nao-imprimir { display: none !important; }
+      }`}</style>
+      <div className="mx-auto max-w-4xl">
+        <div className="nao-imprimir mb-3 flex flex-wrap items-center gap-2">
+          <p className="min-w-40 flex-1 font-serif text-xl font-black text-white">
+            Espelho da NF-e
+          </p>
+          <button
+            type="button"
+            onClick={() => window.print()}
+            className={botaoSecundario}
+          >
+            <Printer className="h-4 w-4" /> Imprimir / salvar PDF
+          </button>
+          <button type="button" onClick={aoFechar} className={botaoSecundario}>
+            <X className="h-4 w-4" /> Fechar
+          </button>
+        </div>
+
+        <div
+          id="espelho-nfe"
+          className="relative overflow-hidden rounded-3xl bg-[#fdfbf7] p-4 shadow-2xl sm:p-7"
+        >
+          {/* Marca d'água + selo bem visível */}
+          <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+            <p className="-rotate-[24deg] whitespace-nowrap font-serif text-4xl font-black uppercase tracking-widest text-emerald-900/10 sm:text-6xl">
+              Espelho — sem valor fiscal
+            </p>
+          </div>
+          <div className="relative space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-emerald-950 px-4 py-3">
+              <p className="font-serif text-base font-black uppercase tracking-wider text-white sm:text-lg">
+                Espelho — sem valor fiscal
+              </p>
+              <SeloAmbiente ambiente={ambiente} />
+            </div>
+            <p className="text-xs leading-relaxed text-stone-600">
+              Prévia de conferência da nota como está preenchida agora, igual
+              ao espelho do SG. Não é DANFE autorizado e não foi transmitida.
+              {homologacao
+                ? ' Em homologação, o nome do destinatário sai com o texto obrigatório da SEFAZ.'
+                : ''}
+            </p>
+
+            {faltantes.length > 0 && (
+              <div className="rounded-2xl border border-amber-600/40 bg-amber-50 px-4 py-3">
+                <p className="flex items-center gap-2 text-sm font-black text-amber-900">
+                  <AlertTriangle className="h-4 w-4 shrink-0" /> Ainda falta
+                  preencher ({faltantes.length}):
+                </p>
+                <ul className="mt-1 list-inside list-disc text-[13px] leading-relaxed text-amber-900">
+                  {faltantes.map((f) => (
+                    <li key={f}>{f}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            <div className="grid gap-4 sm:grid-cols-3">
+              <div className={`${caixa} sm:col-span-2`}>
+                <p className={rotulo}>Emitente</p>
+                <p className="font-serif text-lg font-black text-emerald-950">
+                  {EMITENTE_ARK.nomeFantasia}
+                </p>
+                <p className={valor}>{EMITENTE_ARK.razaoSocial}</p>
+                <p className="text-[13px] text-stone-600">
+                  {EMITENTE_ARK.endereco} · {EMITENTE_ARK.cidadeUf} · CEP{' '}
+                  {EMITENTE_ARK.cep}
+                </p>
+                <div className="mt-3 grid grid-cols-2 gap-3">
+                  {campo('CNPJ', EMITENTE_ARK.cnpj)}
+                  {campo('Inscrição estadual', EMITENTE_ARK.ie)}
+                </div>
+              </div>
+              <div className={caixa}>
+                <p className={rotulo}>NF-e (espelho)</p>
+                <div className="mt-2 space-y-3">
+                  {campo('Número', nota.numero || '— (a gerar)')}
+                  {campo('Série', nota.serie || serie || '—')}
+                  {campo(
+                    'Ambiente',
+                    homologacao ? 'Homologação · teste' : 'Produção'
+                  )}
+                  {campo(
+                    'Natureza da operação',
+                    form.naturezaOperacao ||
+                      (form.naturezaTipo === 'VENDA_CONTRIBUINTE'
+                        ? 'Venda a contribuinte'
+                        : 'Venda ao usuário final')
+                  )}
+                </div>
+              </div>
+            </div>
+
+            <div className={caixa}>
+              <p className={rotulo}>Destinatário</p>
+              {homologacao ? (
+                <>
+                  <p className="font-serif text-base font-black text-emerald-950">
+                    NF-E EMITIDA EM AMBIENTE DE HOMOLOGACAO - SEM VALOR FISCAL
+                  </p>
+                  <p className="text-[13px] text-stone-600">
+                    Destinatário preenchido:{' '}
+                    {String(form.nome || '').trim() || faltando('nome faltando')}
+                  </p>
+                </>
+              ) : (
+                <p className="font-serif text-base font-black text-emerald-950">
+                  {String(form.nome || '').trim() || faltando('nome faltando')}
+                </p>
+              )}
+              <div className="mt-3 grid gap-3 sm:grid-cols-3">
+                {campo(
+                  'CPF/CNPJ',
+                  String(form.documento || '').trim() ||
+                    faltando('documento faltando')
+                )}
+                {campo('Inscrição estadual', form.inscricaoEstadual || '—')}
+                {campo('E-mail', form.email || '—')}
+              </div>
+              <p className="mt-3 text-[13px] leading-relaxed text-stone-700">
+                {[
+                  form.logradouro,
+                  form.numero,
+                  form.complemento,
+                  form.bairro,
+                  form.cidade && form.uf
+                    ? `${form.cidade}/${form.uf}`
+                    : form.cidade || form.uf,
+                  form.cep ? `CEP ${form.cep}` : '',
+                ]
+                  .filter(Boolean)
+                  .join(' · ') || faltando('endereço faltando')}
+              </p>
+            </div>
+
+            <div className={caixa}>
+              <p className={rotulo}>Itens da NF-e</p>
+              {itens.length === 0 ? (
+                <p className="mt-2">{faltando('nenhum item adicionado')}</p>
+              ) : (
+                <div className="mt-2 overflow-x-auto">
+                  <table className="w-full min-w-[560px] text-left text-[13px]">
+                    <thead>
+                      <tr className="border-b border-stone-200 text-[10px] font-black uppercase tracking-[0.1em] text-stone-500">
+                        <th className="py-2 pr-2">Produto</th>
+                        <th className="py-2 pr-2">NCM</th>
+                        <th className="py-2 pr-2">CFOP</th>
+                        <th className="py-2 pr-2">CSOSN</th>
+                        <th className="py-2 pr-2">Un.</th>
+                        <th className="py-2 pr-2 text-right">Qtd.</th>
+                        <th className="py-2 pr-2 text-right">Valor un.</th>
+                        <th className="py-2 text-right">Subtotal</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {itens.map((item: any, i: number) => (
+                        <tr
+                          key={i}
+                          className="border-b border-stone-100 align-top"
+                        >
+                          <td className="py-2 pr-2 font-semibold text-stone-800">
+                            {item.descricao.trim() ||
+                              faltando('descrição faltando')}
+                          </td>
+                          <td className="py-2 pr-2">{item.ncm}</td>
+                          <td className="py-2 pr-2">
+                            {item.cfop || faltando('CFOP')}
+                          </td>
+                          <td className="py-2 pr-2">{item.csosn}</td>
+                          <td className="py-2 pr-2">{item.unidade}</td>
+                          <td className="py-2 pr-2 text-right">
+                            {item.quantidade > 0
+                              ? item.quantidade.toLocaleString('pt-BR')
+                              : faltando('qtd.')}
+                          </td>
+                          <td className="py-2 pr-2 text-right">
+                            {item.preco > 0
+                              ? reais(item.preco)
+                              : faltando('preço')}
+                          </td>
+                          <td className="py-2 text-right font-bold text-stone-800">
+                            {reais(item.subtotal)}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className={caixa}>
+                <p className={rotulo}>Transporte e pagamento</p>
+                <div className="mt-2 space-y-3">
+                  {campo(
+                    'Modalidade do frete',
+                    MODALIDADE_FRETE_ROTULO[form.modalidadeFrete || ''] ||
+                      form.modalidadeFrete
+                  )}
+                  {form.transpNome
+                    ? campo(
+                        'Transportadora',
+                        `${form.transpNome}${form.transpDocumento ? ` · ${form.transpDocumento}` : ''}`
+                      )
+                    : null}
+                  {campo(
+                    'Forma de pagamento',
+                    FORMA_PAGAMENTO_ROTULO[form.formaPagamento || ''] ||
+                      form.formaPagamento
+                  )}
+                  {Number(form.parcelamentoQuantidade) > 1
+                    ? campo(
+                        'Parcelamento',
+                        `${form.parcelamentoQuantidade}x`
+                      )
+                    : null}
+                  {form.volumeQuantidade || form.pesoBruto
+                    ? campo(
+                        'Volume / peso',
+                        [
+                          form.volumeQuantidade
+                            ? `${form.volumeQuantidade} vol.`
+                            : '',
+                          form.volumeEspecie || '',
+                          form.pesoBruto ? `bruto ${form.pesoBruto} kg` : '',
+                          form.pesoLiquido
+                            ? `líquido ${form.pesoLiquido} kg`
+                            : '',
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')
+                      )
+                    : null}
+                </div>
+              </div>
+              <div className="rounded-2xl bg-emerald-950 p-4 text-white">
+                <p className="text-[10px] font-black uppercase tracking-[0.12em] text-amber-400">
+                  Totais
+                </p>
+                <div className="mt-2 space-y-2 text-sm">
+                  <div className="flex justify-between gap-4">
+                    <span className="text-emerald-100/80">
+                      Total dos produtos
+                    </span>
+                    <strong className="font-serif">
+                      {reais(totais.subtotal)}
+                    </strong>
+                  </div>
+                  <div className="flex justify-between gap-4">
+                    <span className="text-emerald-100/80">Desconto</span>
+                    <strong className="font-serif">{reais(desconto)}</strong>
+                  </div>
+                  <div className="flex justify-between gap-4">
+                    <span className="text-emerald-100/80">Frete</span>
+                    <strong className="font-serif">{reais(frete)}</strong>
+                  </div>
+                  <div className="flex items-baseline justify-between gap-4 border-t border-white/15 pt-3">
+                    <span className="text-[11px] font-black uppercase tracking-[0.14em] text-amber-400">
+                      Total NF-e
+                    </span>
+                    <strong className="font-serif text-2xl font-black">
+                      {reais(totais.total)}
+                    </strong>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {(form.informacoesAdicionais || form.informacoesFisco) && (
+              <div className={caixa}>
+                <p className={rotulo}>Informações adicionais</p>
+                {form.informacoesAdicionais ? (
+                  <p className="mt-1 whitespace-pre-wrap text-[13px] leading-relaxed text-stone-700">
+                    {form.informacoesAdicionais}
+                  </p>
+                ) : null}
+                {form.informacoesFisco ? (
+                  <p className="mt-2 whitespace-pre-wrap text-[13px] leading-relaxed text-stone-700">
+                    <span className="font-bold">Fisco:</span>{' '}
+                    {form.informacoesFisco}
+                  </p>
+                ) : null}
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function NotasFiscaisPage() {
   const [carregando, setCarregando] = useState(true);
   const [erroLista, setErroLista] = useState(false);
@@ -551,6 +969,7 @@ export default function NotasFiscaisPage() {
   const [erroImportacao, setErroImportacao] = useState<string | null>(null);
   const [menuConfAberto, setMenuConfAberto] = useState(true);
   const [menuEdicaoAberto, setMenuEdicaoAberto] = useState(true);
+  const [espelhoAberto, setEspelhoAberto] = useState(false); // Etapa 24
   useEffect(() => {
     if (window.innerWidth < 1024) {
       setMenuConfAberto(false);
@@ -2009,6 +2428,10 @@ export default function NotasFiscaisPage() {
               {acaoEmCurso === `salvar-edicao-${nota.id}` ? <Loader2 className="w-4 h-4 animate-spin" /> : <Pencil className="w-4 h-4" />}
               Salvar rascunho
             </button>
+            <button type="button" onClick={() => setEspelhoAberto(true)} className={botaoSecundario}>
+              <Eye className="w-4 h-4" />
+              Espelho
+            </button>
             <button type="button" onClick={() => salvarFormulario(nota, 'testar')} disabled={acaoEmCurso !== null} className={botaoSecundario}>
               Testar
             </button>
@@ -2017,6 +2440,17 @@ export default function NotasFiscaisPage() {
               Transmitir
             </button>
           </div>
+
+          {espelhoAberto && formEdicao && (
+            <EspelhoNota
+              nota={nota}
+              form={formEdicao}
+              totais={totaisEdicao}
+              ambiente={nota.ambiente || ambiente}
+              serie={serie}
+              aoFechar={() => setEspelhoAberto(false)}
+            />
+          )}
         </div>
     );
   };
