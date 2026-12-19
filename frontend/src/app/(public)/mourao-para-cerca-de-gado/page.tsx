@@ -36,6 +36,7 @@ import { OG_IMAGE, SITE_URL, serializarJsonLd } from '@/lib/seo';
 import { formatarCentavos } from '@/lib/precos';
 import { infoPrecoProduto } from '@/lib/promocao';
 import FormularioOrcamentoB2B from '@/components/b2b/FormularioOrcamentoB2B';
+import { buscarConteudoPagina, secaoPorId } from '@/lib/paginasConteudo';
 
 export const dynamic = 'force-dynamic';
 
@@ -147,36 +148,15 @@ function Preco({ preco }: { preco: PrecoResolvido }) {
   );
 }
 
-const FAQ = [
-  {
-    pergunta: 'Mourão tratado vale a pena para cerca de gado?',
-    resposta:
-      'Depende do uso e do orçamento da fazenda. Nesta página, o tratado oferecido é o mourão autoclavado BT 10-12 de 2,20 m; as demais bitolas são in natura. O guia in natura ou tratado, no site da Ark, ajuda a comparar as duas opções antes de decidir.',
-  },
-  {
-    pergunta: 'Vocês entregam na fazenda?',
-    resposta:
-      'A entrega é feita para todo o Brasil a partir de um caminhão truck, com o frete combinado antes da compra e calculado por tonelada. A descarga no local é responsabilidade do comprador. Também é possível retirar no pátio em Vitória da Conquista (BA), sem custo de retirada, em qualquer quantidade.',
-  },
-  {
-    pergunta: 'Qual é a quantidade mínima para entrega?',
-    resposta:
-      'Para entrega, o mínimo é um caminhão truck. Para retirada no pátio, qualquer quantidade.',
-  },
-  {
-    pergunta: 'E o esticador e o arame da cerca?',
-    resposta:
-      'O esticador é vendido sob encomenda e o arame é cotado no WhatsApp (77) 99806-0448. Por isso eles não entram no subtotal parcial dos 100 m: o valor completo sai no orçamento, junto com o frete combinado.',
-  },
-  {
-    pergunta: 'A Ark emite orçamento formal e NF-e?',
-    resposta:
-      'Sim. A compra pode ser feita com orçamento formal para aprovação e NF-e emitida para o comprador.',
-  },
-];
-
 export default async function MouraoParaCercaDeGadoPage() {
-  const catalogo = await buscarCatalogo();
+  const [catalogo, conteudo] = await Promise.all([
+    buscarCatalogo(),
+    buscarConteudoPagina('mourao-para-cerca-de-gado'),
+  ]);
+  const secConta = secaoPorId(conteudo, 'conta-100m');
+  const secTabela = secaoPorId(conteudo, 'tabela-gado');
+  const secCompra = secaoPorId(conteudo, 'compra-volume');
+  const secPatio = secaoPorId(conteudo, 'patio-entrega');
 
   const itens = [
     {
@@ -253,7 +233,7 @@ export default async function MouraoParaCercaDeGadoPage() {
   const jsonLd = {
     '@context': 'https://schema.org',
     '@type': 'FAQPage',
-    mainEntity: FAQ.map((item) => ({
+    mainEntity: conteudo.faq.map((item) => ({
       '@type': 'Question',
       name: item.pergunta,
       acceptedAnswer: { '@type': 'Answer', text: item.resposta },
@@ -269,12 +249,12 @@ export default async function MouraoParaCercaDeGadoPage() {
       {/* 🌲 BANNER PARALLAX PADRÃO DO SITE (mesmo de /produtos, /diferenciais e /faq) */}
       <div
         className="relative h-[280px] md:h-[340px] bg-fixed bg-cover flex items-center justify-center overflow-hidden transition-all duration-500"
-        style={{ backgroundImage: `url('/images/produtos/mourao-autoclavado.jpg')`, backgroundPosition: 'center 38%' }}
+        style={{ backgroundImage: `url('${conteudo.banner.imagemUrl}')`, backgroundPosition: 'center 38%' }}
       >
         {/* ⚡ Acelera o LCP forçando o pre-load prioritário no celular */}
         <img
-          src="/images/produtos/mourao-autoclavado.jpg"
-          alt=""
+          src={conteudo.banner.imagemUrl}
+          alt={conteudo.banner.imagemAlt}
           className="hidden"
           // @ts-ignore
           fetchpriority="high"
@@ -293,13 +273,13 @@ export default async function MouraoParaCercaDeGadoPage() {
 
         <div className="relative text-center space-y-2.5 max-w-3xl px-4 pt-12 md:pt-0 animate-fadeIn">
           <span className="inline-flex items-center gap-1.5 bg-emerald-800/80 text-emerald-200 border border-emerald-600 px-4 py-1.5 rounded-full text-[11px] font-black uppercase tracking-widest shadow-sm">
-            <Trees className="w-3.5 h-3.5" aria-hidden="true" /> Para produtor de gado e fazenda
+            <Trees className="w-3.5 h-3.5" aria-hidden="true" /> {conteudo.banner.selo}
           </span>
           <h1 className="text-2xl md:text-4xl font-serif font-black text-white uppercase tracking-tight leading-none drop-shadow-sm">
-            Mourão de eucalipto para cerca de gado
+            {conteudo.banner.titulo}
           </h1>
           <p className="text-xs md:text-sm text-zinc-200/90 font-medium tracking-wide drop-shadow-sm max-w-xl mx-auto leading-relaxed">
-            Orçamento formal com NF-e · Vitória da Conquista (BA)
+            {conteudo.banner.subtitulo}
           </p>
           <div className="flex flex-wrap items-center justify-center gap-3 pt-1.5">
             <a
@@ -322,13 +302,22 @@ export default async function MouraoParaCercaDeGadoPage() {
 
       <div className="ark-conteudo mx-auto max-w-5xl px-4 py-10 sm:px-6 sm:py-14 lg:px-8">
         <p className="mt-4 max-w-3xl text-lg leading-relaxed text-stone-600">
-          Mourões de eucalipto <strong>in natura</strong> e{' '}
-          <strong>autoclavado</strong> para cerca de pasto, com os preços do
-          catálogo, a conta de material para 100 m de cerca e{' '}
-          <strong>orçamento formal com NF-e</strong>. Retirada gratuita no
-          pátio em Vitória da Conquista (BA), em qualquer quantidade, ou
-          entrega com frete combinado antes da compra.
+          {conteudo.intro.respostaEditada ? (
+            conteudo.intro.respostaDireta
+          ) : (
+            <>
+              Mourões de eucalipto <strong>in natura</strong> e{' '}
+              <strong>autoclavado</strong> para cerca de pasto, com os preços do
+              catálogo, a conta de material para 100 m de cerca e{' '}
+              <strong>orçamento formal com NF-e</strong>. Retirada gratuita no
+              pátio em Vitória da Conquista (BA), em qualquer quantidade, ou
+              entrega com frete combinado antes da compra.
+            </>
+          )}
         </p>
+        {conteudo.intro.paragrafos.map((paragrafo) => (
+          <p key={paragrafo} className="mt-4 max-w-3xl text-lg leading-relaxed text-stone-600">{paragrafo}</p>
+        ))}
 
         <section aria-labelledby="conta-100m" className="ark-secao mt-12">
           <h2
@@ -336,12 +325,18 @@ export default async function MouraoParaCercaDeGadoPage() {
             className="flex items-center gap-2 font-serif text-3xl font-bold text-emerald-950"
           >
             <Calculator className="h-7 w-7 text-emerald-800" aria-hidden="true" />
-            Quanto material vai em 100 m de cerca
+            {secConta.titulo}
           </h2>
           <p className="mt-3 max-w-3xl leading-relaxed text-stone-600">
-            Na conta já publicada no guia da Ark, com espaçamento de{' '}
-            <strong>2,5 m</strong> entre mourões, 100 m de cerca de 5 fios
-            levam:
+            {secConta.paragrafos[0] !== secConta.paragrafosPadrao[0] ? (
+              secConta.paragrafos[0]
+            ) : (
+              <>
+                Na conta já publicada no guia da Ark, com espaçamento de{' '}
+                <strong>2,5 m</strong> entre mourões, 100 m de cerca de 5 fios
+                levam:
+              </>
+            )}
           </p>
 
           <ul className="mt-5 grid gap-4 sm:grid-cols-2">
@@ -422,6 +417,9 @@ export default async function MouraoParaCercaDeGadoPage() {
             </Link>
             .
           </p>
+          {secConta.paragrafos.slice(secConta.paragrafosPadrao.length).map((paragrafo) => (
+            <p key={paragrafo} className="mt-3 text-sm leading-relaxed text-stone-500">{paragrafo}</p>
+          ))}
         </section>
 
         <section aria-labelledby="tabela-gado" className="ark-secao mt-12">
@@ -430,12 +428,10 @@ export default async function MouraoParaCercaDeGadoPage() {
             className="flex items-center gap-2 font-serif text-3xl font-bold text-emerald-950"
           >
             <Ruler className="h-7 w-7 text-emerald-800" aria-hidden="true" />
-            Bitola certa para a cerca de gado
+            {secTabela.titulo}
           </h2>
           <p className="mt-3 max-w-3xl leading-relaxed text-stone-600">
-            Preços por peça do catálogo da Ark. O mourão tratado oferecido é o
-            autoclavado BT 10-12 de 2,20 m; o esticador é sob encomenda e o
-            arame é cotado no WhatsApp.
+            {secTabela.paragrafos[0]}
           </p>
 
           <div className="mt-5 overflow-x-auto rounded-2xl border border-stone-200">
@@ -474,23 +470,32 @@ export default async function MouraoParaCercaDeGadoPage() {
           </div>
 
           <p className="mt-3 text-sm text-stone-500">
-            Para escolher a bitola, veja o{' '}
-            <Link href="/guia-de-bitolas" className="font-semibold text-emerald-900 underline">
-              guia de bitolas
-            </Link>{' '}
-            e{' '}
-            <Link
-              href="/mourao-in-natura-ou-tratado"
-              className="font-semibold text-emerald-900 underline"
-            >
-              mourão in natura ou tratado
-            </Link>
-            . Todos os itens estão também em{' '}
-            <Link href="/produtos" className="font-semibold text-emerald-900 underline">
-              produtos
-            </Link>
-            .
+            {secTabela.paragrafos[1] !== secTabela.paragrafosPadrao[1] ? (
+              secTabela.paragrafos[1]
+            ) : (
+              <>
+                Para escolher a bitola, veja o{' '}
+                <Link href="/guia-de-bitolas" className="font-semibold text-emerald-900 underline">
+                  guia de bitolas
+                </Link>{' '}
+                e{' '}
+                <Link
+                  href="/mourao-in-natura-ou-tratado"
+                  className="font-semibold text-emerald-900 underline"
+                >
+                  mourão in natura ou tratado
+                </Link>
+                . Todos os itens estão também em{' '}
+                <Link href="/produtos" className="font-semibold text-emerald-900 underline">
+                  produtos
+                </Link>
+                .
+              </>
+            )}
           </p>
+          {secTabela.paragrafos.slice(secTabela.paragrafosPadrao.length).map((paragrafo) => (
+            <p key={paragrafo} className="mt-3 text-sm text-stone-500">{paragrafo}</p>
+          ))}
         </section>
 
         <section aria-labelledby="compra-volume" className="ark-secao mt-12">
@@ -499,24 +504,21 @@ export default async function MouraoParaCercaDeGadoPage() {
             className="flex items-center gap-2 font-serif text-3xl font-bold text-emerald-950"
           >
             <FileText className="h-7 w-7 text-emerald-800" aria-hidden="true" />
-            Compra para a fazenda, com orçamento e NF-e
+            {secCompra.titulo}
           </h2>
           <div className="mt-5 grid gap-4 sm:grid-cols-3">
             {[
               {
                 titulo: 'Orçamento formal',
-                texto:
-                  'Informe a metragem ou a quantidade estimada e a cidade/UF da fazenda. A Ark monta o orçamento formal para você aprovar antes da compra.',
+                texto: secCompra.paragrafos[0],
               },
               {
                 titulo: 'NF-e',
-                texto:
-                  'Com o orçamento aprovado, a compra é registrada e a NF-e é emitida para o comprador.',
+                texto: secCompra.paragrafos[1],
               },
               {
                 titulo: 'Frete combinado antes',
-                texto:
-                  'Entrega para todo o Brasil a partir de um caminhão truck, com o frete combinado antes da compra e calculado por tonelada. A descarga é responsabilidade do comprador.',
+                texto: secCompra.paragrafos[2],
               },
             ].map((card) => (
               <div key={card.titulo} className="rounded-2xl border border-stone-200 bg-white p-5">
@@ -525,14 +527,17 @@ export default async function MouraoParaCercaDeGadoPage() {
               </div>
             ))}
           </div>
+          {secCompra.paragrafos.slice(secCompra.paragrafosPadrao.length).map((paragrafo) => (
+            <p key={paragrafo} className="mt-5 leading-relaxed text-stone-600">{paragrafo}</p>
+          ))}
         </section>
 
         {/* Faixa de foto larga em parallax, igual à home */}
         <div
           className="ark-faixa-parallax"
-          style={{ backgroundImage: `url('https://images.unsplash.com/photo-1542601906990-b4d3fb778b09?w=1600&auto=format&fit=crop&q=80')` }}
+          style={{ backgroundImage: `url('${conteudo.faixas[0].imagemUrl}')` }}
         >
-          <p className="ark-faixa-frase">Direto do produtor</p>
+          <p className="ark-faixa-frase">{conteudo.faixas[0].frase}</p>
         </div>
 
         <section
@@ -544,7 +549,7 @@ export default async function MouraoParaCercaDeGadoPage() {
             className="flex items-center gap-2 font-serif text-2xl font-bold text-emerald-950"
           >
             <MapPin className="h-6 w-6 text-emerald-800" aria-hidden="true" />
-            Pátio e entrega
+            {secPatio.titulo}
           </h2>
           <p className="mt-3 leading-relaxed text-stone-600">
             Pátio na Rua B, quadra A, lote 06, Ibirapuera, Vitória da
@@ -570,7 +575,7 @@ export default async function MouraoParaCercaDeGadoPage() {
             Perguntas frequentes
           </h2>
           <div className="mt-5 space-y-4">
-            {FAQ.map((item) => (
+            {conteudo.faq.map((item) => (
               <div key={item.pergunta} className="rounded-2xl border border-stone-200 p-5">
                 <h3 className="font-bold text-emerald-950">{item.pergunta}</h3>
                 <p className="mt-2 leading-relaxed text-stone-600">{item.resposta}</p>
@@ -582,9 +587,9 @@ export default async function MouraoParaCercaDeGadoPage() {
         {/* Faixa de foto larga em parallax, igual à home */}
         <div
           className="ark-faixa-parallax"
-          style={{ backgroundImage: `url('https://images.unsplash.com/photo-1601584115197-04ecc0da31d7?auto=format&fit=crop&q=80&w=1600')` }}
+          style={{ backgroundImage: `url('${conteudo.faixas[1].imagemUrl}')` }}
         >
-          <p className="ark-faixa-frase">Entrega para todo o Brasil</p>
+          <p className="ark-faixa-frase">{conteudo.faixas[1].frase}</p>
         </div>
 
         <section id="orcamento" aria-labelledby="orcamento-gado" className="ark-secao mt-12 scroll-mt-24">
@@ -596,7 +601,7 @@ export default async function MouraoParaCercaDeGadoPage() {
             origemVenda="b2b-pecuaria"
             produtoOpcoes={produtoOpcoes}
             whatsappMensagem={whatsappMensagem}
-            titulo="Peça o orçamento da cerca da sua fazenda"
+            titulo={conteudo.ctaFinal.titulo}
           />
         </section>
       </div>
