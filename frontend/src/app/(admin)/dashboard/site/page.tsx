@@ -13,6 +13,7 @@ import FAQAdmin from './components/FAQ';
 import NavbarAdmin from './components/NavbarAdmin'; // 🟢 Importação do Gestor de Navbar
 import PaginasSite from './components/PaginasSite'; // 📄 Páginas Guias + B2B editáveis
 import { apiFetch } from '@/services/api';
+import { obterPerfilGuardado, temPermissao, type PerfilSessao, type Permissao } from '@/lib/permissoes';
 
 // 🟢 URL DINÂMICA NO TOPO: Detecta automaticamente se deve usar a Render ou o localhost
 const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
@@ -21,13 +22,45 @@ export default function CMSPage() {
   // Define 'geral' como a aba padrão inicial
   const [abaAtiva, setAbaAtiva] = useState<string>('geral');
 
+  // 👥 ADMINISTRADORES: cada aba exige a permissão da sua área
+  // (conteúdo = site, Pedidos/Frete = pedidos, Notas Fiscais =
+  // fiscal). Quem só tem 'pedidos' entra direto nas abas de
+  // pedidos, sem ver o editor do site. O perfil vem da sessão
+  // guardada no login/validação do layout.
+  const [perfil, setPerfil] = useState<PerfilSessao | null>(null);
+  const permissaoDaAba: Record<string, Permissao> = {
+    geral: 'site',
+    navbar: 'site',
+    notas: 'fiscal',
+    calendario: 'site',
+    topo: 'site',
+    pedidos: 'pedidos',
+    frete: 'pedidos',
+    slides: 'site',
+    diferenciais: 'site',
+    faq: 'site',
+    paginas: 'site',
+  };
+  const abaPermitida = (id: string, quem: PerfilSessao | null = perfil) =>
+    temPermissao(quem, permissaoDaAba[id] || 'site');
+
   // 🧭 PACOTE ADMIN 1: permite abrir direto numa aba pelo link
   // (ex.: /dashboard/site?aba=pedidos vindo da fila "Precisa de
-  // você" do Painel Geral). Só aceita abas conhecidas.
+  // você" do Painel Geral). Só aceita abas conhecidas — e, com
+  // permissões, só as da área da pessoa; sem aba no link (ou
+  // com aba proibida), abre na primeira aba permitida.
   useEffect(() => {
+    const quem = obterPerfilGuardado();
+    setPerfil(quem);
     const aba = new URLSearchParams(window.location.search).get('aba');
-    const abasValidas = ['geral', 'navbar', 'notas', 'calendario', 'topo', 'pedidos', 'frete', 'slides', 'diferenciais', 'faq', 'paginas'];
-    if (aba && abasValidas.includes(aba)) setAbaAtiva(aba);
+    const ordem = ['geral', 'navbar', 'notas', 'calendario', 'topo', 'pedidos', 'frete', 'slides', 'diferenciais', 'faq', 'paginas'];
+    if (aba && ordem.includes(aba) && abaPermitida(aba, quem)) {
+      setAbaAtiva(aba);
+    } else {
+      const primeira = ordem.find((id) => abaPermitida(id, quem));
+      if (primeira) setAbaAtiva(primeira);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const [dados, setDados] = useState<any>({
     logoUrl: '', whatsapp: '', email: '', endereco: '', descricaoSite: '',
@@ -124,7 +157,7 @@ export default function CMSPage() {
           <h1 className="text-2xl font-serif font-black text-zinc-900 uppercase tracking-tight break-words">Módulo de Gestão Central</h1>
           <p className="text-zinc-500 text-xs mt-0.5">Administração da Ark Eucalipto: Infraestrutura institucional e fluxo analítico.</p>
         </div>
-        {abaAtiva !== 'paginas' && (
+        {['geral', 'navbar', 'calendario', 'topo', 'slides', 'diferenciais', 'faq'].includes(abaAtiva) && abaPermitida(abaAtiva) && (
         <button
           onClick={handleSalvar}
           disabled={salvando}
@@ -140,7 +173,7 @@ export default function CMSPage() {
           diferentes — cada uma fica inteira (whitespace-nowrap) e a
           fileira rola por dentro quando não cabe (overflow-x-auto). */}
       <div className="flex flex-nowrap gap-2 overflow-x-auto pb-1 scrollbar-none border-b border-zinc-200">
-        {abas.map(aba => (
+        {abas.filter(aba => abaPermitida(aba.id)).map(aba => (
           <button
             key={aba.id}
             onClick={() => {
@@ -171,17 +204,17 @@ export default function CMSPage() {
 
       {/* Container Dinâmico Isolado */}
       <div className="bg-white border border-zinc-200 rounded-2xl p-4 sm:p-6 md:p-8 shadow-sm min-w-0 w-full overflow-x-clip">
-        {abaAtiva === 'geral' && <Geral dados={dados} setDados={setDados} />}
-        {abaAtiva === 'navbar' && <NavbarAdmin dados={dados} setDados={setDados} />} {/* 🟢 Renderiza o gestor do menu */}
-        {abaAtiva === 'notas' && <NotasFiscais />}
-        {abaAtiva === 'calendario' && <Calendario />}
-        {abaAtiva === 'slides' && <Slides dados={dados} setDados={setDados} />}
-        {abaAtiva === 'topo' && <TopoProdutos dados={dados} setDados={setDados} />}
-        {abaAtiva === 'pedidos' && <Pedidos />} {/* 🟢 ETAPA 4: Pedidos da loja */}
-        {abaAtiva === 'frete' && <CotacoesFrete />} {/* 🚚 Frete primeiro (C3) */}
-        {abaAtiva === 'diferenciais' && <Diferenciais dados={dados} setDados={setDados} />}
-        {abaAtiva === 'faq' && <FAQAdmin dados={dados} setDados={setDados} />}
-        {abaAtiva === 'paginas' && <PaginasSite />}
+        {abaAtiva === 'geral' && abaPermitida('geral') && <Geral dados={dados} setDados={setDados} />}
+        {abaAtiva === 'navbar' && abaPermitida('navbar') && <NavbarAdmin dados={dados} setDados={setDados} />} {/* 🟢 Renderiza o gestor do menu */}
+        {abaAtiva === 'notas' && abaPermitida('notas') && <NotasFiscais />}
+        {abaAtiva === 'calendario' && abaPermitida('calendario') && <Calendario />}
+        {abaAtiva === 'slides' && abaPermitida('slides') && <Slides dados={dados} setDados={setDados} />}
+        {abaAtiva === 'topo' && abaPermitida('topo') && <TopoProdutos dados={dados} setDados={setDados} />}
+        {abaAtiva === 'pedidos' && abaPermitida('pedidos') && <Pedidos />} {/* 🟢 ETAPA 4: Pedidos da loja */}
+        {abaAtiva === 'frete' && abaPermitida('frete') && <CotacoesFrete />} {/* 🚚 Frete primeiro (C3) */}
+        {abaAtiva === 'diferenciais' && abaPermitida('diferenciais') && <Diferenciais dados={dados} setDados={setDados} />}
+        {abaAtiva === 'faq' && abaPermitida('faq') && <FAQAdmin dados={dados} setDados={setDados} />}
+        {abaAtiva === 'paginas' && abaPermitida('paginas') && <PaginasSite />}
       </div>
     </div>
   );
