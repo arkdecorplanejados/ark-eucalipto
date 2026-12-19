@@ -21,6 +21,7 @@
 // painel muda aqui sem deploy. Os valores em PRODUTOS são
 // só a reserva quando a API não responde.
 import type { Metadata } from 'next';
+import '../../../components/paginas/pagina-conteudo.css';
 import Link from 'next/link';
 import {
   ArrowLeft,
@@ -247,7 +248,7 @@ export default async function MouraoEmVitoriaDaConquistaPage() {
   };
 
   return (
-    <div className="bg-white min-h-screen text-zinc-800 antialiased">
+    <div className="ark-pagina min-h-screen text-zinc-800 antialiased">
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: serializarJsonLd(faqJsonLd) }}
@@ -310,7 +311,7 @@ export default async function MouraoEmVitoriaDaConquistaPage() {
         </div>
       </div>
 
-      <div className="max-w-5xl mx-auto px-4 sm:px-6 py-10 md:py-14">
+      <div className="ark-conteudo max-w-5xl mx-auto px-4 sm:px-6 py-10 md:py-14">
         <p className="text-base text-zinc-600 mt-3 leading-relaxed">
           Resposta direta: você compra mourão de eucalipto in natura e tratado
           na <strong>Ark Eucalipto</strong>, no pátio da{' '}
