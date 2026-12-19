@@ -67,6 +67,9 @@ import backupRoutes from './routes/backup.js';
 // ✉️ E-mail marketing: captura, campanhas, descadastro e
 // webhook do Resend (ver routes/emailMarketing.ts).
 import emailMarketingRoutes from './routes/emailMarketing.js';
+// 📄 Páginas Guias + B2B editáveis no painel (19/12/2026):
+// leitura pública por slug; listar/publicar/restaurar só admin.
+import paginasRoutes from './routes/paginas.js';
 import { registrarErroMercadoPago } from './lib/mercadopago.js';
 // 🔒 ETAPA 2 SEGURANÇA: middleware que valida o idToken do Firebase
 // em todas as rotas de gestão (ver backend/src/middleware/auth.ts).
@@ -158,6 +161,7 @@ app.use('/api/notas-fiscais', notasFiscaisRoutes);
 app.use('/api/auditoria', auditoriaRoutes);
 app.use('/api/backup', backupRoutes);
 app.use('/api/email-marketing', emailMarketingRoutes);
+app.use('/api/paginas', paginasRoutes);
 
 // ========================================================
 // 🔐 ENDPOINTS DE AUTENTICAÇÃO INTERNOS
