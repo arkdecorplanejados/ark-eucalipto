@@ -366,3 +366,116 @@ ${dados.linkXml ? `<p><a href="${dados.linkXml}" style="color:#14532d;font-weigh
     return { enviado: false, motivo: 'Falha ao enviar o e-mail. Tente de novo em instantes.' };
   }
 }
+
+// ============================================================
+// 👥 E-mail de acesso ao painel (administradores, 19/12/2026)
+// ============================================================
+// Convite de novo administrador, redefinição de senha de outro
+// admin e confirmação do novo e-mail do dono. O link é gerado
+// pelo Firebase Admin (generatePasswordResetLink /
+// generateEmailVerificationLink) e enviado pelo Resend com o
+// remetente TRANSACIONAL já verificado (pedidos@, via
+// EMAIL_REMETENTE quando configurado) — nunca pelo subdomínio
+// de marketing (noticias@), que é para campanha. O link é
+// pessoal e expira: vai só para o e-mail da pessoa, nunca
+// volta na resposta da API nem entra em log/auditoria.
+// Falha nunca lança: devolve { enviado: false, motivo }.
+
+export type TipoEmailAcessoAdmin = 'convite' | 'redefinicao-senha' | 'confirmacao-email';
+
+export async function enviarLinkAcessoAdmin(dados: {
+  para: string;
+  nome: string;
+  link: string;
+  tipo: TipoEmailAcessoAdmin;
+}): Promise<{ enviado: boolean; motivo?: string; emailId?: string }> {
+  try {
+    const apiKey = process.env.RESEND_API_KEY;
+    if (!apiKey) {
+      return { enviado: false, motivo: 'Envio de e-mail não configurado no servidor (RESEND_API_KEY).' };
+    }
+
+    const textos: Record<
+      TipoEmailAcessoAdmin,
+      { assunto: string; titulo: string; corpo: string; botao: string }
+    > = {
+      convite: {
+        assunto: 'Seu acesso ao painel da Ark Eucalipto',
+        titulo: 'Bem-vindo(a) ao painel da Ark',
+        corpo:
+          'Você foi cadastrado(a) como administrador(a) do painel da Ark Eucalipto. ' +
+          'Clique no botão abaixo para definir a sua senha e entrar. ' +
+          'Ninguém da Ark conhece ou pede a sua senha.',
+        botao: 'Definir minha senha',
+      },
+      'redefinicao-senha': {
+        assunto: 'Redefinir sua senha — Painel Ark Eucalipto',
+        titulo: 'Redefinição de senha',
+        corpo:
+          'Foi pedida a redefinição da senha do seu acesso ao painel da Ark Eucalipto. ' +
+          'Clique no botão abaixo para escolher uma nova senha. ' +
+          'Se não foi você, ignore este e-mail e avise o dono da Ark.',
+        botao: 'Redefinir minha senha',
+      },
+      'confirmacao-email': {
+        assunto: 'Confirme seu novo e-mail — Ark Eucalipto',
+        titulo: 'Confirmação de e-mail',
+        corpo:
+          'Este é o novo e-mail de acesso do dono ao painel da Ark Eucalipto. ' +
+          'Clique no botão abaixo para confirmar. Depois, entre no painel com este e-mail.',
+        botao: 'Confirmar meu e-mail',
+      },
+    };
+    const t = textos[dados.tipo];
+
+    const texto = [
+      `Olá, ${primeiroNome(dados.nome)}!`,
+      '',
+      t.corpo,
+      '',
+      `${t.botao}: ${dados.link}`,
+      '',
+      'O link é pessoal, expira em pouco tempo e não deve ser compartilhado.',
+      'Se ele expirar, peça um novo convite/redefinição ao dono da Ark.',
+      '',
+      'Ark Eucalipto — Vitória da Conquista/BA',
+    ].join('\n');
+
+    const html = `<div style="font-family:Arial,sans-serif;color:#1c1917;max-width:560px;margin:0 auto;padding:24px">
+<h2 style="color:#14532d;margin:0 0 12px">${escaparHtml(t.titulo)}</h2>
+<p>Olá, ${escaparHtml(primeiroNome(dados.nome))}!</p>
+<p>${escaparHtml(t.corpo)}</p>
+<p style="margin:20px 0"><a href="${escaparHtml(dados.link)}" style="display:inline-block;background:#14532d;color:#fff;text-decoration:none;padding:12px 20px;border-radius:8px;font-weight:bold">${escaparHtml(t.botao)}</a></p>
+<p style="font-size:13px;color:#57534e">O link é pessoal, expira em pouco tempo e não deve ser compartilhado. Se ele expirar, peça um novo convite/redefinição ao dono da Ark.</p>
+<p style="font-size:13px;color:#57534e">Ark Eucalipto — Vitória da Conquista/BA</p>
+</div>`;
+
+    const resposta = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        'Content-Type': 'application/json',
+        'User-Agent': 'ark-eucalipto-backend/1.0',
+      },
+      body: JSON.stringify({
+        from: process.env.EMAIL_REMETENTE || REMETENTE_PADRAO,
+        to: [dados.para],
+        reply_to: RESPOSTA_PARA,
+        subject: t.assunto,
+        html,
+        text: texto,
+      }),
+      signal: AbortSignal.timeout(20000),
+    });
+    if (!resposta.ok) {
+      const detalhe = (await resposta.text().catch(() => '')).slice(0, 300);
+      console.error(`👥 E-mail de acesso (${dados.tipo}) recusado pelo Resend ${resposta.status}: ${detalhe}`);
+      return { enviado: false, motivo: 'O serviço de e-mail recusou o envio. Tente de novo em instantes.' };
+    }
+    const corpo: any = await resposta.json().catch(() => ({}));
+    return { enviado: true, emailId: corpo?.id ? String(corpo.id) : undefined };
+  } catch (erro: any) {
+    console.error(`👥 Falha ao enviar e-mail de acesso (${dados.tipo}):`, erro?.message || erro);
+    return { enviado: false, motivo: 'Falha ao enviar o e-mail. Tente de novo em instantes.' };
+  }
+}

@@ -44,7 +44,21 @@ export type TipoAuditoria =
   | 'CRIACAO_NFE'
   // 📄 Páginas Guias + B2B editáveis no painel (19/12/2026)
   | 'PAGINA_EDITADA'
-  | 'PAGINA_RESTAURADA';
+  | 'PAGINA_RESTAURADA'
+  // 👥 Administradores (19/12/2026) — senha nunca entra aqui
+  | 'BOOTSTRAP_DONO'
+  | 'CRIACAO_ADMIN'
+  | 'CONVITE_ADMIN_ENVIADO'
+  | 'FALHA_CONVITE_ADMIN'
+  | 'REENVIO_CONVITE_ADMIN'
+  | 'REDEFINICAO_SENHA_ADMIN'
+  | 'EDICAO_ADMIN'
+  | 'DESATIVACAO_ADMIN'
+  | 'REATIVACAO_ADMIN'
+  | 'REMOCAO_ADMIN'
+  | 'EDICAO_MEUS_DADOS_ADMIN'
+  | 'TROCA_EMAIL_DONO'
+  | 'TROCA_SENHA_DONO';
 
 export interface EventoAuditoria {
   tipo: TipoAuditoria;
