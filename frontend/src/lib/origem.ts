@@ -21,6 +21,9 @@ export const ORIGENS_VENDA = [
   { valor: 'mercado_livre', rotulo: 'Mercado Livre' },
   { valor: 'indicacao', rotulo: 'Indicação' },
   { valor: 'email', rotulo: 'E-mail' },
+  { valor: 'b2b-escora', rotulo: 'B2B — Escora' },
+  { valor: 'b2b-rodovias', rotulo: 'B2B — Rodovias' },
+  { valor: 'b2b-pecuaria', rotulo: 'B2B — Pecuária' },
   { valor: 'outro', rotulo: 'Outro' },
 ] as const;
 
@@ -46,6 +49,18 @@ const APELIDOS_ORIGEM: Record<string, string> = {
   indicacao: 'indicacao',
   email: 'email',
   'e-mail': 'email',
+  'b2b-escora': 'b2b-escora',
+  b2b_escora: 'b2b-escora',
+  escora: 'b2b-escora',
+  'escora-laje': 'b2b-escora',
+  'b2b-rodovias': 'b2b-rodovias',
+  b2b_rodovias: 'b2b-rodovias',
+  rodovias: 'b2b-rodovias',
+  rodovia: 'b2b-rodovias',
+  'b2b-pecuaria': 'b2b-pecuaria',
+  b2b_pecuaria: 'b2b-pecuaria',
+  pecuaria: 'b2b-pecuaria',
+  'cerca-de-gado': 'b2b-pecuaria',
   'indicação': 'indicacao',
   outro: 'outro',
 };
