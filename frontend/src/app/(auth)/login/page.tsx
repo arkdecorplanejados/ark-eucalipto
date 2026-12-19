@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { salvarSessao } from '@/services/api';
+import { guardarPerfil, normalizarPerfil, primeiraRotaPermitida } from '@/lib/permissoes';
 
 export default function LoginPage() {
   const router = useRouter();
@@ -43,21 +44,29 @@ export default function LoginPage() {
       }
 
       if (!resposta.ok) {
-        throw new Error(dados.message || 'E-mail ou senha incorretos.');
+        throw new Error(dados.error || dados.message || 'E-mail ou senha incorretos.');
       }
 
       // 1. Salva a sessão: o idToken (Etapa 2: o login agora devolve
       // o idToken verificável, e não mais o custom token) e o
       // refreshToken, usado para renovar a sessão sem pedir a senha.
       salvarSessao(dados.token, dados.refreshToken);
-      
-      // 2. Salva os dados do usuário administrador logado
-      if (dados.usuario) {
+
+      // 2. 👥 ADMINISTRADORES: guarda o perfil da sessão
+      // (uid/nome/e-mail/papel/permissões/dono) que monta o
+      // menu filtrado. Backend antigo sem os campos novos cai
+      // no fallback "dono temporário" de lib/permissoes.
+      const perfil = normalizarPerfil(dados);
+      if (perfil) {
+        guardarPerfil(perfil);
+      } else if (dados.usuario) {
         localStorage.setItem('ark_user', JSON.stringify(dados.usuario));
       }
 
-      // 3. Redireciona o administrador para o painel principal
-      router.push('/dashboard');
+      // 3. Redireciona para a primeira área que a pessoa pode
+      // abrir (quem não tem 'relatorios' não cai na tela "sem
+      // acesso" do Painel Geral logo ao entrar).
+      router.push(primeiraRotaPermitida(perfil) || '/dashboard');
 
     } catch (err: any) {
       setErro(err.message || 'Não foi possível conectar ao servidor.');
@@ -73,7 +82,7 @@ export default function LoginPage() {
       <div className="flex flex-col justify-between p-8 sm:p-12 lg:col-span-5 bg-white shadow-xl z-10">
         
         <div>
-          <a href="/" className="inline-flex items-center gap-2 text-xs font-medium text-zinc-400 hover:text-emerald-600 transition-colors group">
+          <a href="/" className="inline-flex min-h-11 items-center gap-2 text-xs font-medium text-zinc-400 hover:text-emerald-600 transition-colors group">
             <span className="group-hover:-translate-x-1 transition-transform">←</span> Voltar para o site público
           </a>
         </div>
@@ -113,7 +122,7 @@ export default function LoginPage() {
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="admin@ark.com"
-                  className="w-full bg-zinc-50 border border-zinc-200 rounded-xl pl-12 pr-4 py-3.5 text-sm text-zinc-900 placeholder-zinc-400 focus:outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 transition-all"
+                  className="w-full min-h-11 bg-zinc-50 border border-zinc-200 rounded-xl pl-12 pr-4 py-3.5 text-base sm:text-sm text-zinc-900 placeholder-zinc-400 focus:outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 transition-all"
                 />
               </div>
             </div>
@@ -135,12 +144,12 @@ export default function LoginPage() {
                   value={senha}
                   onChange={(e) => setSenha(e.target.value)}
                   placeholder="••••••••"
-                  className="w-full bg-zinc-50 border border-zinc-200 rounded-xl pl-12 pr-12 py-3.5 text-sm text-zinc-900 placeholder-zinc-400 focus:outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 transition-all"
+                  className="w-full min-h-11 bg-zinc-50 border border-zinc-200 rounded-xl pl-12 pr-16 py-3.5 text-base sm:text-sm text-zinc-900 placeholder-zinc-400 focus:outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 transition-all"
                 />
                 <button
                   type="button"
                   onClick={() => setMostrarSenha(!mostrarSenha)}
-                  className="absolute right-4 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-emerald-600 text-xs font-semibold"
+                  className="absolute right-1 top-1/2 flex min-h-11 min-w-11 -translate-y-1/2 items-center justify-center px-2 text-zinc-400 hover:text-emerald-600 text-xs font-semibold"
                 >
                   {mostrarSenha ? 'Ocultar' : 'Mostrar'}
                 </button>
