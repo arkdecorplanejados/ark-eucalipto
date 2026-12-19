@@ -15,6 +15,7 @@
 // mourão autoclavado BT 10-12 de 2,20 m.
 // ============================================================
 import type { Metadata } from 'next';
+import '../../../components/paginas/pagina-conteudo.css';
 import Link from 'next/link';
 import {
   ArrowLeft,
@@ -227,7 +228,7 @@ export default async function MouraoParaCercamentoDeRodoviasEObrasPage() {
   };
 
   return (
-    <main className="bg-white text-stone-800">
+    <main className="ark-pagina text-stone-800">
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: serializarJsonLd(jsonLd) }}
@@ -286,7 +287,7 @@ export default async function MouraoParaCercamentoDeRodoviasEObrasPage() {
         </div>
       </div>
 
-      <div className="mx-auto max-w-5xl px-4 py-10 sm:px-6 sm:py-14 lg:px-8">
+      <div className="ark-conteudo mx-auto max-w-5xl px-4 py-10 sm:px-6 sm:py-14 lg:px-8">
         <p className="mt-4 max-w-3xl text-lg leading-relaxed text-stone-600">
           Mourões e estacas de eucalipto <strong>in natura</strong> e{' '}
           <strong>autoclavado</strong> para cerca de faixa de domínio e de
@@ -296,7 +297,7 @@ export default async function MouraoParaCercamentoDeRodoviasEObrasPage() {
           da Conquista (BA).
         </p>
 
-        <section aria-labelledby="tabela-bitolas" className="mt-12">
+        <section aria-labelledby="tabela-bitolas" className="ark-secao mt-12">
           <h2
             id="tabela-bitolas"
             className="flex items-center gap-2 font-serif text-3xl font-bold text-emerald-950"
@@ -360,7 +361,7 @@ export default async function MouraoParaCercamentoDeRodoviasEObrasPage() {
           </p>
         </section>
 
-        <section aria-labelledby="fornecedor" className="mt-12">
+        <section aria-labelledby="fornecedor" className="ark-secao mt-12">
           <h2
             id="fornecedor"
             className="flex items-center gap-2 font-serif text-3xl font-bold text-emerald-950"
@@ -394,7 +395,7 @@ export default async function MouraoParaCercamentoDeRodoviasEObrasPage() {
           </div>
         </section>
 
-        <section aria-labelledby="cotacao-trecho" className="mt-12">
+        <section aria-labelledby="cotacao-trecho" className="ark-secao mt-12">
           <h2
             id="cotacao-trecho"
             className="flex items-center gap-2 font-serif text-3xl font-bold text-emerald-950"
@@ -435,7 +436,7 @@ export default async function MouraoParaCercamentoDeRodoviasEObrasPage() {
 
         <section
           aria-labelledby="patio-entrega"
-          className="mt-12 rounded-2xl border border-stone-200 bg-stone-50 p-5 sm:p-6"
+          className="ark-secao mt-12 rounded-2xl border border-stone-200 bg-stone-50 p-5 sm:p-6"
         >
           <h2
             id="patio-entrega"
@@ -459,7 +460,7 @@ export default async function MouraoParaCercamentoDeRodoviasEObrasPage() {
           </p>
         </section>
 
-        <section aria-labelledby="faq-rodovias" className="mt-12">
+        <section aria-labelledby="faq-rodovias" className="ark-secao mt-12">
           <h2 id="faq-rodovias" className="font-serif text-3xl font-bold text-emerald-950">
             Perguntas frequentes
           </h2>
@@ -473,7 +474,7 @@ export default async function MouraoParaCercamentoDeRodoviasEObrasPage() {
           </div>
         </section>
 
-        <section id="orcamento" aria-labelledby="orcamento-rodovias" className="mt-12 scroll-mt-24">
+        <section id="orcamento" aria-labelledby="orcamento-rodovias" className="ark-secao mt-12 scroll-mt-24">
           <h2 id="orcamento-rodovias" className="sr-only">
             Pedir cotação de mourões para cercamento de rodovias e obras
           </h2>
