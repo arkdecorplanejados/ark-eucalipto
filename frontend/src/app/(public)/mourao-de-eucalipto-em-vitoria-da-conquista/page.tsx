@@ -37,6 +37,7 @@ import { OG_IMAGE, OG_IMAGE_ALT, SITE_URL, serializarJsonLd } from '@/lib/seo';
 import { formatarCentavos } from '@/lib/precos';
 import { infoPrecoProduto, formatarDataCurta } from '@/lib/promocao';
 import CapturaEmail from '@/components/CapturaEmail';
+import { buscarConteudoPagina, secaoPorId } from '@/lib/paginasConteudo';
 
 // Preço da página acompanha o painel: página dinâmica com
 // fetch de cache curto (5 min), como /guia-de-bitolas.
@@ -156,46 +157,19 @@ const PRODUTOS = [
   },
 ];
 
-const FAQ = [
-  {
-    pergunta: 'Onde comprar mourão de eucalipto em Vitória da Conquista?',
-    resposta:
-      'Na Ark Eucalipto. O pátio fica na Rua B, quadra A, lote 06, Ibirapuera, Vitória da Conquista - BA, CEP 45075-375. Para cotar antes de ir, chama no WhatsApp (77) 99806-0448.',
-  },
-  {
-    pergunta: 'Qual o horário de atendimento do pátio?',
-    resposta:
-      'De segunda a sexta, das 08h às 18h, e aos sábados, das 08h às 12h. Domingo o pátio fica fechado.',
-  },
-  {
-    pergunta: 'Posso retirar os mourões no pátio? Tem quantidade mínima?',
-    resposta:
-      'Pode, e a retirada é gratuita em qualquer quantidade — de poucas peças para um reparo até a carga completa da sua cerca. É só combinar pelo WhatsApp (77) 99806-0448 e passar no pátio no Ibirapuera.',
-  },
-  {
-    pergunta: 'Vocês entregam em Vitória da Conquista, na região e em outros estados?',
-    resposta:
-      'A entrega é para todo o Brasil, a partir de uma carga de caminhão truck — vale para a região de Vitória da Conquista e para os outros estados. Para quantidades menores, o caminho é a retirada gratuita no pátio.',
-  },
-  {
-    pergunta: 'Como funciona o frete da entrega?',
-    resposta:
-      'O frete é combinado no WhatsApp antes da compra, porque depende da quantidade, da distância e da rota. Com o frete combinado, você fecha o pedido no site já com produtos + frete. A descarga no destino é por conta do comprador.',
-  },
-  {
-    pergunta: 'Como faço o pagamento? Aceita Pix?',
-    resposta:
-      'Sim. A compra pelo site é paga via Pix: ao fechar o pedido, o site gera o código Pix do seu pedido para você pagar. Se for entrega, combine o frete no WhatsApp antes, para o Pix já incluir produtos e frete.',
-  },
-];
-
 export default async function MouraoEmVitoriaDaConquistaPage() {
-  const catalogo = await buscarCatalogo();
+  const [catalogo, conteudo] = await Promise.all([
+    buscarCatalogo(),
+    buscarConteudoPagina('mourao-de-eucalipto-em-vitoria-da-conquista'),
+  ]);
+  const secPrecos = secaoPorId(conteudo, 'mouroes-e-precos');
+  const secRetirar = secaoPorId(conteudo, 'retirar-ou-receber');
+  const secAntes = secaoPorId(conteudo, 'antes-de-comprar');
 
   const faqJsonLd = {
     '@context': 'https://schema.org',
     '@type': 'FAQPage',
-    mainEntity: FAQ.map((item) => ({
+    mainEntity: conteudo.faq.map((item) => ({
       '@type': 'Question',
       name: item.pergunta,
       acceptedAnswer: { '@type': 'Answer', text: item.resposta },
@@ -260,12 +234,12 @@ export default async function MouraoEmVitoriaDaConquistaPage() {
       {/* 🌲 BANNER PARALLAX PADRÃO DO SITE (mesmo de /produtos, /diferenciais e /faq) */}
       <div
         className="relative h-[280px] md:h-[340px] bg-fixed bg-cover flex items-center justify-center overflow-hidden transition-all duration-500"
-        style={{ backgroundImage: `url('https://images.unsplash.com/photo-1513836279014-a89f7a76ae86?auto=format&fit=crop&q=80&w=1600')`, backgroundPosition: 'center' }}
+        style={{ backgroundImage: `url('${conteudo.banner.imagemUrl}')`, backgroundPosition: 'center' }}
       >
         {/* ⚡ Acelera o LCP forçando o pre-load prioritário no celular */}
         <img
-          src="https://images.unsplash.com/photo-1513836279014-a89f7a76ae86?auto=format&fit=crop&q=80&w=1600"
-          alt=""
+          src={conteudo.banner.imagemUrl}
+          alt={conteudo.banner.imagemAlt}
           className="hidden"
           // @ts-ignore
           fetchpriority="high"
@@ -284,13 +258,13 @@ export default async function MouraoEmVitoriaDaConquistaPage() {
 
         <div className="relative text-center space-y-2.5 max-w-3xl px-4 pt-12 md:pt-0 animate-fadeIn">
           <span className="inline-flex items-center gap-1.5 bg-emerald-800/80 text-emerald-200 border border-emerald-600 px-4 py-1.5 rounded-full text-[11px] font-black uppercase tracking-widest shadow-sm">
-            <MapPin className="w-3.5 h-3.5" aria-hidden="true" /> Vitória da Conquista · BA
+            <MapPin className="w-3.5 h-3.5" aria-hidden="true" /> {conteudo.banner.selo}
           </span>
           <h1 className="text-2xl md:text-4xl font-serif font-black text-white uppercase tracking-tight leading-none drop-shadow-sm">
-            Mourão de eucalipto em Vitória da Conquista
+            {conteudo.banner.titulo}
           </h1>
           <p className="text-xs md:text-sm text-zinc-200/90 font-medium tracking-wide drop-shadow-sm max-w-xl mx-auto leading-relaxed">
-            Retirada gratuita no pátio · Entrega para todo o Brasil
+            {conteudo.banner.subtitulo}
           </p>
           <div className="flex flex-wrap items-center justify-center gap-3 pt-1.5">
             <a
@@ -313,14 +287,23 @@ export default async function MouraoEmVitoriaDaConquistaPage() {
 
       <div className="ark-conteudo max-w-5xl mx-auto px-4 sm:px-6 py-10 md:py-14">
         <p className="text-base text-zinc-600 mt-3 leading-relaxed">
-          Resposta direta: você compra mourão de eucalipto in natura e tratado
-          na <strong>Ark Eucalipto</strong>, no pátio da{' '}
-          <strong>Rua B, quadra A, lote 06, Ibirapuera</strong>, em Vitória da
-          Conquista (BA). A <strong>retirada no pátio é gratuita</strong>, em
-          qualquer quantidade, e a <strong>entrega é para todo o Brasil</strong>{' '}
-          a partir de uma carga de caminhão truck. Para cotar, chama no
-          WhatsApp <strong>(77) 99806-0448</strong>.
+          {conteudo.intro.respostaEditada ? (
+            conteudo.intro.respostaDireta
+          ) : (
+            <>
+              Resposta direta: você compra mourão de eucalipto in natura e tratado
+              na <strong>Ark Eucalipto</strong>, no pátio da{' '}
+              <strong>Rua B, quadra A, lote 06, Ibirapuera</strong>, em Vitória da
+              Conquista (BA). A <strong>retirada no pátio é gratuita</strong>, em
+              qualquer quantidade, e a <strong>entrega é para todo o Brasil</strong>{' '}
+              a partir de uma carga de caminhão truck. Para cotar, chama no
+              WhatsApp <strong>(77) 99806-0448</strong>.
+            </>
+          )}
         </p>
+        {conteudo.intro.paragrafos.map((paragrafo) => (
+          <p key={paragrafo} className="text-base text-zinc-600 mt-3 leading-relaxed">{paragrafo}</p>
+        ))}
 
         {/* Informações práticas */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mt-8">
@@ -371,7 +354,7 @@ export default async function MouraoEmVitoriaDaConquistaPage() {
 
         {/* Produtos e preços */}
         <h2 className="text-2xl font-serif font-black text-zinc-900 mt-12 mb-4">
-          Mourões e preços no pátio
+          {secPrecos.titulo}
         </h2>
         <div className="space-y-3">
           {PRODUTOS.map((item) => {
@@ -431,27 +414,36 @@ export default async function MouraoEmVitoriaDaConquistaPage() {
           })}
         </div>
         <p className="text-xs text-zinc-500 mt-3 leading-relaxed">
-          Esticador é vendido sob encomenda e arame é só por cotação no
-          WhatsApp. A Ark também vende lenha — o padrão de venda ainda está em
-          definição, então a cotação é pelo WhatsApp (77) 99806-0448. Veja a
-          vitrine completa em{' '}
-          <Link href="/produtos" className="font-black text-emerald-800 hover:text-emerald-600">
-            produtos
-          </Link>
-          .
+          {secPrecos.paragrafos[0] !== secPrecos.paragrafosPadrao[0] ? (
+            secPrecos.paragrafos[0]
+          ) : (
+            <>
+              Esticador é vendido sob encomenda e arame é só por cotação no
+              WhatsApp. A Ark também vende lenha — o padrão de venda ainda está em
+              definição, então a cotação é pelo WhatsApp (77) 99806-0448. Veja a
+              vitrine completa em{' '}
+              <Link href="/produtos" className="font-black text-emerald-800 hover:text-emerald-600">
+                produtos
+              </Link>
+              .
+            </>
+          )}
         </p>
+        {secPrecos.paragrafos.slice(secPrecos.paragrafosPadrao.length).map((paragrafo) => (
+          <p key={paragrafo} className="text-xs text-zinc-500 mt-3 leading-relaxed">{paragrafo}</p>
+        ))}
 
         {/* Retirar x entregar */}
         {/* Faixa de foto larga em parallax, igual à home */}
         <div
           className="ark-faixa-parallax"
-          style={{ backgroundImage: `url('/images/produtos/poste-duplo-b-rural.jpg')`, backgroundPosition: 'center 35%' }}
+          style={{ backgroundImage: `url('${conteudo.faixas[0].imagemUrl}')`, backgroundPosition: 'center 35%' }}
         >
-          <p className="ark-faixa-frase">Direto do produtor</p>
+          <p className="ark-faixa-frase">{conteudo.faixas[0].frase}</p>
         </div>
 
         <h2 className="text-2xl font-serif font-black text-zinc-900 mt-12 mb-4">
-          Como funciona: retirar ou receber
+          {secRetirar.titulo}
         </h2>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div className="border border-stone-200 rounded-2xl p-6">
@@ -459,13 +451,9 @@ export default async function MouraoEmVitoriaDaConquistaPage() {
               <PackageCheck className="w-4 h-4" /> Retirar no pátio (grátis)
             </p>
             <ol className="space-y-2 text-sm text-zinc-600 mt-3 leading-relaxed list-decimal pl-5">
-              <li>Escolha as bitolas e quantidades — no site ou cotando no WhatsApp.</li>
-              <li>Combine a retirada pelo WhatsApp (77) 99806-0448.</li>
-              <li>
-                Passe no pátio (Rua B, quadra A, lote 06, Ibirapuera) no horário
-                de atendimento e carregue. Vale para qualquer quantidade, sem
-                custo de retirada.
-              </li>
+              <li>{secRetirar.paragrafos[0]}</li>
+              <li>{secRetirar.paragrafos[1]}</li>
+              <li>{secRetirar.paragrafos[2]}</li>
             </ol>
           </div>
           <div className="border border-stone-200 rounded-2xl p-6">
@@ -473,26 +461,25 @@ export default async function MouraoEmVitoriaDaConquistaPage() {
               <Truck className="w-4 h-4" /> Receber por entrega
             </p>
             <ol className="space-y-2 text-sm text-zinc-600 mt-3 leading-relaxed list-decimal pl-5">
+              <li>{secRetirar.paragrafos[3]}</li>
               <li>
-                A entrega é para todo o Brasil, a partir de uma carga de
-                caminhão truck.
-              </li>
-              <li>
+                {secRetirar.paragrafos[4] !== secRetirar.paragrafosPadrao[4] ? (
+                  secRetirar.paragrafos[4]
+                ) : (
+                  <>
                 Combine o frete no WhatsApp <strong>antes</strong> de comprar —
                 ele depende da quantidade, da distância e da rota.
+                  </>
+                )}
               </li>
-              <li>
-                Com o frete combinado, feche o pedido no site e pague via Pix,
-                já com produtos + frete. A descarga no destino é por conta do
-                comprador.
-              </li>
+              <li>{secRetirar.paragrafos[5]}</li>
             </ol>
           </div>
         </div>
 
         {/* Guias relacionados */}
         <h2 className="text-2xl font-serif font-black text-zinc-900 mt-12 mb-4">
-          Antes de comprar, vale ler
+          {secAntes.titulo}
         </h2>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <Link
@@ -503,8 +490,7 @@ export default async function MouraoEmVitoriaDaConquistaPage() {
               <Ruler className="w-4 h-4" /> Guia de bitolas
             </p>
             <p className="text-sm text-zinc-600 mt-2 leading-relaxed">
-              BT 6-8, 8-10 ou 10-12? Qual mourão usar para divisa, gado, curral
-              e porteira.
+                {secAntes.paragrafos[0]}
             </p>
           </Link>
           <Link
@@ -515,8 +501,7 @@ export default async function MouraoEmVitoriaDaConquistaPage() {
               In natura ou tratado?
             </p>
             <p className="text-sm text-zinc-600 mt-2 leading-relaxed">
-              As diferenças entre o mourão in natura e o autoclavado, e quando
-              cada um compensa.
+                {secAntes.paragrafos[1]}
             </p>
           </Link>
           <Link
@@ -527,7 +512,7 @@ export default async function MouraoEmVitoriaDaConquistaPage() {
               Quantos mourões para 100 m?
             </p>
             <p className="text-sm text-zinc-600 mt-2 leading-relaxed">
-              A conta pronta por espaçamento, com cantos reforçados e escoras.
+                {secAntes.paragrafos[2]}
             </p>
           </Link>
           <Link
@@ -538,18 +523,21 @@ export default async function MouraoEmVitoriaDaConquistaPage() {
               <Calculator className="w-4 h-4" /> Calculadora de cerca
             </p>
             <p className="text-sm text-zinc-600 mt-2 leading-relaxed">
-              Calcule quantos mourões a sua cerca pede e mande a simulação para
-              o WhatsApp.
+                {secAntes.paragrafos[3]}
             </p>
           </Link>
         </div>
 
+        {secAntes.paragrafos.slice(secAntes.paragrafosPadrao.length).map((paragrafo) => (
+          <p key={paragrafo} className="text-sm text-zinc-600 mt-4 leading-relaxed">{paragrafo}</p>
+        ))}
+
         {/* Faixa de foto larga em parallax, igual à home */}
         <div
           className="ark-faixa-parallax"
-          style={{ backgroundImage: `url('https://images.unsplash.com/photo-1601584115197-04ecc0da31d7?auto=format&fit=crop&q=80&w=1600')` }}
+          style={{ backgroundImage: `url('${conteudo.faixas[1].imagemUrl}')` }}
         >
-          <p className="ark-faixa-frase">Entrega para todo o Brasil</p>
+          <p className="ark-faixa-frase">{conteudo.faixas[1].frase}</p>
         </div>
 
         {/* FAQ */}
@@ -557,7 +545,7 @@ export default async function MouraoEmVitoriaDaConquistaPage() {
           Perguntas frequentes
         </h2>
         <div className="space-y-4">
-          {FAQ.map((item) => (
+          {conteudo.faq.map((item) => (
             <div key={item.pergunta} className="border border-stone-200 rounded-2xl p-5">
               <h3 className="text-base font-serif font-black text-zinc-900">
                 {item.pergunta}
@@ -570,13 +558,10 @@ export default async function MouraoEmVitoriaDaConquistaPage() {
         {/* CTA final */}
         <div className="bg-emerald-950 text-white rounded-2xl p-6 md:p-8 mt-12">
           <h2 className="text-2xl font-serif font-black">
-            Precisa de mourão em Vitória da Conquista?
+            {conteudo.ctaFinal.titulo}
           </h2>
           <p className="text-sm text-emerald-200/90 mt-2 leading-relaxed">
-            Chama no WhatsApp (77) 99806-0448 para cotar os mourões e, se for
-            entrega, o frete antes de comprar. Ou passe no pátio: Rua B, quadra
-            A, lote 06 — Ibirapuera, Vitória da Conquista (BA), de segunda a
-            sexta das 08h às 18h e sábado das 08h às 12h.
+            {conteudo.ctaFinal.texto}
           </p>
           <div className="flex flex-col sm:flex-row gap-3 mt-5">
             <a
