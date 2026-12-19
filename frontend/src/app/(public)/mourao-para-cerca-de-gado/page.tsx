@@ -20,6 +20,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import {
+  ArrowLeft,
   Calculator,
   ClipboardList,
   FileText,
@@ -264,16 +265,61 @@ export default async function MouraoParaCercaDeGadoPage() {
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: serializarJsonLd(jsonLd) }}
       />
+      {/* 🌲 BANNER PARALLAX PADRÃO DO SITE (mesmo de /produtos, /diferenciais e /faq) */}
+      <div
+        className="relative h-[280px] md:h-[340px] bg-fixed bg-cover flex items-center justify-center overflow-hidden transition-all duration-500"
+        style={{ backgroundImage: `url('/images/produtos/mourao-autoclavado.jpg')`, backgroundPosition: 'center 38%' }}
+      >
+        {/* ⚡ Acelera o LCP forçando o pre-load prioritário no celular */}
+        <img
+          src="/images/produtos/mourao-autoclavado.jpg"
+          alt=""
+          className="hidden"
+          // @ts-ignore
+          fetchpriority="high"
+        />
+
+        <div className="absolute inset-0 bg-black/55 backdrop-blur-[0.5px]" />
+
+        <div className="absolute top-6 left-4 md:left-8 z-10">
+          <Link
+            href="/"
+            className="inline-flex items-center gap-1.5 text-xs font-black text-white/90 uppercase tracking-wider hover:text-emerald-400 transition-colors bg-black/20 backdrop-blur-sm px-3 py-2 rounded-xl border border-white/10"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" /> Voltar para o Início
+          </Link>
+        </div>
+
+        <div className="relative text-center space-y-2.5 max-w-3xl px-4 pt-12 md:pt-0 animate-fadeIn">
+          <span className="inline-flex items-center gap-1.5 bg-emerald-800/80 text-emerald-200 border border-emerald-600 px-4 py-1.5 rounded-full text-[11px] font-black uppercase tracking-widest shadow-sm">
+            <Trees className="w-3.5 h-3.5" aria-hidden="true" /> Para produtor de gado e fazenda
+          </span>
+          <h1 className="text-2xl md:text-4xl font-serif font-black text-white uppercase tracking-tight leading-none drop-shadow-sm">
+            Mourão de eucalipto para cerca de gado
+          </h1>
+          <p className="text-xs md:text-sm text-zinc-200/90 font-medium tracking-wide drop-shadow-sm max-w-xl mx-auto leading-relaxed">
+            Orçamento formal com NF-e · Vitória da Conquista (BA)
+          </p>
+          <div className="flex flex-wrap items-center justify-center gap-3 pt-1.5">
+            <a
+              href="#orcamento"
+              className="inline-flex min-h-[44px] items-center gap-2 bg-emerald-600 hover:bg-emerald-500 text-white shadow-lg px-5 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider transition-all"
+            >
+              <ClipboardList className="w-4 h-4" aria-hidden="true" /> Pedir orçamento da cerca
+            </a>
+            <a
+              href={whatsappUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex min-h-[44px] items-center gap-2 bg-zinc-900/80 hover:bg-zinc-900 text-stone-100 border border-stone-600/60 px-5 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider transition-all"
+            >
+              <MessageCircle className="w-4 h-4" aria-hidden="true" /> WhatsApp (77) 99806-0448
+            </a>
+          </div>
+        </div>
+      </div>
+
       <div className="mx-auto max-w-5xl px-4 py-10 sm:px-6 sm:py-14 lg:px-8">
-        <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1 text-xs font-bold uppercase tracking-wide text-emerald-800 ring-1 ring-emerald-200">
-          <Trees className="h-3.5 w-3.5" aria-hidden="true" />
-          Para produtor de gado e fazenda
-        </span>
-
-        <h1 className="mt-4 font-serif text-4xl font-bold leading-tight text-emerald-950 sm:text-5xl">
-          Mourão de eucalipto para cerca de gado
-        </h1>
-
         <p className="mt-4 max-w-3xl text-lg leading-relaxed text-stone-600">
           Mourões de eucalipto <strong>in natura</strong> e{' '}
           <strong>autoclavado</strong> para cerca de pasto, com os preços do
@@ -282,32 +328,6 @@ export default async function MouraoParaCercaDeGadoPage() {
           pátio em Vitória da Conquista (BA), em qualquer quantidade, ou
           entrega com frete combinado antes da compra.
         </p>
-
-        <div className="mt-6 flex flex-wrap gap-3">
-          <a
-            href="#orcamento"
-            className="inline-flex min-h-[44px] items-center gap-2 rounded-full bg-emerald-950 px-6 py-3 font-bold text-white transition hover:bg-emerald-900"
-          >
-            <ClipboardList className="h-5 w-5" aria-hidden="true" />
-            Pedir orçamento da cerca
-          </a>
-          <Link
-            href="/#calculadora"
-            className="inline-flex min-h-[44px] items-center gap-2 rounded-full border border-emerald-900 px-6 py-3 font-bold text-emerald-950 transition hover:bg-emerald-50"
-          >
-            <Calculator className="h-5 w-5" aria-hidden="true" />
-            Calculadora de cerca
-          </Link>
-          <a
-            href={whatsappUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex min-h-[44px] items-center gap-2 rounded-full border border-emerald-900 px-6 py-3 font-bold text-emerald-950 transition hover:bg-emerald-50"
-          >
-            <MessageCircle className="h-5 w-5" aria-hidden="true" />
-            WhatsApp (77) 99806-0448
-          </a>
-        </div>
 
         <section aria-labelledby="conta-100m" className="mt-12">
           <h2

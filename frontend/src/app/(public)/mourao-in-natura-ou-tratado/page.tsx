@@ -17,6 +17,7 @@ import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
 import Link from 'next/link';
 import {
+  ArrowLeft,
   AlertTriangle,
   Calculator,
   MessageCircle,
@@ -288,13 +289,61 @@ export default async function MouraoInNaturaOuTratadoPage() {
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: serializarJsonLd(jsonLd) }}
       />
+      {/* 🌲 BANNER PARALLAX PADRÃO DO SITE (mesmo de /produtos, /diferenciais e /faq) */}
+      <div
+        className="relative h-[280px] md:h-[340px] bg-fixed bg-cover flex items-center justify-center overflow-hidden transition-all duration-500"
+        style={{ backgroundImage: `url('https://images.unsplash.com/photo-1448375240586-882707db888b?w=1600&auto=format&fit=crop&q=80')`, backgroundPosition: 'center' }}
+      >
+        {/* ⚡ Acelera o LCP forçando o pre-load prioritário no celular */}
+        <img
+          src="https://images.unsplash.com/photo-1448375240586-882707db888b?w=1600&auto=format&fit=crop&q=80"
+          alt=""
+          className="hidden"
+          // @ts-ignore
+          fetchpriority="high"
+        />
+
+        <div className="absolute inset-0 bg-black/55 backdrop-blur-[0.5px]" />
+
+        <div className="absolute top-6 left-4 md:left-8 z-10">
+          <Link
+            href="/"
+            className="inline-flex items-center gap-1.5 text-xs font-black text-white/90 uppercase tracking-wider hover:text-emerald-400 transition-colors bg-black/20 backdrop-blur-sm px-3 py-2 rounded-xl border border-white/10"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" /> Voltar para o Início
+          </Link>
+        </div>
+
+        <div className="relative text-center space-y-2.5 max-w-3xl px-4 pt-12 md:pt-0 animate-fadeIn">
+          <span className="inline-flex items-center gap-1.5 bg-emerald-800/80 text-emerald-200 border border-emerald-600 px-4 py-1.5 rounded-full text-[11px] font-black uppercase tracking-widest shadow-sm">
+            <Scale className="w-3.5 h-3.5" aria-hidden="true" /> Guia Ark Eucalipto
+          </span>
+          <h1 className="text-2xl md:text-4xl font-serif font-black text-white uppercase tracking-tight leading-none drop-shadow-sm">
+            Mourão in natura ou tratado: qual compensa?
+          </h1>
+          <p className="text-xs md:text-sm text-zinc-200/90 font-medium tracking-wide drop-shadow-sm max-w-xl mx-auto leading-relaxed">
+            Comparação na mesma bitola
+          </p>
+          <div className="flex flex-wrap items-center justify-center gap-3 pt-1.5">
+            <a
+              href="/?origem=google#calculadora"
+              className="inline-flex min-h-[44px] items-center gap-2 bg-emerald-600 hover:bg-emerald-500 text-white shadow-lg px-5 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider transition-all"
+            >
+              <Calculator className="w-4 h-4" aria-hidden="true" /> Calcular a minha cerca
+            </a>
+            <a
+              href={WHATSAPP_COTACAO}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex min-h-[44px] items-center gap-2 bg-zinc-900/80 hover:bg-zinc-900 text-stone-100 border border-stone-600/60 px-5 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider transition-all"
+            >
+              <MessageCircle className="w-4 h-4" aria-hidden="true" /> WhatsApp (77) 99806-0448
+            </a>
+          </div>
+        </div>
+      </div>
+
       <div className="max-w-5xl mx-auto px-4 sm:px-6 py-10 md:py-14">
-        <span className="inline-flex items-center gap-1.5 bg-emerald-900/10 text-emerald-900 text-xs font-black uppercase tracking-widest px-3 py-1 rounded-full">
-          <Scale className="w-3.5 h-3.5" /> Guia Ark Eucalipto
-        </span>
-        <h1 className="text-3xl md:text-4xl font-serif font-black text-zinc-900 mt-4 tracking-tight">
-          Mourão in natura ou tratado: qual compensa?
-        </h1>
 
         {/* Resposta direta / resumo decisório */}
         <div className="border border-emerald-900/20 bg-emerald-900/5 rounded-2xl p-6 mt-6">
