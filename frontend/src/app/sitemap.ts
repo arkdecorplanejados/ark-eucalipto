@@ -31,6 +31,9 @@ const ULTIMA_ALTERACAO: Record<string, string> = {
   '/mourao-in-natura-ou-tratado': '2026-12-16',
   '/quantos-mouroes-para-100-metros-de-cerca': '2026-12-16',
   '/mourao-de-eucalipto-em-vitoria-da-conquista': '2026-12-16',
+  '/escora-de-eucalipto-para-laje': '2026-12-18',
+  '/mourao-para-cercamento-de-rodovias-e-obras': '2026-12-18',
+  '/mourao-para-cerca-de-gado': '2026-12-18',
   '/politica-de-privacidade': '2026-07-06',
   '/politica-de-devolucao': '2026-12-06',
 };
@@ -112,6 +115,24 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     {
       url: `${baseUrl}/mourao-de-eucalipto-em-vitoria-da-conquista`,
       lastModified: ULTIMA_ALTERACAO['/mourao-de-eucalipto-em-vitoria-da-conquista'],
+      changeFrequency: 'monthly',
+      priority: 0.8,
+    },
+    {
+      url: `${baseUrl}/escora-de-eucalipto-para-laje`,
+      lastModified: ULTIMA_ALTERACAO['/escora-de-eucalipto-para-laje'],
+      changeFrequency: 'monthly',
+      priority: 0.8,
+    },
+    {
+      url: `${baseUrl}/mourao-para-cercamento-de-rodovias-e-obras`,
+      lastModified: ULTIMA_ALTERACAO['/mourao-para-cercamento-de-rodovias-e-obras'],
+      changeFrequency: 'monthly',
+      priority: 0.8,
+    },
+    {
+      url: `${baseUrl}/mourao-para-cerca-de-gado`,
+      lastModified: ULTIMA_ALTERACAO['/mourao-para-cerca-de-gado'],
       changeFrequency: 'monthly',
       priority: 0.8,
     },
