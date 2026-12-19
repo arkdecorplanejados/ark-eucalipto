@@ -13,6 +13,7 @@
 // prometidos. Escora somente BT 8-10 de 3 m.
 // ============================================================
 import type { Metadata } from 'next';
+import '../../../components/paginas/pagina-conteudo.css';
 import Link from 'next/link';
 import {
   ArrowLeft,
@@ -227,7 +228,7 @@ export default async function EscoraDeEucaliptoParaLajePage() {
   };
 
   return (
-    <main className="bg-white text-stone-800">
+    <main className="ark-pagina text-stone-800">
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: serializarJsonLd(jsonLd) }}
@@ -286,7 +287,7 @@ export default async function EscoraDeEucaliptoParaLajePage() {
         </div>
       </div>
 
-      <div className="mx-auto max-w-5xl px-4 py-10 sm:px-6 sm:py-14 lg:px-8">
+      <div className="ark-conteudo mx-auto max-w-5xl px-4 py-10 sm:px-6 sm:py-14 lg:px-8">
         <p className="mt-4 max-w-3xl text-lg leading-relaxed text-stone-600">
           A Ark Eucalipto fornece escora in natura <strong>BT 8-10 de 3 m</strong>{' '}
           por <Preco preco={escora.preco} /> e mourões para tapume e cercamento
@@ -296,7 +297,7 @@ export default async function EscoraDeEucaliptoParaLajePage() {
           combinado antes da compra.
         </p>
 
-        <section aria-labelledby="tabela-escora" className="mt-12">
+        <section aria-labelledby="tabela-escora" className="ark-secao mt-12">
           <h2
             id="tabela-escora"
             className="flex items-center gap-2 font-serif text-3xl font-bold text-emerald-950"
@@ -352,7 +353,7 @@ export default async function EscoraDeEucaliptoParaLajePage() {
           </p>
         </section>
 
-        <section aria-labelledby="como-comprar" className="mt-12">
+        <section aria-labelledby="como-comprar" className="ark-secao mt-12">
           <h2
             id="como-comprar"
             className="flex items-center gap-2 font-serif text-3xl font-bold text-emerald-950"
@@ -397,7 +398,7 @@ export default async function EscoraDeEucaliptoParaLajePage() {
 
         <section
           aria-labelledby="patio"
-          className="mt-12 rounded-2xl border border-stone-200 bg-stone-50 p-5 sm:p-6"
+          className="ark-secao mt-12 rounded-2xl border border-stone-200 bg-stone-50 p-5 sm:p-6"
         >
           <h2
             id="patio"
@@ -426,7 +427,7 @@ export default async function EscoraDeEucaliptoParaLajePage() {
           </p>
         </section>
 
-        <section aria-labelledby="faq-escora" className="mt-12">
+        <section aria-labelledby="faq-escora" className="ark-secao mt-12">
           <h2 id="faq-escora" className="font-serif text-3xl font-bold text-emerald-950">
             Perguntas frequentes
           </h2>
@@ -440,7 +441,7 @@ export default async function EscoraDeEucaliptoParaLajePage() {
           </div>
         </section>
 
-        <section id="orcamento" aria-labelledby="orcamento-escora" className="mt-12 scroll-mt-24">
+        <section id="orcamento" aria-labelledby="orcamento-escora" className="ark-secao mt-12 scroll-mt-24">
           <h2 id="orcamento-escora" className="sr-only">
             Pedir orçamento de escora para laje
           </h2>

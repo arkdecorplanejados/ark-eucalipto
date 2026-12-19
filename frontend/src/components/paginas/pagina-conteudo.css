@@ -1,0 +1,266 @@
+/* ============================================================
+   Ark Eucalipto — páginas de conteúdo (B2B + Guias)
+   ------------------------------------------------------------
+   Folha compartilhada das 7 páginas:
+     /escora-de-eucalipto-para-laje
+     /mourao-para-cercamento-de-rodovias-e-obras
+     /mourao-para-cerca-de-gado
+     /guia-de-bitolas
+     /mourao-in-natura-ou-tratado
+     /quantos-mouroes-para-100-metros-de-cerca
+     /mourao-de-eucalipto-em-vitoria-da-conquista
+
+   Identidade: verde profundo + dourado + creme/madeira.
+   Uso: a página importa esta folha, põe `ark-pagina` na raiz
+   e `ark-conteudo` no contêiner do conteúdo. Nas páginas B2B,
+   cada <section> do conteúdo leva `ark-secao` e as seções
+   pares viram painel verde-escuro automaticamente.
+
+   Só apresentação: nenhum texto, preço, link, formulário ou
+   schema muda por causa desta folha.
+   ============================================================ */
+
+.ark-pagina {
+  background:
+    radial-gradient(1100px 480px at 85% -80px, rgba(201, 162, 39, 0.16), transparent 60%),
+    radial-gradient(900px 520px at -10% 420px, rgba(6, 78, 59, 0.1), transparent 60%),
+    linear-gradient(180deg, #f8f3e7 0%, #f5efe0 45%, #f1e9d6 100%);
+  color: #292524;
+}
+
+/* ---------- Banner: véu verde + filete dourado ---------- */
+.ark-pagina [class~='bg-fixed'] {
+  border-bottom: 4px solid #c9a227;
+  box-shadow: 0 18px 40px rgba(4, 47, 34, 0.28);
+}
+.ark-pagina [class~='bg-black/55'] {
+  background: linear-gradient(
+    180deg,
+    rgba(4, 47, 34, 0.62) 0%,
+    rgba(0, 0, 0, 0.55) 55%,
+    rgba(4, 47, 34, 0.72) 100%
+  );
+}
+
+/* ---------- Tipografia e respiro ---------- */
+.ark-conteudo {
+  padding-bottom: 4.5rem;
+}
+.ark-conteudo p {
+  color: #44403c;
+  line-height: 1.78;
+}
+.ark-conteudo p[class~='text-xs'] {
+  color: #78716c;
+}
+.ark-conteudo strong {
+  color: #052e22;
+}
+.ark-conteudo h2:not(.sr-only) {
+  color: #052e22;
+  font-size: clamp(1.55rem, 3.2vw, 2.05rem);
+  line-height: 1.18;
+  letter-spacing: -0.01em;
+  padding-bottom: 0.85rem;
+  background: linear-gradient(90deg, #c9a227, #047857) left bottom / 76px 4px no-repeat;
+}
+.ark-conteudo h3 {
+  color: #052e22;
+}
+.ark-conteudo a[class~='underline'] {
+  color: #065f46;
+  text-decoration-color: #c9a227;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 3px;
+}
+.ark-conteudo a[class~='underline']:hover {
+  color: #047857;
+}
+
+/* Resposta direta (primeiro parágrafo) vira cartão de destaque */
+.ark-conteudo > p:first-of-type {
+  background: linear-gradient(180deg, #fffdf7, #fdf8ec);
+  border: 1px solid #e9dfc9;
+  border-left: 6px solid #c9a227;
+  border-radius: 1.25rem;
+  box-shadow: 0 14px 34px rgba(6, 40, 28, 0.1);
+  padding: 1.4rem 1.5rem;
+  max-width: none;
+  font-size: 1.06rem;
+}
+
+/* ---------- Seções alternadas (páginas B2B) ---------- */
+.ark-conteudo > .ark-secao {
+  border-radius: 1.75rem;
+  padding: 2rem 1.5rem;
+  margin-top: 2.75rem;
+}
+.ark-conteudo > .ark-secao:nth-of-type(odd) {
+  background: rgba(255, 253, 248, 0.72);
+  border: 1px solid #e9dfc9;
+  box-shadow: 0 10px 28px rgba(6, 40, 28, 0.06);
+}
+.ark-conteudo > .ark-secao:nth-of-type(even) {
+  background:
+    radial-gradient(640px 300px at 92% -60px, rgba(201, 162, 39, 0.22), transparent 62%),
+    linear-gradient(150deg, #07392a 0%, #052e22 55%, #04231a 100%);
+  border: 1px solid #14532d;
+  box-shadow: 0 22px 44px rgba(4, 47, 34, 0.32);
+}
+.ark-conteudo > .ark-secao:nth-of-type(even) > h2 {
+  color: #ffffff;
+}
+.ark-conteudo > .ark-secao:nth-of-type(even) > h2 svg {
+  color: #e7c65a;
+}
+.ark-conteudo > .ark-secao:nth-of-type(even) > p {
+  color: #d6e8dd;
+}
+.ark-conteudo > .ark-secao:nth-of-type(even) > p strong {
+  color: #ffffff;
+}
+.ark-conteudo > .ark-secao:nth-of-type(even) > p a {
+  color: #e7c65a;
+}
+
+/* ---------- Cartões (produtos, passos, FAQ, links) ---------- */
+.ark-conteudo [class*='border-stone-200'][class*='rounded-2xl'],
+.ark-conteudo [class*='border-zinc-200'][class*='rounded-2xl'] {
+  background-color: #fffdf8;
+  border-color: #e7dcc3;
+  box-shadow: 0 12px 30px rgba(6, 40, 28, 0.09);
+}
+.ark-conteudo a[class*='border-stone-200'][class*='rounded-2xl'] {
+  transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
+}
+.ark-conteudo a[class*='border-stone-200'][class*='rounded-2xl']:hover {
+  transform: translateY(-3px);
+  border-color: #c9a227;
+  box-shadow: 0 18px 38px rgba(6, 40, 28, 0.16);
+}
+/* FAQ: filete verde à esquerda de cada pergunta */
+.ark-conteudo [class~='space-y-4'] > div {
+  border-left: 5px solid #047857;
+}
+/* Listas soltas dos guias viram cartão */
+.ark-conteudo > ul {
+  background: #fffdf8;
+  border: 1px solid #e7dcc3;
+  border-radius: 1.25rem;
+  box-shadow: 0 12px 30px rgba(6, 40, 28, 0.09);
+  padding: 1.4rem 1.5rem 1.4rem 2.6rem;
+}
+.ark-conteudo li::marker {
+  color: #b8912a;
+  font-weight: 900;
+}
+
+/* ---------- Tabelas ---------- */
+.ark-conteudo table {
+  border-collapse: separate;
+  border-spacing: 0;
+  background: #fffdf8;
+}
+.ark-conteudo thead {
+  background: linear-gradient(90deg, #052e22, #065f46);
+}
+.ark-conteudo thead th {
+  color: #f3e5bb;
+  font-size: 0.78rem;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.ark-conteudo tbody tr:nth-child(even) {
+  background: #f8f2e2;
+}
+.ark-conteudo tbody tr:hover {
+  background: #eef6ee;
+}
+.ark-conteudo tbody td,
+.ark-conteudo tbody th {
+  border-top: 1px solid #eadfc8;
+}
+
+/* ---------- Preço em destaque ---------- */
+.ark-conteudo p[class~='text-2xl'][class~='font-black'] {
+  color: #064e3b;
+  background: linear-gradient(180deg, #ecfdf5, #d9f2e4);
+  border: 1px solid #a7d8bd;
+  border-radius: 0.9rem;
+  padding: 0.55rem 0.85rem;
+  display: inline-block;
+}
+
+/* ---------- Botões do conteúdo ---------- */
+.ark-conteudo a[class~='bg-emerald-700'],
+.ark-conteudo a[class~='bg-emerald-600'] {
+  box-shadow: 0 10px 22px rgba(4, 120, 87, 0.32);
+  transition: transform 0.18s ease, box-shadow 0.18s ease, background-color 0.18s ease;
+}
+.ark-conteudo a[class~='bg-emerald-700']:hover,
+.ark-conteudo a[class~='bg-emerald-600']:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 14px 28px rgba(4, 120, 87, 0.4);
+}
+
+/* ---------- CTA final verde-escuro (guias) ---------- */
+.ark-conteudo > div[class~='bg-emerald-950'] {
+  background:
+    radial-gradient(640px 300px at 92% -60px, rgba(201, 162, 39, 0.25), transparent 62%),
+    linear-gradient(150deg, #07392a 0%, #052e22 55%, #04231a 100%);
+  border: 1px solid #14532d;
+  border-radius: 1.75rem;
+  box-shadow: 0 22px 44px rgba(4, 47, 34, 0.32);
+  padding: 2.25rem;
+}
+.ark-conteudo > div[class~='bg-emerald-950'] h2 {
+  color: #ffffff;
+}
+.ark-conteudo > div[class~='bg-emerald-950'] p {
+  color: #cfe6d8;
+}
+
+/* ---------- Formulários (orçamento B2B e captura) ---------- */
+.ark-conteudo form input,
+.ark-conteudo form select,
+.ark-conteudo form textarea {
+  background-color: #fffdf8;
+  border-color: #d8cba9;
+  border-radius: 0.85rem;
+}
+.ark-conteudo form input:focus,
+.ark-conteudo form select:focus,
+.ark-conteudo form textarea:focus {
+  border-color: #047857;
+  box-shadow: 0 0 0 4px rgba(201, 162, 39, 0.22);
+  outline: none;
+}
+
+/* ---------- Celular ---------- */
+@media (max-width: 640px) {
+  .ark-conteudo > .ark-secao {
+    padding: 1.5rem 1.1rem;
+    border-radius: 1.35rem;
+  }
+  .ark-conteudo > p:first-of-type {
+    padding: 1.15rem 1.2rem;
+    font-size: 1rem;
+  }
+  .ark-conteudo > div[class~='bg-emerald-950'] {
+    padding: 1.6rem 1.25rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ark-conteudo a[class*='border-stone-200'][class*='rounded-2xl'],
+  .ark-conteudo a[class~='bg-emerald-700'],
+  .ark-conteudo a[class~='bg-emerald-600'] {
+    transition: none;
+  }
+  .ark-conteudo a[class*='border-stone-200'][class*='rounded-2xl']:hover,
+  .ark-conteudo a[class~='bg-emerald-700']:hover,
+  .ark-conteudo a[class~='bg-emerald-600']:hover {
+    transform: none;
+  }
+}

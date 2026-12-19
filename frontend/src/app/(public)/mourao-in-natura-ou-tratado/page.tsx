@@ -14,6 +14,7 @@
 // muda aqui sem deploy. Os valores em reservaCentavos são só a
 // reserva quando a API não responde.
 import type { Metadata } from 'next';
+import '../../../components/paginas/pagina-conteudo.css';
 import type { ReactNode } from 'react';
 import Link from 'next/link';
 import {
@@ -284,7 +285,7 @@ export default async function MouraoInNaturaOuTratadoPage() {
   ];
 
   return (
-    <div className="bg-white min-h-screen text-zinc-800 antialiased">
+    <div className="ark-pagina min-h-screen text-zinc-800 antialiased">
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: serializarJsonLd(jsonLd) }}
@@ -343,7 +344,7 @@ export default async function MouraoInNaturaOuTratadoPage() {
         </div>
       </div>
 
-      <div className="max-w-5xl mx-auto px-4 sm:px-6 py-10 md:py-14">
+      <div className="ark-conteudo max-w-5xl mx-auto px-4 sm:px-6 py-10 md:py-14">
 
         {/* Resposta direta / resumo decisório */}
         <div className="border border-emerald-900/20 bg-emerald-900/5 rounded-2xl p-6 mt-6">

@@ -18,6 +18,7 @@
 // prometidos. Tratado somente o autoclavado BT 10-12 2,20 m.
 // ============================================================
 import type { Metadata } from 'next';
+import '../../../components/paginas/pagina-conteudo.css';
 import Link from 'next/link';
 import {
   ArrowLeft,
@@ -260,7 +261,7 @@ export default async function MouraoParaCercaDeGadoPage() {
   };
 
   return (
-    <main className="bg-white text-stone-800">
+    <main className="ark-pagina text-stone-800">
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: serializarJsonLd(jsonLd) }}
@@ -319,7 +320,7 @@ export default async function MouraoParaCercaDeGadoPage() {
         </div>
       </div>
 
-      <div className="mx-auto max-w-5xl px-4 py-10 sm:px-6 sm:py-14 lg:px-8">
+      <div className="ark-conteudo mx-auto max-w-5xl px-4 py-10 sm:px-6 sm:py-14 lg:px-8">
         <p className="mt-4 max-w-3xl text-lg leading-relaxed text-stone-600">
           Mourões de eucalipto <strong>in natura</strong> e{' '}
           <strong>autoclavado</strong> para cerca de pasto, com os preços do
@@ -329,7 +330,7 @@ export default async function MouraoParaCercaDeGadoPage() {
           entrega com frete combinado antes da compra.
         </p>
 
-        <section aria-labelledby="conta-100m" className="mt-12">
+        <section aria-labelledby="conta-100m" className="ark-secao mt-12">
           <h2
             id="conta-100m"
             className="flex items-center gap-2 font-serif text-3xl font-bold text-emerald-950"
@@ -423,7 +424,7 @@ export default async function MouraoParaCercaDeGadoPage() {
           </p>
         </section>
 
-        <section aria-labelledby="tabela-gado" className="mt-12">
+        <section aria-labelledby="tabela-gado" className="ark-secao mt-12">
           <h2
             id="tabela-gado"
             className="flex items-center gap-2 font-serif text-3xl font-bold text-emerald-950"
@@ -492,7 +493,7 @@ export default async function MouraoParaCercaDeGadoPage() {
           </p>
         </section>
 
-        <section aria-labelledby="compra-volume" className="mt-12">
+        <section aria-labelledby="compra-volume" className="ark-secao mt-12">
           <h2
             id="compra-volume"
             className="flex items-center gap-2 font-serif text-3xl font-bold text-emerald-950"
@@ -528,7 +529,7 @@ export default async function MouraoParaCercaDeGadoPage() {
 
         <section
           aria-labelledby="patio-entrega"
-          className="mt-12 rounded-2xl border border-stone-200 bg-stone-50 p-5 sm:p-6"
+          className="ark-secao mt-12 rounded-2xl border border-stone-200 bg-stone-50 p-5 sm:p-6"
         >
           <h2
             id="patio-entrega"
@@ -556,7 +557,7 @@ export default async function MouraoParaCercaDeGadoPage() {
           </p>
         </section>
 
-        <section aria-labelledby="faq-gado" className="mt-12">
+        <section aria-labelledby="faq-gado" className="ark-secao mt-12">
           <h2 id="faq-gado" className="font-serif text-3xl font-bold text-emerald-950">
             Perguntas frequentes
           </h2>
@@ -570,7 +571,7 @@ export default async function MouraoParaCercaDeGadoPage() {
           </div>
         </section>
 
-        <section id="orcamento" aria-labelledby="orcamento-gado" className="mt-12 scroll-mt-24">
+        <section id="orcamento" aria-labelledby="orcamento-gado" className="ark-secao mt-12 scroll-mt-24">
           <h2 id="orcamento-gado" className="sr-only">
             Pedir orçamento de mourões para cerca de gado
           </h2>

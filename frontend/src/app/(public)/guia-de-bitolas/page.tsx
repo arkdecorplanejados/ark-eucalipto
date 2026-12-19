@@ -14,6 +14,7 @@
 // — mudar o preço no painel muda aqui sem deploy. Os valores
 // em USOS são só a reserva quando a API não responde.
 import type { Metadata } from 'next';
+import '../../../components/paginas/pagina-conteudo.css';
 import Link from 'next/link';
 import { ArrowLeft, Calculator, MessageCircle, Ruler, ShieldCheck, Trees } from 'lucide-react';
 import { OG_IMAGE, OG_IMAGE_ALT, SITE_URL, serializarJsonLd } from '@/lib/seo';
@@ -190,7 +191,7 @@ export default async function GuiaDeBitolasPage() {
   };
 
   return (
-    <div className="bg-white min-h-screen text-zinc-800 antialiased">
+    <div className="ark-pagina min-h-screen text-zinc-800 antialiased">
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: serializarJsonLd(jsonLd) }}
@@ -249,7 +250,7 @@ export default async function GuiaDeBitolasPage() {
         </div>
       </div>
 
-      <div className="max-w-5xl mx-auto px-4 sm:px-6 py-10 md:py-14">
+      <div className="ark-conteudo max-w-5xl mx-auto px-4 sm:px-6 py-10 md:py-14">
         <p className="text-base text-zinc-600 mt-3 leading-relaxed">
           Resposta rápida: <strong>BT 6-8</strong> para cerca leve e divisa,{' '}
           <strong>BT 8-10</strong> para cerca de gado no dia a dia e{' '}
