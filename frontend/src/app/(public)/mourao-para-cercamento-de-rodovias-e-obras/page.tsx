@@ -32,6 +32,7 @@ import { OG_IMAGE, SITE_URL, serializarJsonLd } from '@/lib/seo';
 import { formatarCentavos } from '@/lib/precos';
 import { infoPrecoProduto } from '@/lib/promocao';
 import FormularioOrcamentoB2B from '@/components/b2b/FormularioOrcamentoB2B';
+import { buscarConteudoPagina, secaoPorId } from '@/lib/paginasConteudo';
 
 export const dynamic = 'force-dynamic';
 
@@ -143,36 +144,15 @@ function Preco({ preco }: { preco: PrecoResolvido }) {
   );
 }
 
-const FAQ = [
-  {
-    pergunta: 'Vocês entregam fora de Vitória da Conquista?',
-    resposta:
-      'Sim, a entrega é para todo o Brasil a partir de um caminhão truck, com o frete combinado antes da compra e calculado por tonelada. A descarga no local é responsabilidade do comprador. Também é possível retirar no pátio em Vitória da Conquista (BA), sem custo de retirada, em qualquer quantidade.',
-  },
-  {
-    pergunta: 'Qual é a quantidade mínima para entrega?',
-    resposta:
-      'Para entrega, o mínimo é um caminhão truck. Para retirada no pátio, qualquer quantidade. A cotação por trecho informa a quantidade estimada para a Ark montar o orçamento da carga.',
-  },
-  {
-    pergunta: 'Mourão in natura ou tratado para o cercamento?',
-    resposta:
-      'Depende da especificação do projeto. Nesta página, o tratado oferecido é o mourão autoclavado BT 10-12 de 2,20 m; as demais bitolas são in natura. O guia in natura ou tratado, no site da Ark, ajuda a comparar as duas opções.',
-  },
-  {
-    pergunta: 'A Ark emite NF-e e orçamento formal?',
-    resposta:
-      'Sim. A venda para empresa é feita com orçamento formal para aprovação e NF-e emitida para a sua empresa, com os dados cadastrais da Ark enviados para o cadastro de fornecedor.',
-  },
-  {
-    pergunta: 'Como peço a cotação de um trecho?',
-    resposta:
-      'Preencha o formulário desta página ou chame no WhatsApp (77) 99806-0448 informando a cidade/UF da obra, a extensão do trecho, a bitola, se é in natura ou autoclavado e a quantidade estimada. As condições daquela carga são confirmadas no orçamento formal, antes da aprovação.',
-  },
-];
-
 export default async function MouraoParaCercamentoDeRodoviasEObrasPage() {
-  const catalogo = await buscarCatalogo();
+  const [catalogo, conteudo] = await Promise.all([
+    buscarCatalogo(),
+    buscarConteudoPagina('mourao-para-cercamento-de-rodovias-e-obras'),
+  ]);
+  const secTabela = secaoPorId(conteudo, 'tabela-bitolas');
+  const secFornecedor = secaoPorId(conteudo, 'fornecedor');
+  const secCotacao = secaoPorId(conteudo, 'cotacao-trecho');
+  const secPatio = secaoPorId(conteudo, 'patio-entrega');
 
   const itens = [
     {
@@ -220,7 +200,7 @@ export default async function MouraoParaCercamentoDeRodoviasEObrasPage() {
   const jsonLd = {
     '@context': 'https://schema.org',
     '@type': 'FAQPage',
-    mainEntity: FAQ.map((item) => ({
+    mainEntity: conteudo.faq.map((item) => ({
       '@type': 'Question',
       name: item.pergunta,
       acceptedAnswer: { '@type': 'Answer', text: item.resposta },
@@ -236,12 +216,12 @@ export default async function MouraoParaCercamentoDeRodoviasEObrasPage() {
       {/* 🌲 BANNER PARALLAX PADRÃO DO SITE (mesmo de /produtos, /diferenciais e /faq) */}
       <div
         className="relative h-[280px] md:h-[340px] bg-fixed bg-cover flex items-center justify-center overflow-hidden transition-all duration-500"
-        style={{ backgroundImage: `url('/images/produtos/poste-duplo-b-rural.jpg')`, backgroundPosition: 'center 35%' }}
+        style={{ backgroundImage: `url('${conteudo.banner.imagemUrl}')`, backgroundPosition: 'center 35%' }}
       >
         {/* ⚡ Acelera o LCP forçando o pre-load prioritário no celular */}
         <img
-          src="/images/produtos/poste-duplo-b-rural.jpg"
-          alt=""
+          src={conteudo.banner.imagemUrl}
+          alt={conteudo.banner.imagemAlt}
           className="hidden"
           // @ts-ignore
           fetchpriority="high"
@@ -260,13 +240,13 @@ export default async function MouraoParaCercamentoDeRodoviasEObrasPage() {
 
         <div className="relative text-center space-y-2.5 max-w-3xl px-4 pt-12 md:pt-0 animate-fadeIn">
           <span className="inline-flex items-center gap-1.5 bg-emerald-800/80 text-emerald-200 border border-emerald-600 px-4 py-1.5 rounded-full text-[11px] font-black uppercase tracking-widest shadow-sm">
-            <Building2 className="w-3.5 h-3.5" aria-hidden="true" /> Para rodovias, obras e consórcios
+            <Building2 className="w-3.5 h-3.5" aria-hidden="true" /> {conteudo.banner.selo}
           </span>
           <h1 className="text-2xl md:text-4xl font-serif font-black text-white uppercase tracking-tight leading-none drop-shadow-sm">
-            Mourão de eucalipto para cercamento de rodovias e obras
+            {conteudo.banner.titulo}
           </h1>
           <p className="text-xs md:text-sm text-zinc-200/90 font-medium tracking-wide drop-shadow-sm max-w-xl mx-auto leading-relaxed">
-            Orçamento formal e NF-e · Entrega para todo o Brasil
+            {conteudo.banner.subtitulo}
           </p>
           <div className="flex flex-wrap items-center justify-center gap-3 pt-1.5">
             <a
@@ -289,13 +269,22 @@ export default async function MouraoParaCercamentoDeRodoviasEObrasPage() {
 
       <div className="ark-conteudo mx-auto max-w-5xl px-4 py-10 sm:px-6 sm:py-14 lg:px-8">
         <p className="mt-4 max-w-3xl text-lg leading-relaxed text-stone-600">
-          Mourões e estacas de eucalipto <strong>in natura</strong> e{' '}
-          <strong>autoclavado</strong> para cerca de faixa de domínio e de
-          canteiro, vendidos por carga com <strong>orçamento formal e NF-e</strong>.
-          Entrega para todo o Brasil a partir de um caminhão truck, com o frete
-          combinado antes da compra, ou retirada gratuita no pátio em Vitória
-          da Conquista (BA).
+          {conteudo.intro.respostaEditada ? (
+            conteudo.intro.respostaDireta
+          ) : (
+            <>
+              Mourões e estacas de eucalipto <strong>in natura</strong> e{' '}
+              <strong>autoclavado</strong> para cerca de faixa de domínio e de
+              canteiro, vendidos por carga com <strong>orçamento formal e NF-e</strong>.
+              Entrega para todo o Brasil a partir de um caminhão truck, com o frete
+              combinado antes da compra, ou retirada gratuita no pátio em Vitória
+              da Conquista (BA).
+            </>
+          )}
         </p>
+        {conteudo.intro.paragrafos.map((paragrafo) => (
+          <p key={paragrafo} className="mt-4 max-w-3xl text-lg leading-relaxed text-stone-600">{paragrafo}</p>
+        ))}
 
         <section aria-labelledby="tabela-bitolas" className="ark-secao mt-12">
           <h2
@@ -303,12 +292,10 @@ export default async function MouraoParaCercamentoDeRodoviasEObrasPage() {
             className="flex items-center gap-2 font-serif text-3xl font-bold text-emerald-950"
           >
             <Ruler className="h-7 w-7 text-emerald-800" aria-hidden="true" />
-            Bitolas e preços do catálogo
+            {secTabela.titulo}
           </h2>
           <p className="mt-3 max-w-3xl leading-relaxed text-stone-600">
-            Preços por peça do catálogo da Ark. O orçamento formal confirma os
-            valores, a quantidade e as condições da carga antes da aprovação. O
-            mourão tratado oferecido é o autoclavado BT 10-12 de 2,20 m.
+            {secTabela.paragrafos[0]}
           </p>
 
           <div className="mt-5 overflow-x-auto rounded-2xl border border-stone-200">
@@ -335,30 +322,39 @@ export default async function MouraoParaCercamentoDeRodoviasEObrasPage() {
           </div>
 
           <p className="mt-3 text-sm text-stone-500">
-            Para comparar as opções, veja{' '}
-            <Link
-              href="/mourao-in-natura-ou-tratado"
-              className="font-semibold text-emerald-900 underline"
-            >
-              mourão in natura ou tratado
-            </Link>
-            , o{' '}
-            <Link href="/guia-de-bitolas" className="font-semibold text-emerald-900 underline">
-              guia de bitolas
-            </Link>{' '}
-            e a conta de{' '}
-            <Link
-              href="/quantos-mouroes-para-100-metros-de-cerca"
-              className="font-semibold text-emerald-900 underline"
-            >
-              quantos mourões para 100 metros de cerca
-            </Link>
-            . Todos os itens estão também em{' '}
-            <Link href="/produtos" className="font-semibold text-emerald-900 underline">
-              produtos
-            </Link>
-            .
+            {secTabela.paragrafos[1] !== secTabela.paragrafosPadrao[1] ? (
+              secTabela.paragrafos[1]
+            ) : (
+              <>
+                Para comparar as opções, veja{' '}
+                <Link
+                  href="/mourao-in-natura-ou-tratado"
+                  className="font-semibold text-emerald-900 underline"
+                >
+                  mourão in natura ou tratado
+                </Link>
+                , o{' '}
+                <Link href="/guia-de-bitolas" className="font-semibold text-emerald-900 underline">
+                  guia de bitolas
+                </Link>{' '}
+                e a conta de{' '}
+                <Link
+                  href="/quantos-mouroes-para-100-metros-de-cerca"
+                  className="font-semibold text-emerald-900 underline"
+                >
+                  quantos mourões para 100 metros de cerca
+                </Link>
+                . Todos os itens estão também em{' '}
+                <Link href="/produtos" className="font-semibold text-emerald-900 underline">
+                  produtos
+                </Link>
+                .
+              </>
+            )}
           </p>
+          {secTabela.paragrafos.slice(secTabela.paragrafosPadrao.length).map((paragrafo) => (
+            <p key={paragrafo} className="mt-3 text-sm text-stone-500">{paragrafo}</p>
+          ))}
         </section>
 
         <section aria-labelledby="fornecedor" className="ark-secao mt-12">
@@ -367,24 +363,21 @@ export default async function MouraoParaCercamentoDeRodoviasEObrasPage() {
             className="flex items-center gap-2 font-serif text-3xl font-bold text-emerald-950"
           >
             <ShieldCheck className="h-7 w-7 text-emerald-800" aria-hidden="true" />
-            Fornecedor cadastrável
+            {secFornecedor.titulo}
           </h2>
           <div className="mt-5 grid gap-4 sm:grid-cols-3">
             {[
               {
                 titulo: 'Orçamento formal',
-                texto:
-                  'Cotação por trecho ou quantidade, com itens, valores e condições confirmados para aprovação do seu setor de compras.',
+                texto: secFornecedor.paragrafos[0],
               },
               {
                 titulo: 'NF-e para a sua empresa',
-                texto:
-                  'A venda é registrada com NF-e emitida para a empresa compradora, a partir do orçamento aprovado.',
+                texto: secFornecedor.paragrafos[1],
               },
               {
                 titulo: 'Dados para cadastro',
-                texto:
-                  'Os dados cadastrais da Ark são enviados para o cadastro de fornecedor. Se o seu processo pede documentos específicos, liste no formulário e a Ark responde com o que pode apresentar.',
+                texto: secFornecedor.paragrafos[2],
               },
             ].map((card) => (
               <div key={card.titulo} className="rounded-2xl border border-stone-200 bg-white p-5">
@@ -393,6 +386,9 @@ export default async function MouraoParaCercamentoDeRodoviasEObrasPage() {
               </div>
             ))}
           </div>
+          {secFornecedor.paragrafos.slice(secFornecedor.paragrafosPadrao.length).map((paragrafo) => (
+            <p key={paragrafo} className="mt-5 leading-relaxed text-stone-600">{paragrafo}</p>
+          ))}
         </section>
 
         <section aria-labelledby="cotacao-trecho" className="ark-secao mt-12">
@@ -401,29 +397,25 @@ export default async function MouraoParaCercamentoDeRodoviasEObrasPage() {
             className="flex items-center gap-2 font-serif text-3xl font-bold text-emerald-950"
           >
             <FileText className="h-7 w-7 text-emerald-800" aria-hidden="true" />
-            Como pedir a cotação por trecho
+            {secCotacao.titulo}
           </h2>
           <ol className="mt-5 grid gap-4 sm:grid-cols-2">
             {[
               {
                 titulo: '1. Informe o trecho',
-                texto:
-                  'No formulário ou no WhatsApp (77) 99806-0448: cidade/UF da obra, extensão do trecho a cercar, bitola e se o mourão é in natura ou autoclavado.',
+                texto: secCotacao.paragrafos[0],
               },
               {
                 titulo: '2. Estime a quantidade',
-                texto:
-                  'Informe a quantidade estimada de peças. Se ainda não tiver a conta, a página de quantos mourões para 100 metros ajuda a estimar por trecho.',
+                texto: secCotacao.paragrafos[1],
               },
               {
                 titulo: '3. Combine a entrega',
-                texto:
-                  'Entrega para todo o Brasil a partir de um caminhão truck, com o frete combinado antes da compra e calculado por tonelada; a descarga é responsabilidade do comprador. Retirada no pátio é gratuita, em qualquer quantidade.',
+                texto: secCotacao.paragrafos[2],
               },
               {
                 titulo: '4. Aprove o orçamento e receba a NF-e',
-                texto:
-                  'As condições da carga são confirmadas no orçamento formal. Com a aprovação, a compra é registrada e a NF-e é emitida para a sua empresa.',
+                texto: secCotacao.paragrafos[3],
               },
             ].map((passo) => (
               <li key={passo.titulo} className="rounded-2xl border border-stone-200 bg-white p-5">
@@ -432,14 +424,17 @@ export default async function MouraoParaCercamentoDeRodoviasEObrasPage() {
               </li>
             ))}
           </ol>
+          {secCotacao.paragrafos.slice(secCotacao.paragrafosPadrao.length).map((paragrafo) => (
+            <p key={paragrafo} className="mt-5 leading-relaxed text-stone-600">{paragrafo}</p>
+          ))}
         </section>
 
         {/* Faixa de foto larga em parallax, igual à home */}
         <div
           className="ark-faixa-parallax"
-          style={{ backgroundImage: `url('https://images.unsplash.com/photo-1601584115197-04ecc0da31d7?auto=format&fit=crop&q=80&w=1600')` }}
+          style={{ backgroundImage: `url('${conteudo.faixas[0].imagemUrl}')` }}
         >
-          <p className="ark-faixa-frase">Logística pesada e entrega programada</p>
+          <p className="ark-faixa-frase">{conteudo.faixas[0].frase}</p>
         </div>
 
         <section
@@ -451,7 +446,7 @@ export default async function MouraoParaCercamentoDeRodoviasEObrasPage() {
             className="flex items-center gap-2 font-serif text-2xl font-bold text-emerald-950"
           >
             <MapPin className="h-6 w-6 text-emerald-800" aria-hidden="true" />
-            Pátio e entrega
+            {secPatio.titulo}
           </h2>
           <p className="mt-3 leading-relaxed text-stone-600">
             Pátio na Rua B, quadra A, lote 06, Ibirapuera, Vitória da
@@ -473,7 +468,7 @@ export default async function MouraoParaCercamentoDeRodoviasEObrasPage() {
             Perguntas frequentes
           </h2>
           <div className="mt-5 space-y-4">
-            {FAQ.map((item) => (
+            {conteudo.faq.map((item) => (
               <div key={item.pergunta} className="rounded-2xl border border-stone-200 p-5">
                 <h3 className="font-bold text-emerald-950">{item.pergunta}</h3>
                 <p className="mt-2 leading-relaxed text-stone-600">{item.resposta}</p>
@@ -485,9 +480,9 @@ export default async function MouraoParaCercamentoDeRodoviasEObrasPage() {
         {/* Faixa de foto larga em parallax, igual à home */}
         <div
           className="ark-faixa-parallax"
-          style={{ backgroundImage: `url('/images/produtos/mourao-autoclavado.jpg')`, backgroundPosition: 'center 38%' }}
+          style={{ backgroundImage: `url('${conteudo.faixas[1].imagemUrl}')`, backgroundPosition: 'center 38%' }}
         >
-          <p className="ark-faixa-frase">Orçamento formal e NF-e</p>
+          <p className="ark-faixa-frase">{conteudo.faixas[1].frase}</p>
         </div>
 
         <section id="orcamento" aria-labelledby="orcamento-rodovias" className="ark-secao mt-12 scroll-mt-24">
@@ -499,7 +494,7 @@ export default async function MouraoParaCercamentoDeRodoviasEObrasPage() {
             origemVenda="b2b-rodovias"
             produtoOpcoes={produtoOpcoes}
             whatsappMensagem={whatsappMensagem}
-            titulo="Peça a cotação do seu trecho"
+            titulo={conteudo.ctaFinal.titulo}
           />
         </section>
       </div>
