@@ -434,6 +434,14 @@ export default async function MouraoParaCercamentoDeRodoviasEObrasPage() {
           </ol>
         </section>
 
+        {/* Faixa de foto larga em parallax, igual à home */}
+        <div
+          className="ark-faixa-parallax"
+          style={{ backgroundImage: `url('https://images.unsplash.com/photo-1601584115197-04ecc0da31d7?auto=format&fit=crop&q=80&w=1600')` }}
+        >
+          <p className="ark-faixa-frase">Logística pesada e entrega programada</p>
+        </div>
+
         <section
           aria-labelledby="patio-entrega"
           className="ark-secao mt-12 rounded-2xl border border-stone-200 bg-stone-50 p-5 sm:p-6"
@@ -473,6 +481,14 @@ export default async function MouraoParaCercamentoDeRodoviasEObrasPage() {
             ))}
           </div>
         </section>
+
+        {/* Faixa de foto larga em parallax, igual à home */}
+        <div
+          className="ark-faixa-parallax"
+          style={{ backgroundImage: `url('/images/produtos/mourao-autoclavado.jpg')`, backgroundPosition: 'center 38%' }}
+        >
+          <p className="ark-faixa-frase">Orçamento formal e NF-e</p>
+        </div>
 
         <section id="orcamento" aria-labelledby="orcamento-rodovias" className="ark-secao mt-12 scroll-mt-24">
           <h2 id="orcamento-rodovias" className="sr-only">

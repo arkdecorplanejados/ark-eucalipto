@@ -474,6 +474,14 @@ export default async function MouraoInNaturaOuTratadoPage() {
         </p>
 
         {/* Estratégia mista */}
+        {/* Faixa de foto larga em parallax, igual à home */}
+        <div
+          className="ark-faixa-parallax"
+          style={{ backgroundImage: `url('/images/produtos/escora-in-natura.jpg')`, backgroundPosition: 'center 45%' }}
+        >
+          <p className="ark-faixa-frase">Alta qualidade e rigidez estrutural</p>
+        </div>
+
         <h2 className="text-2xl font-serif font-black text-zinc-900 mt-12 mb-4">
           Estratégia mista: cantos tratados, trecho in natura
         </h2>
@@ -605,6 +613,14 @@ export default async function MouraoInNaturaOuTratadoPage() {
         >
           <Calculator className="w-4 h-4" /> Calcular quantos mourões preciso
         </Link>
+
+        {/* Faixa de foto larga em parallax, igual à home */}
+        <div
+          className="ark-faixa-parallax"
+          style={{ backgroundImage: `url('https://images.unsplash.com/photo-1542601906990-b4d3fb778b09?w=1600&auto=format&fit=crop&q=80')` }}
+        >
+          <p className="ark-faixa-frase">Direto do produtor</p>
+        </div>
 
         {/* FAQ */}
         <h2 className="text-2xl font-serif font-black text-zinc-900 mt-12 mb-4">

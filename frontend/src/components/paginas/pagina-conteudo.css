@@ -10,11 +10,14 @@
      /quantos-mouroes-para-100-metros-de-cerca
      /mourao-de-eucalipto-em-vitoria-da-conquista
 
-   Identidade: verde profundo + dourado sobre floresta de eucalipto
-   em parallax (pedido do dono 19/12/2026: sem fundo creme).
-   Uso: a página importa esta folha, põe `ark-pagina` na raiz
-   e `ark-conteudo` no contêiner do conteúdo. Nas páginas B2B,
-   cada <section> do conteúdo leva `ark-secao` e as seções
+   Identidade: verde profundo + dourado sobre fundo claro limpo,
+   com faixas de foto larga em parallax entre as seções, igual
+   à home (pedido do dono 19/12/2026: sem creme e sem foto
+   atrás de tudo). Uso: a página importa esta folha, põe
+   `ark-pagina` na raiz e `ark-conteudo` no contêiner do
+   conteúdo; entre blocos, `<div className="ark-faixa-parallax">`
+   com backgroundImage inline vira a faixa larga. Nas páginas
+   B2B, cada <section> do conteúdo leva `ark-secao` e as seções
    pares viram painel verde-escuro automaticamente.
 
    Só apresentação: nenhum texto, preço, link, formulário ou
@@ -22,16 +25,66 @@
    ============================================================ */
 
 .ark-pagina {
-  /* Parallax: floresta (mesma imagem já usada nos banners do site)
-     sob véu claro esverdeado — a foto aparece nas transições entre
-     os cartões brancos e "anda" mais devagar que o conteúdo. */
-  background-image:
-    linear-gradient(180deg, rgba(240, 247, 242, 0.9) 0%, rgba(233, 243, 236, 0.86) 45%, rgba(226, 239, 230, 0.9) 100%),
-    url('https://images.unsplash.com/photo-1448375240586-882707db888b?w=1600&auto=format&fit=crop&q=80');
+  /* Fundo claro limpo (sem creme, sem foto atrás de tudo):
+     a foto aparece só nas faixas largas entre as seções. */
+  background: #f3f6f4;
+  color: #1c2420;
+  /* A faixa larga usa 100vw; sem isto a barra de rolagem
+     criaria rolagem horizontal. */
+  overflow-x: clip;
+}
+
+/* ---------- Faixa de foto larga em parallax (igual à home) ----------
+   A home usa section h-[440px] bg-fixed bg-cover com véu
+   bg-stone-950/75 e título serifado branco centralizado.
+   Aqui a faixa sai do contêiner max-w-5xl para a largura
+   total da tela, com 300px (340px no desktop). */
+.ark-faixa-parallax {
+  position: relative;
+  width: 100vw;
+  margin-left: calc(50% - 50vw);
+  margin-top: 3.5rem;
+  height: 300px;
   background-size: cover;
   background-position: center;
   background-attachment: fixed;
-  color: #1c2420;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+.ark-faixa-parallax::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: rgba(12, 10, 9, 0.68);
+}
+.ark-faixa-parallax .ark-faixa-frase {
+  position: relative;
+  z-index: 1;
+  max-width: 56rem;
+  padding: 0 1.5rem;
+  text-align: center;
+  color: #f5f5f4;
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: clamp(1.6rem, 4vw, 2.6rem);
+  font-weight: 900;
+  line-height: 1.15;
+  letter-spacing: -0.01em;
+  text-transform: uppercase;
+}
+.ark-faixa-parallax .ark-faixa-frase::after {
+  content: '';
+  display: block;
+  width: 76px;
+  height: 4px;
+  margin: 1.1rem auto 0;
+  background: linear-gradient(90deg, #c9a227, #047857);
+}
+@media (min-width: 768px) {
+  .ark-faixa-parallax {
+    height: 340px;
+  }
 }
 
 /* ---------- Banner: véu verde + filete dourado ---------- */
@@ -102,7 +155,7 @@
   margin-top: 2.75rem;
 }
 .ark-conteudo > .ark-secao:nth-of-type(odd) {
-  background: rgba(255, 255, 255, 0.94);
+  background: #ffffff;
   border: 1px solid #d7e5db;
   box-shadow: 0 10px 28px rgba(6, 40, 28, 0.06);
 }
@@ -246,9 +299,11 @@
 /* ---------- Celular ---------- */
 @media (max-width: 820px) {
   /* iOS/Android: background-attachment fixed trava ou amplia a foto;
-     no celular o parallax vira fundo rolante com o mesmo véu. */
-  .ark-pagina {
+     no celular a faixa vira foto rolante, mais baixa. */
+  .ark-faixa-parallax {
     background-attachment: scroll;
+    height: 240px;
+    margin-top: 2.75rem;
   }
 }
 
@@ -267,7 +322,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .ark-pagina {
+  .ark-faixa-parallax {
     background-attachment: scroll;
   }
   .ark-conteudo a[class*='border-stone-200'][class*='rounded-2xl'],

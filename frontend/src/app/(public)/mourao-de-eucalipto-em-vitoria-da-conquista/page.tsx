@@ -442,6 +442,14 @@ export default async function MouraoEmVitoriaDaConquistaPage() {
         </p>
 
         {/* Retirar x entregar */}
+        {/* Faixa de foto larga em parallax, igual à home */}
+        <div
+          className="ark-faixa-parallax"
+          style={{ backgroundImage: `url('/images/produtos/poste-duplo-b-rural.jpg')`, backgroundPosition: 'center 35%' }}
+        >
+          <p className="ark-faixa-frase">Direto do produtor</p>
+        </div>
+
         <h2 className="text-2xl font-serif font-black text-zinc-900 mt-12 mb-4">
           Como funciona: retirar ou receber
         </h2>
@@ -534,6 +542,14 @@ export default async function MouraoEmVitoriaDaConquistaPage() {
               o WhatsApp.
             </p>
           </Link>
+        </div>
+
+        {/* Faixa de foto larga em parallax, igual à home */}
+        <div
+          className="ark-faixa-parallax"
+          style={{ backgroundImage: `url('https://images.unsplash.com/photo-1601584115197-04ecc0da31d7?auto=format&fit=crop&q=80&w=1600')` }}
+        >
+          <p className="ark-faixa-frase">Entrega para todo o Brasil</p>
         </div>
 
         {/* FAQ */}

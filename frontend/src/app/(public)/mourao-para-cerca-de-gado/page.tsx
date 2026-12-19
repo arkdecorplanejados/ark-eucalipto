@@ -527,6 +527,14 @@ export default async function MouraoParaCercaDeGadoPage() {
           </div>
         </section>
 
+        {/* Faixa de foto larga em parallax, igual à home */}
+        <div
+          className="ark-faixa-parallax"
+          style={{ backgroundImage: `url('https://images.unsplash.com/photo-1542601906990-b4d3fb778b09?w=1600&auto=format&fit=crop&q=80')` }}
+        >
+          <p className="ark-faixa-frase">Direto do produtor</p>
+        </div>
+
         <section
           aria-labelledby="patio-entrega"
           className="ark-secao mt-12 rounded-2xl border border-stone-200 bg-stone-50 p-5 sm:p-6"
@@ -570,6 +578,14 @@ export default async function MouraoParaCercaDeGadoPage() {
             ))}
           </div>
         </section>
+
+        {/* Faixa de foto larga em parallax, igual à home */}
+        <div
+          className="ark-faixa-parallax"
+          style={{ backgroundImage: `url('https://images.unsplash.com/photo-1601584115197-04ecc0da31d7?auto=format&fit=crop&q=80&w=1600')` }}
+        >
+          <p className="ark-faixa-frase">Entrega para todo o Brasil</p>
+        </div>
 
         <section id="orcamento" aria-labelledby="orcamento-gado" className="ark-secao mt-12 scroll-mt-24">
           <h2 id="orcamento-gado" className="sr-only">

@@ -472,6 +472,14 @@ export default async function QuantosMouroesPara100MetrosPage() {
         </div>
 
         {/* Fórmula geral */}
+        {/* Faixa de foto larga em parallax, igual à home */}
+        <div
+          className="ark-faixa-parallax"
+          style={{ backgroundImage: `url('/images/produtos/mourao-autoclavado.jpg')`, backgroundPosition: 'center 38%' }}
+        >
+          <p className="ark-faixa-frase">Mourões in natura e tratado</p>
+        </div>
+
         <h2 className="text-2xl font-serif font-black text-zinc-900 mt-12 mb-4">
           A fórmula para qualquer metragem
         </h2>
@@ -578,6 +586,14 @@ export default async function QuantosMouroesPara100MetrosPage() {
             — mourões, escoras e poste da vitrine.
           </li>
         </ul>
+
+        {/* Faixa de foto larga em parallax, igual à home */}
+        <div
+          className="ark-faixa-parallax"
+          style={{ backgroundImage: `url('https://images.unsplash.com/photo-1601597111158-2fceff292cdc?w=1600&auto=format&fit=crop&q=80')` }}
+        >
+          <p className="ark-faixa-frase">Entrega para todo o Brasil</p>
+        </div>
 
         {/* FAQ */}
         <h2 className="text-2xl font-serif font-black text-zinc-900 mt-12 mb-4">
