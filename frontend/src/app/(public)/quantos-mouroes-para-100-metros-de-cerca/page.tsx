@@ -24,6 +24,7 @@
 // de cotação ficam fora dele. Sem promessa de anos de
 // durabilidade nem garantia.
 import type { Metadata } from 'next';
+import '../../../components/paginas/pagina-conteudo.css';
 import Link from 'next/link';
 import { ArrowLeft, Calculator, MessageCircle, Ruler } from 'lucide-react';
 import { OG_IMAGE, OG_IMAGE_ALT, SITE_URL, serializarJsonLd } from '@/lib/seo';
@@ -209,7 +210,7 @@ export default async function QuantosMouroesPara100MetrosPage() {
   ];
 
   return (
-    <div className="bg-white min-h-screen text-zinc-800 antialiased">
+    <div className="ark-pagina min-h-screen text-zinc-800 antialiased">
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: serializarJsonLd(jsonLd) }}
@@ -268,7 +269,7 @@ export default async function QuantosMouroesPara100MetrosPage() {
         </div>
       </div>
 
-      <div className="max-w-5xl mx-auto px-4 sm:px-6 py-10 md:py-14">
+      <div className="ark-conteudo max-w-5xl mx-auto px-4 sm:px-6 py-10 md:py-14">
         <p className="text-base text-zinc-600 mt-3 leading-relaxed">
           Resposta direta: com mourões a cada <strong>2,5 m</strong>, uma cerca
           de <strong>100 metros</strong> leva <strong>41 postes no total</strong>{' '}
