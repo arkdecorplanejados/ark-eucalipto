@@ -6,8 +6,9 @@
 // Antes esta página era só "módulo em desenvolvimento" e nem
 // tinha item no menu. Agora mostra a conta logada, o caminho
 // para trocar a senha, as exportações de backup (J3) e o
-// registro de alterações (J2). Segundo acesso/papéis NÃO
-// entra neste pacote — fica como próximo passo registrado.
+// registro de alterações (J2). Papéis/permissões e a troca de
+// nome/e-mail/senha vivem na página Administradores
+// (19/12/2026), só do dono — aqui fica o atalho.
 //
 // Pacote 05 (varredura 18/12/2026 — B8 + C5): backup
 // COMPLETO sem teto escondido. Pedidos/clientes/orçamentos/
@@ -20,6 +21,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { apiFetch } from '@/services/api';
+import { normalizarPerfil, rotuloPapel } from '@/lib/permissoes';
 
 type EventoAuditoria = {
   id: string;
@@ -74,7 +76,7 @@ function reais(centavos: unknown): string {
 const hoje = () => new Date().toISOString().slice(0, 10);
 
 export default function ConfiguracoesPage() {
-  const [usuario, setUsuario] = useState<{ nome?: string; email?: string } | null>(null);
+  const [usuario, setUsuario] = useState<{ nome?: string; email?: string; papel?: string } | null>(null);
   const [emailServidor, setEmailServidor] = useState<string | null>(null);
   const [auditoria, setAuditoria] = useState<EventoAuditoria[] | null>(null);
   const [erroAuditoria, setErroAuditoria] = useState('');
@@ -95,7 +97,9 @@ export default function ConfiguracoesPage() {
       .then(async (res) => {
         if (!res.ok) return;
         const dados = await res.json();
-        setEmailServidor(dados?.email || null);
+        const perfil = normalizarPerfil(dados);
+        setEmailServidor(perfil?.email || dados?.email || null);
+        if (perfil) setUsuario(perfil);
       })
       .catch(() => undefined);
     apiFetch('/api/auditoria')
@@ -375,17 +379,23 @@ export default function ConfiguracoesPage() {
         <h2 className="text-xs font-black uppercase tracking-wider text-zinc-400">Conta logada</h2>
         <p className="mt-3 text-sm font-bold text-zinc-900">{usuario?.nome || 'Administrador'}</p>
         <p className="break-all text-xs text-zinc-500">{emailServidor || usuario?.email || 'E-mail não carregado'}</p>
+        {usuario?.papel && (
+          <p className="mt-1 text-xs font-bold text-emerald-800">{rotuloPapel(usuario.papel)}</p>
+        )}
         <div className="mt-4 rounded-xl bg-zinc-50 p-4 text-xs leading-relaxed text-zinc-600">
-          <p className="font-bold text-zinc-800">Trocar a senha</p>
+          <p className="font-bold text-zinc-800">Nome, e-mail, senha e outros administradores</p>
           <p className="mt-1">
-            O painel ainda não tem troca de senha própria nem &quot;esqueci minha senha&quot;. A senha é do
-            Firebase: para trocar, acesse o console do Firebase do projeto Ark Eucalipto, em
-            Authentication → Users, e redefina a senha deste e-mail. Depois saia e entre de novo no painel.
+            Tudo isso fica em <strong>Administradores</strong> (menu ao lado, só o dono vê):
+            em &quot;Meus dados&quot; você troca nome, e-mail e senha confirmando a senha atual;
+            na lista, cadastra novos administradores com acesso limitado por área, sem
+            compartilhar a sua senha com ninguém.
           </p>
-          <p className="mt-2">
-            Um segundo acesso só de leitura (contador/funcionário) é o próximo passo planejado — ainda
-            não existe, então não compartilhe esta senha.
-          </p>
+          <a
+            href="/dashboard/administradores"
+            className="mt-3 inline-flex min-h-11 items-center rounded-xl bg-emerald-800 px-4 text-xs font-bold text-white transition-colors hover:bg-emerald-900"
+          >
+            Abrir Administradores
+          </a>
         </div>
       </section>
 
