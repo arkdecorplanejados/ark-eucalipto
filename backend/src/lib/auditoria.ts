@@ -41,7 +41,10 @@ export type TipoAuditoria =
   | 'EDICAO_NFE'
   | 'EXCLUSAO_NFE'
   // 🧾 Módulo Comercial — Etapa 12 (cadastrar NF-e direto)
-  | 'CRIACAO_NFE';
+  | 'CRIACAO_NFE'
+  // 📄 Páginas Guias + B2B editáveis no painel (19/12/2026)
+  | 'PAGINA_EDITADA'
+  | 'PAGINA_RESTAURADA';
 
 export interface EventoAuditoria {
   tipo: TipoAuditoria;
