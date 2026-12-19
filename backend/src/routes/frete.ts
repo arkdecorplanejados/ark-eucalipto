@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { autenticarAdmin } from '../middleware/auth.js';
+import { autenticarAdmin, exigirPermissao } from '../middleware/auth.js';
 import { validacaoFreteLimiter } from '../middleware/rateLimit.js';
 import {
   criarCotacao,
@@ -18,7 +18,7 @@ const router = Router();
 router.get('/cotacoes/:codigo', validacaoFreteLimiter, validarCodigoFrete);
 
 // 🔒 ETAPA 2 SEGURANÇA: as rotas de gestão passam por aqui.
-router.use(autenticarAdmin);
+router.use(autenticarAdmin, exigirPermissao('pedidos'));
 
 router.post('/cotacoes', criarCotacao);
 router.get('/cotacoes', listarCotacoes);

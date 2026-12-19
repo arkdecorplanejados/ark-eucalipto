@@ -1,6 +1,6 @@
 import { Router, Request, Response, NextFunction } from 'express';
 import crypto from 'node:crypto';
-import { autenticarAdmin } from '../middleware/auth.js';
+import { autenticarAdmin, exigirPermissao } from '../middleware/auth.js';
 import { getResumoDiario, postTesteTelegram } from '../controllers/resumoController.js';
 
 // 🌅 Resumo diário (Pacote Admin 5). Duas formas de acesso:
@@ -23,10 +23,11 @@ function segredoConfere(req: Request): boolean {
 
 function autenticarResumo(req: Request, res: Response, next: NextFunction) {
   if (segredoConfere(req)) return next();
-  return autenticarAdmin(req, res, next);
+  // Pelo painel: admin com a caixinha de relatórios.
+  return autenticarAdmin(req, res, () => exigirPermissao('relatorios')(req, res, next));
 }
 
 router.get('/diario', autenticarResumo, getResumoDiario);
-router.post('/teste-telegram', autenticarAdmin, postTesteTelegram);
+router.post('/teste-telegram', autenticarAdmin, exigirPermissao('relatorios'), postTesteTelegram);
 
 export default router;

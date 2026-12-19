@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { autenticarAdmin } from '../middleware/auth.js';
+import { autenticarAdmin, exigirPermissao } from '../middleware/auth.js';
 import {
   obterFiscal,
   salvarEmpresaFiscal,
@@ -11,7 +11,7 @@ import {
 // dados da empresa, nunca públicos. Nenhuma rota emite nota.
 const router = Router();
 
-router.use(autenticarAdmin);
+router.use(autenticarAdmin, exigirPermissao('fiscal'));
 
 router.get('/', obterFiscal);
 router.put('/empresa', salvarEmpresaFiscal);

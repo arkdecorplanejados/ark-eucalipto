@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import rateLimit from 'express-rate-limit';
-import { autenticarAdmin } from '../middleware/auth.js';
+import { autenticarAdmin, exigirPermissao } from '../middleware/auth.js';
 import {
   listarOrcamentos,
   criarOrcamento,
@@ -32,7 +32,7 @@ const publicoLimiter = rateLimit({
 router.get('/publico/:token', publicoLimiter, obterOrcamentoPublico);
 router.get('/publico/:token/pdf', publicoLimiter, pdfOrcamentoPublico);
 
-router.use(autenticarAdmin);
+router.use(autenticarAdmin, exigirPermissao('comercial'));
 
 router.get('/', listarOrcamentos);
 router.post('/', criarOrcamento);

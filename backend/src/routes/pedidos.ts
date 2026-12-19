@@ -10,7 +10,7 @@ import {
   webhookMercadoPago,
 } from '../controllers/pedidosController.js';
 // 🔒 ETAPA 2 SEGURANÇA: rotas de gestão exigem idToken válido.
-import { autenticarAdmin } from '../middleware/auth.js';
+import { autenticarAdmin, exigirPermissao } from '../middleware/auth.js';
 // 🔒 ETAPA 3 SEGURANÇA (M1): limite de escritas públicas por IP
 // (ver backend/src/middleware/rateLimit.ts).
 import { publicWriteLimiter, acompanharLimiter } from '../middleware/rateLimit.js';
@@ -48,15 +48,15 @@ router.get('/:id', consultarPedido);
 // 🔒 ETAPA 2 SEGURANÇA: sem token válido, o servidor devolve 401
 // (antes qualquer pessoa na internet listava os pedidos com
 // nome, telefone e e-mail dos compradores — risco LGPD).
-router.get('/', autenticarAdmin, listarPedidos);
+router.get('/', autenticarAdmin, exigirPermissao('pedidos'), listarPedidos);
 
 // 🔄 Atualizar o status de um pedido (painel) — gestão: exige
 // login de admin. Antes qualquer pessoa marcava um pedido como
 // pago sem pagar, ou cancelava pedidos de clientes.
-router.patch('/:id/status', autenticarAdmin, atualizarStatusPedido);
+router.patch('/:id/status', autenticarAdmin, exigirPermissao('pedidos'), atualizarStatusPedido);
 
 // ✉️ Reenviar a confirmação de pagamento por e-mail (painel) —
 // gestão: exige login de admin. Só vale para pedido pago.
-router.post('/:id/reenviar-confirmacao', autenticarAdmin, reenviarConfirmacao);
+router.post('/:id/reenviar-confirmacao', autenticarAdmin, exigirPermissao('pedidos'), reenviarConfirmacao);
 
 export default router;

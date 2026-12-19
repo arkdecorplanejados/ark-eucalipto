@@ -4,12 +4,12 @@ import { db } from '../lib/firebase.js';
 // gestão (categorias e lançamentos de despesas) e exigem idToken
 // válido. Antes qualquer pessoa lia as despesas da empresa e
 // lançava despesas falsas.
-import { autenticarAdmin } from '../middleware/auth.js';
+import { autenticarAdmin, exigirPermissao } from '../middleware/auth.js';
 
 const router = Router();
 
 // 🔒 ETAPA 2: protege o roteador inteiro (categorias e despesas).
-router.use(autenticarAdmin);
+router.use(autenticarAdmin, exigirPermissao('financeiro'));
 
 // ==========================================
 // 📁 ROTAS PARA CATEGORIAS DE DESPESAS

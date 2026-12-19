@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { autenticarAdmin } from '../middleware/auth.js';
+import { autenticarAdmin, exigirPermissao } from '../middleware/auth.js';
 import {
   obterPaginaPublica,
   listarPaginasAdmin,
@@ -15,10 +15,10 @@ import {
 // Upload de imagem reusa POST /api/site/upload (Cloudinary).
 const router = Router();
 
-router.get('/', autenticarAdmin, listarPaginasAdmin);
-router.get('/admin/:slug', autenticarAdmin, obterPaginaAdmin);
+router.get('/', autenticarAdmin, exigirPermissao('site'), listarPaginasAdmin);
+router.get('/admin/:slug', autenticarAdmin, exigirPermissao('site'), obterPaginaAdmin);
 router.get('/:slug', obterPaginaPublica);
-router.put('/:slug', autenticarAdmin, publicarPagina);
-router.delete('/:slug', autenticarAdmin, restaurarPagina);
+router.put('/:slug', autenticarAdmin, exigirPermissao('site'), publicarPagina);
+router.delete('/:slug', autenticarAdmin, exigirPermissao('site'), restaurarPagina);
 
 export default router;

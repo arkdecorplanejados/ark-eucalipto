@@ -3,10 +3,10 @@ import { db } from '../lib/firebase.js';
 // 🛡️ J2: auditoria é gestão — exige login de admin, como as
 // outras rotas do painel. Somente leitura: ninguém edita nem
 // apaga registro de auditoria por aqui.
-import { autenticarAdmin } from '../middleware/auth.js';
+import { autenticarAdmin, exigirPermissao } from '../middleware/auth.js';
 
 const router = Router();
-router.use(autenticarAdmin);
+router.use(autenticarAdmin, exigirPermissao('relatorios'));
 
 // GET /api/auditoria — últimos 100 eventos, mais recentes primeiro.
 router.get('/', async (req: Request, res: Response, next: NextFunction) => {

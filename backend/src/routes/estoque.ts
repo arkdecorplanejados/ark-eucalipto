@@ -1,10 +1,10 @@
 import { Router } from 'express';
-import { autenticarAdmin } from '../middleware/auth.js';
+import { autenticarAdmin, exigirPermissao } from '../middleware/auth.js';
 import { getResumoEstoque, listarMovimentacoes, criarMovimentacao, atualizarMinimo, recalcularEstoque, abaterPedido } from '../controllers/estoqueController.js';
 
 const router = Router();
 // 🔒 ETAPA 2 SEGURANÇA: todas as rotas de estoque são de gestão.
-router.use(autenticarAdmin);
+router.use(autenticarAdmin, exigirPermissao('produtos_estoque'));
 
 router.get('/resumo', getResumoEstoque);
 router.get('/movimentacoes', listarMovimentacoes);

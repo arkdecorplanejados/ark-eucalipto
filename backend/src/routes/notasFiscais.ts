@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { autenticarAdmin } from '../middleware/auth.js';
+import { autenticarAdmin, exigirPermissao } from '../middleware/auth.js';
 import {
   cancelarNota,
   criarRascunhoNota,
@@ -26,7 +26,7 @@ const router = Router();
 
 router.post('/webhook/notaas', webhookNotaas);
 
-router.use(autenticarAdmin);
+router.use(autenticarAdmin, exigirPermissao('fiscal'));
 
 router.get('/', listarNotas);
 router.get('/origens', origensNota);

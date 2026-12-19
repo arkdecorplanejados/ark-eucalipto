@@ -30,7 +30,7 @@
 import { Router, Request, Response, NextFunction } from 'express';
 import admin from 'firebase-admin';
 import { db } from '../lib/firebase.js';
-import { autenticarAdmin } from '../middleware/auth.js';
+import { autenticarAdmin, exigirPermissao } from '../middleware/auth.js';
 import { publicWriteLimiter } from '../middleware/rateLimit.js';
 import { registrarAuditoria } from '../lib/auditoria.js';
 import {
@@ -577,6 +577,7 @@ router.post('/webhook/resend', async (req: Request, res: Response) => {
 router.post(
   '/sincronizar',
   autenticarAdmin,
+  exigirPermissao('leads_campanhas'),
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       await sincronizarNewsletter(true);
@@ -592,6 +593,7 @@ router.post(
 router.get(
   '/publicos',
   autenticarAdmin,
+  exigirPermissao('leads_campanhas'),
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       await sincronizarNewsletter();
@@ -620,6 +622,7 @@ router.get(
 router.get(
   '/contatos',
   autenticarAdmin,
+  exigirPermissao('leads_campanhas'),
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       await sincronizarNewsletter();
@@ -648,6 +651,7 @@ router.get(
 router.post(
   '/contatos',
   autenticarAdmin,
+  exigirPermissao('leads_campanhas'),
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { email, nome, origem, aceiteConfirmado, publicos } = req.body || {};
@@ -693,6 +697,7 @@ router.post(
 router.delete(
   '/contatos/:id',
   autenticarAdmin,
+  exigirPermissao('leads_campanhas'),
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const id = String(req.params.id || '').trim();
@@ -733,6 +738,7 @@ router.delete(
 router.post(
   '/campanhas/seed',
   autenticarAdmin,
+  exigirPermissao('leads_campanhas'),
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       let criadas = 0;
@@ -780,6 +786,7 @@ router.post(
 router.get(
   '/campanhas',
   autenticarAdmin,
+  exigirPermissao('leads_campanhas'),
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const snapshot = await db
@@ -800,6 +807,7 @@ router.get(
 router.post(
   '/campanhas',
   autenticarAdmin,
+  exigirPermissao('leads_campanhas'),
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { campos, erro } = validarCamposCampanha(req.body || {}, false);
@@ -824,6 +832,7 @@ router.post(
 router.put(
   '/campanhas/:id',
   autenticarAdmin,
+  exigirPermissao('leads_campanhas'),
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const ref = db.collection(COL_CAMPANHAS).doc(String(req.params.id || ''));
@@ -851,6 +860,7 @@ router.put(
 router.delete(
   '/campanhas/:id',
   autenticarAdmin,
+  exigirPermissao('leads_campanhas'),
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const ref = db.collection(COL_CAMPANHAS).doc(String(req.params.id || ''));
@@ -877,6 +887,7 @@ router.delete(
 router.post(
   '/campanhas/:id/teste',
   autenticarAdmin,
+  exigirPermissao('leads_campanhas'),
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const emailTeste = normalizarEmail(req.body?.email);
@@ -931,6 +942,7 @@ router.post(
 router.post(
   '/campanhas/:id/enviar',
   autenticarAdmin,
+  exigirPermissao('leads_campanhas'),
   async (req: Request, res: Response, next: NextFunction) => {
     const ref = db.collection(COL_CAMPANHAS).doc(String(req.params.id || ''));
     let assumiuEnvio = false;

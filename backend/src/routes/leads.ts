@@ -21,7 +21,7 @@ import { Router, Request, Response, NextFunction } from 'express';
 import { db } from '../lib/firebase.js';
 import admin from 'firebase-admin'; // ⚙️ Importado para gerar o serverTimestamp oficial
 // 🔒 ETAPA 2 SEGURANÇA: rotas de gestão exigem idToken válido.
-import { autenticarAdmin } from '../middleware/auth.js';
+import { autenticarAdmin, exigirPermissao } from '../middleware/auth.js';
 // 🔒 ETAPA 3 SEGURANÇA (M1): limite de escritas públicas por IP
 // (ver backend/src/middleware/rateLimit.ts).
 import { publicWriteLimiter } from '../middleware/rateLimit.js';
@@ -35,7 +35,7 @@ const router = Router();
 // 1. Rota para Listar todos os Leads de Prospecção (Usada no painel admin)
 // 🔒 ETAPA 2 SEGURANÇA: gestão — exige login de admin. Antes os
 // leads (nome, telefone e e-mail) eram públicos (risco LGPD).
-router.get('/', autenticarAdmin, async (req: Request, res: Response, next: NextFunction) => {
+router.get('/', autenticarAdmin, exigirPermissao('leads_campanhas'), async (req: Request, res: Response, next: NextFunction) => {
   try {
     const leadsSnapshot = await db.collection('leads').orderBy('createdAt', 'desc').get();
     
@@ -67,7 +67,7 @@ router.get('/', autenticarAdmin, async (req: Request, res: Response, next: NextF
 // existe, `aceite: { em, origem, texto }` exatamente como
 // gravado na captura — é a prova de consentimento que a aba
 // exibe no detalhe do inscrito. Legado devolve aceite: null.
-router.get('/newsletter', autenticarAdmin, async (req: Request, res: Response, next: NextFunction) => {
+router.get('/newsletter', autenticarAdmin, exigirPermissao('leads_campanhas'), async (req: Request, res: Response, next: NextFunction) => {
   try {
     const [legadoSnapshot, contatosSnapshot] = await Promise.all([
       db.collection('newsletter').get(),
@@ -201,7 +201,7 @@ router.post('/newsletter', publicWriteLimiter, async (req: Request, res: Respons
 // apaga o documento se não sobrar público nenhum — o aceite
 // dos outros públicos fica intacto. Leads e pedidos NÃO são
 // tocados. Id inexistente responde 404 genérico.
-router.delete('/newsletter/:id', autenticarAdmin, async (req: Request, res: Response, next: NextFunction) => {
+router.delete('/newsletter/:id', autenticarAdmin, exigirPermissao('leads_campanhas'), async (req: Request, res: Response, next: NextFunction) => {
   try {
     const id = String(req.params.id || '').trim();
     if (!id) {
@@ -267,7 +267,7 @@ router.delete('/newsletter/:id', autenticarAdmin, async (req: Request, res: Resp
 // Newsletter, pedidos e cotações ligados ao mesmo telefone
 // NÃO são tocados. Id inexistente (ou "newsletter", que é
 // outra coleção) responde 404 genérico, sem vazar existência.
-router.delete('/:id', autenticarAdmin, async (req: Request, res: Response, next: NextFunction) => {
+router.delete('/:id', autenticarAdmin, exigirPermissao('leads_campanhas'), async (req: Request, res: Response, next: NextFunction) => {
   try {
     const id = String(req.params.id || '').trim();
     if (!id || id === 'newsletter') {

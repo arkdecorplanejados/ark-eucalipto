@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { autenticarAdmin } from '../middleware/auth.js';
+import { autenticarAdmin, exigirPermissao } from '../middleware/auth.js';
 import {
   getFichaCliente,
   listarClientes,
@@ -22,7 +22,7 @@ import {
 // não confundir "cadastro" com um número de telefone.
 const router = Router();
 
-router.use(autenticarAdmin);
+router.use(autenticarAdmin, exigirPermissao('comercial'));
 
 router.get('/', listarClientes);
 router.post('/', criarCliente);

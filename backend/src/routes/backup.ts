@@ -4,7 +4,7 @@ import { db } from '../lib/firebase.js';
 // Só admin autenticado, somente leitura: nenhuma escrita,
 // nenhuma chamada à Notaas. Ver o desenho no cabeçalho da
 // rota abaixo.
-import { autenticarAdmin } from '../middleware/auth.js';
+import { autenticarAdmin, exigirDono } from '../middleware/auth.js';
 
 // ============================================================
 // GET /api/backup/completo — backup SEM teto escondido
@@ -87,7 +87,7 @@ async function lerColecaoInteira(nome: string): Promise<any[]> {
 }
 
 const router = Router();
-router.use(autenticarAdmin);
+router.use(autenticarAdmin, exigirDono);
 
 router.get('/completo', async (_req: Request, res: Response, next: NextFunction) => {
   try {
