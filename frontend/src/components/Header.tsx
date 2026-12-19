@@ -24,11 +24,18 @@ export default function Header({ config, whatsappLimpo, menuAberto, setMenuAbert
     { label: 'Quantos mourões p/ 100 m?', href: '/quantos-mouroes-para-100-metros-de-cerca' },
     { label: 'Mourão em Vitória da Conquista', href: '/mourao-de-eucalipto-em-vitoria-da-conquista' },
   ];
+  // 🏢 Sub-menu "Para Empresas" (páginas B2B, aprovado 18/12/2026).
+  const [empresasAbertoMobile, setEmpresasAbertoMobile] = useState(false);
+  const empresas = [
+    { label: 'Escora para laje', href: '/escora-de-eucalipto-para-laje' },
+    { label: 'Cercamento de rodovias e obras', href: '/mourao-para-cercamento-de-rodovias-e-obras' },
+    { label: 'Cerca de gado', href: '/mourao-para-cerca-de-gado' },
+  ];
   // 🧮 Links fixos do menu (calculadora/guia/acompanhar): o menu do
   // painel pode já ter algum deles — filtrar para não duplicar.
   const menuPainel = (config?.menu || []).filter((link: any) => {
     const titulo = String(link.titulo || link.label || '').toLowerCase();
-    return !titulo.includes('calculadora') && !titulo.includes('guia') && !titulo.includes('acompanhar');
+    return !titulo.includes('calculadora') && !titulo.includes('guia') && !titulo.includes('acompanhar') && !titulo.includes('empresa');
   });
   // Otimização dinâmica da URL do Cloudinary para injetar f_auto,q_auto automaticamente
   const otimizarLogoUrl = (url: string) => {
@@ -101,6 +108,30 @@ export default function Header({ config, whatsappLimpo, menuAberto, setMenuAbert
                     className="block px-5 py-2.5 text-sm font-bold text-zinc-600 hover:text-emerald-900 hover:bg-emerald-50 transition-colors whitespace-nowrap"
                   >
                     {guia.label}
+                  </a>
+                ))}
+              </div>
+            </div>
+          </div>
+          <div className="group relative">
+            <button
+              type="button"
+              aria-haspopup="true"
+              className="relative text-sm font-bold text-zinc-600 hover:text-emerald-900 py-2 flex items-center gap-1 transition-colors whitespace-nowrap"
+            >
+              Para Empresas
+              <ChevronDown className="w-3.5 h-3.5 transition-transform duration-300 group-hover:rotate-180 group-focus-within:rotate-180" />
+              <span className="absolute bottom-0 left-0 w-full h-[2px] bg-emerald-700 scale-x-0 group-hover:scale-x-100 group-focus-within:scale-x-100 transition-transform origin-left duration-300" />
+            </button>
+            <div className="absolute left-1/2 -translate-x-1/2 top-full pt-3 invisible opacity-0 translate-y-1 group-hover:visible group-hover:opacity-100 group-hover:translate-y-0 group-focus-within:visible group-focus-within:opacity-100 group-focus-within:translate-y-0 transition-all duration-200 z-50">
+              <div className="bg-white border border-stone-100 shadow-xl rounded-2xl py-2 min-w-64 overflow-hidden">
+                {empresas.map((item) => (
+                  <a
+                    key={item.href}
+                    href={item.href}
+                    className="block px-5 py-2.5 text-sm font-bold text-zinc-600 hover:text-emerald-900 hover:bg-emerald-50 transition-colors whitespace-nowrap"
+                  >
+                    {item.label}
                   </a>
                 ))}
               </div>
@@ -213,6 +244,31 @@ export default function Header({ config, whatsappLimpo, menuAberto, setMenuAbert
                       className="min-h-[44px] flex items-center text-base font-bold text-zinc-600 hover:text-emerald-900"
                     >
                       {guia.label}
+                    </a>
+                  ))}
+                </div>
+              )}
+            </div>
+            <div>
+              <button
+                type="button"
+                aria-expanded={empresasAbertoMobile}
+                onClick={() => setEmpresasAbertoMobile(!empresasAbertoMobile)}
+                className="w-full min-h-[44px] flex items-center justify-between text-base font-bold text-zinc-700 hover:text-emerald-900"
+              >
+                Para Empresas
+                <ChevronDown className={`w-4 h-4 transition-transform duration-300 ${empresasAbertoMobile ? 'rotate-180' : ''}`} />
+              </button>
+              {empresasAbertoMobile && (
+                <div className="pl-4 border-l-2 border-emerald-100 ml-1">
+                  {empresas.map((item) => (
+                    <a
+                      key={item.href}
+                      href={item.href}
+                      onClick={() => setMenuAberto(false)}
+                      className="min-h-[44px] flex items-center text-base font-bold text-zinc-600 hover:text-emerald-900"
+                    >
+                      {item.label}
                     </a>
                   ))}
                 </div>
