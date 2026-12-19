@@ -3,6 +3,19 @@
 import { useEffect, useRef, useState } from 'react';
 import { useRouter, usePathname } from 'next/navigation';
 import { apiFetch, limparSessao } from '@/services/api';
+import {
+  EVENTO_PERFIL,
+  guardarPerfil,
+  normalizarPerfil,
+  obterPerfilGuardado,
+  podeAcessarRota,
+  primeiraRotaPermitida,
+  rotuloPapel,
+  temPermissao,
+  TODAS_PERMISSOES,
+  type PerfilSessao,
+  type Permissao,
+} from '@/lib/permissoes';
 
 export default function DashboardLayout({
   children,
@@ -12,12 +25,19 @@ export default function DashboardLayout({
   const router = useRouter();
   const pathname = usePathname();
   const [autorizado, setAutorizado] = useState(false);
+  // 👥 ADMINISTRADORES: perfil com papel/permissões vindo do
+  // /api/auth/me. Monta o menu filtrado e barra rota digitada
+  // sem acesso (a autorização de verdade é do servidor).
+  const [perfil, setPerfil] = useState<PerfilSessao | null>(null);
+  // Sessão válida mas sem cadastro ativo de administrador
+  // (403 do /me: desativado ou fora da lista).
+  const [semCadastro, setSemCadastro] = useState(false);
   // 🎨 DESIGN: começa fechada direto no celular (sem piscar aberta
   // no primeiro carregamento); no servidor, começa aberta.
   const [sidebarAberta, setSidebarAberta] = useState(
     () => (typeof window === 'undefined' ? true : window.innerWidth >= 768)
   );
-  const [usuario, setUsuario] = useState<{ nome: string; email: string } | null>(null);
+  const usuario = perfil;
   // 🎨 DESIGN (06/12/2026): lembra se o fechamento foi automático
   // (janela estreita/celular), para reabrir sozinho ao voltar ao desktop.
   const colapsoAutomatico = useRef(false);
@@ -25,7 +45,6 @@ export default function DashboardLayout({
   useEffect(() => {
     const validarSessao = async () => {
       const token = localStorage.getItem('ark_token');
-      const userString = localStorage.getItem('ark_user');
 
       if (!token) {
         router.push('/login');
@@ -38,24 +57,76 @@ export default function DashboardLayout({
       // servidor (GET /api/auth/me). Se o token não vale mais, o
       // apiFetch limpa a sessão e volta para o login. Se o backend
       // estiver fora do ar no momento (ex.: Render acordando), a
-      // falha de rede não tranca a tela: o painel abre e as
-      // chamadas de gestão vão validar de novo quando o servidor
-      // responder.
+      // falha de rede não tranca a tela: o painel abre com o
+      // perfil guardado no login e as chamadas de gestão vão
+      // validar de novo quando o servidor responder.
+      //
+      // 👥 ADMINISTRADORES (19/12/2026): o /me agora devolve
+      // papel/permissões/dono; o perfil é guardado na sessão e
+      // monta o menu. Resposta 403 = conta sem cadastro ativo
+      // de administrador (desativada ou fora da lista): tela
+      // amigável em vez de painel vazio. Backend antigo sem os
+      // campos novos cai no fallback "dono temporário" de
+      // lib/permissoes (janela de deploy; backend publica
+      // primeiro).
       try {
         const res = await apiFetch('/api/auth/me');
-        if (!res.ok) return; // apiFetch já limpou a sessão e redirecionou
+        if (res.status === 401) return; // apiFetch já limpou a sessão e redirecionou
+        if (res.status === 403) {
+          setSemCadastro(true);
+          setAutorizado(true);
+          return;
+        }
+        if (res.ok) {
+          const dados = await res.json().catch(() => null);
+          const perfilServidor = normalizarPerfil(dados);
+          if (perfilServidor) {
+            guardarPerfil(perfilServidor);
+            setPerfil(perfilServidor);
+            setAutorizado(true);
+            return;
+          }
+        }
+        // Resposta inesperada do servidor: segue com o perfil
+        // guardado, como na falha de rede.
+        console.error('Resposta inesperada ao validar a sessão; seguindo com o perfil guardado.');
       } catch {
         console.error('Não foi possível validar a sessão no servidor; seguindo com o token guardado.');
       }
 
+      const guardado = obterPerfilGuardado();
+      // Sem perfil guardado e sem resposta do servidor, mantém
+      // o comportamento anterior ao pacote (painel abre, menu
+      // completo) para o dono não ficar trancado fora numa
+      // queda do backend; as chamadas de gestão continuam
+      // barradas no servidor até ele responder.
+      setPerfil(
+        guardado || {
+          uid: '',
+          nome: 'Administrador',
+          email: '',
+          papel: 'dono',
+          permissoes: [...TODAS_PERMISSOES],
+          dono: true,
+          legado: true,
+        }
+      );
       setAutorizado(true);
-      if (userString) {
-        setUsuario(JSON.parse(userString));
-      }
     };
 
     validarSessao();
   }, [router]);
+
+  // "Meus dados" (Administradores) avisa quando nome/e-mail
+  // mudam: o rodapé do menu atualiza sem recarregar a página.
+  useEffect(() => {
+    const aoAtualizar = (evento: Event) => {
+      const novo = (evento as CustomEvent<PerfilSessao>).detail;
+      if (novo) setPerfil(novo);
+    };
+    window.addEventListener(EVENTO_PERFIL, aoAtualizar);
+    return () => window.removeEventListener(EVENTO_PERFIL, aoAtualizar);
+  }, []);
 
   // 🎨 DESIGN (06/12/2026): menu colapsável no celular. Abaixo de 768px
   // a barra lateral começa fechada (antes ela comia ~40% da tela e
@@ -91,13 +162,45 @@ export default function DashboardLayout({
     );
   }
 
-  // 🔒 ETAPA 1 SEGURANÇA (2026-12-06): o item "Cadastrar Admin" foi
-  // removido do menu. O cadastro público de administrador foi fechado;
-  // administradores passam a ser criados só no console do Firebase.
+  // Conta autenticada, mas sem cadastro ativo de administrador
+  // (desativada ou removida da lista): não abre área nenhuma.
+  if (semCadastro) {
+    return (
+      <div className="min-h-screen bg-stone-50 flex items-center justify-center p-4">
+        <div className="w-full max-w-md rounded-2xl border border-zinc-200 bg-white p-6 text-center shadow-sm sm:p-8">
+          <h1 className="font-serif text-xl font-black uppercase tracking-tight text-zinc-900">
+            Acesso não liberado
+          </h1>
+          <p className="mt-3 text-sm leading-relaxed text-zinc-600">
+            Esta conta não está ativa como administradora da Ark Eucalipto. Se você
+            trabalha com a gente, peça ao dono para conferir o seu cadastro em
+            Administradores.
+          </p>
+          <button
+            type="button"
+            onClick={handleSairDoSistema}
+            className="mt-6 min-h-11 w-full rounded-xl bg-emerald-800 px-4 text-sm font-bold text-white transition-colors hover:bg-emerald-900"
+          >
+            Sair e entrar com outra conta
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  // 👥 ADMINISTRADORES (19/12/2026): cada item declara o acesso
+  // exigido e o menu só mostra o que a pessoa pode abrir.
+  // Painel Geral exige 'relatorios' (sem ela, some do menu);
+  // Gerenciar Site abre para quem tem site, pedidos ou fiscal
+  // (as abas internas são filtradas na própria página);
+  // Configurações (backup/auditoria) e Administradores são só
+  // do dono. Esconder é cosmética: a API barra com 403 quem
+  // chamar direto sem permissão.
   const menuItens = [
     {
       nome: 'Painel Geral',
       href: '/dashboard',
+      acesso: ['relatorios'] as Permissao[],
       icone: (
         <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 3.055A9.003 9.003 0 1020.945 13H11V3.055z" />
@@ -108,6 +211,7 @@ export default function DashboardLayout({
     {
     nome: 'Fluxo Financeiro', // 🟢 NOVO LINK INJETADO COM ÍCONE DE MOEDA (DIRETO PRO DIRETÓRIO NOVO)
     href: '/dashboard/financeiro',
+    acesso: ['financeiro'] as Permissao[],
     icone: (
       <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
@@ -117,6 +221,7 @@ export default function DashboardLayout({
     {
       nome: 'Gerenciar Leads',
       href: '/dashboard/leads',
+      acesso: ['leads_campanhas'] as Permissao[],
       icone: (
         <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" />
@@ -127,6 +232,7 @@ export default function DashboardLayout({
       // 👥 Módulo Comercial — Etapa 1: cadastro de clientes do pátio.
       nome: 'Clientes',
       href: '/dashboard/clientes',
+      acesso: ['comercial'] as Permissao[],
       icone: (
         <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
@@ -137,6 +243,7 @@ export default function DashboardLayout({
       // 🧾 Módulo Comercial — Etapa 2: orçamentos do pátio.
       nome: 'Orçamentos',
       href: '/dashboard/orcamentos',
+      acesso: ['comercial'] as Permissao[],
       icone: (
         <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
@@ -148,6 +255,7 @@ export default function DashboardLayout({
       // notas + configuração fiscal em abas dentro de Notas Fiscais.
       nome: 'Notas Fiscais',
       href: '/dashboard/notas-fiscais',
+      acesso: ['fiscal'] as Permissao[],
       icone: (
         <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2zM9 7h6" />
@@ -159,6 +267,7 @@ export default function DashboardLayout({
       // contatos com aceite, rascunhos, teste e envio.
       nome: 'Campanhas',
       href: '/dashboard/campanhas',
+      acesso: ['leads_campanhas'] as Permissao[],
       icone: (
         <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
@@ -168,6 +277,7 @@ export default function DashboardLayout({
     {
       nome: 'Madeiras e Estoque',
       href: '/dashboard/produtos',
+      acesso: ['produtos_estoque'] as Permissao[],
       icone: (
         <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" />
@@ -179,6 +289,7 @@ export default function DashboardLayout({
       // órfã, sem caminho para chegar nela).
       nome: 'Configurações',
       href: '/dashboard/configuracoes',
+      acesso: 'dono' as const,
       icone: (
         <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
@@ -187,8 +298,21 @@ export default function DashboardLayout({
       ),
     },
     {
+      // 👥 ADMINISTRADORES: só o dono vê e acessa. Meus dados,
+      // lista, convite com permissões, desativar e remover.
+      nome: 'Administradores',
+      href: '/dashboard/administradores',
+      acesso: 'dono' as const,
+      icone: (
+        <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
+        </svg>
+      ),
+    },
+    {
       nome: 'Gerenciar Site',
       href: '/dashboard/site',
+      acesso: ['site', 'pedidos', 'fiscal'] as Permissao[],
       icone: (
         <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
@@ -197,6 +321,18 @@ export default function DashboardLayout({
       ),
     },
   ];
+
+  const menuVisivel = menuItens.filter((item) =>
+    item.acesso === 'dono'
+      ? perfil?.dono === true
+      : item.acesso.some((p) => temPermissao(perfil, p))
+  );
+
+  // Rota digitada na mão sem acesso à área: a página nem monta
+  // (nenhuma chamada de gestão dispara) e a pessoa vê a tela
+  // amigável com o caminho para a primeira área dela.
+  const rotaPermitida = podeAcessarRota(perfil, pathname || '/dashboard');
+  const rotaInicial = primeiraRotaPermitida(perfil);
 
   return (
     <div className="min-h-screen bg-stone-50 flex text-zinc-800 transition-all duration-300">
@@ -232,8 +368,10 @@ export default function DashboardLayout({
           </div>
 
           <nav className="p-3 space-y-2">
-            {menuItens.map((item) => {
-              const ativo = pathname === item.href;
+            {menuVisivel.map((item) => {
+              const ativo =
+                pathname === item.href ||
+                (item.href !== '/dashboard' && pathname?.startsWith(`${item.href}/`));
               return (
                 <a
                   key={item.href}
@@ -274,6 +412,11 @@ export default function DashboardLayout({
                 <p className="text-[11px] text-emerald-500 truncate mt-0.5">
                   {usuario?.email || 'admin@ark.com'}
                 </p>
+                {usuario && (
+                  <p className="text-[11px] font-bold text-emerald-400 truncate mt-0.5">
+                    {rotuloPapel(usuario.papel)}
+                  </p>
+                )}
               </>
             ) : (
               <div className="w-8 h-8 rounded-full bg-emerald-900 flex items-center justify-center font-bold text-xs text-emerald-300 uppercase">
@@ -329,7 +472,34 @@ export default function DashboardLayout({
 
         {/* CONTEÚDO INTERNO */}
         <main className="p-3 sm:p-6 md:p-8 flex-1 min-w-0 w-full max-w-full overflow-x-clip animate-fadeIn">
-          {children}
+          {rotaPermitida ? (
+            children
+          ) : (
+            <div className="mx-auto w-full max-w-md rounded-2xl border border-zinc-200 bg-white p-6 text-center shadow-sm sm:p-8">
+              <h1 className="font-serif text-xl font-black uppercase tracking-tight text-zinc-900">
+                Sem acesso a esta área
+              </h1>
+              <p className="mt-3 text-sm leading-relaxed text-zinc-600">
+                {perfil
+                  ? `O seu acesso (${rotuloPapel(perfil.papel)}) não inclui esta parte do painel. `
+                  : 'O seu acesso não inclui esta parte do painel. '}
+                Se você precisa dela para trabalhar, peça ao dono para liberar em
+                Administradores.
+              </p>
+              {rotaInicial ? (
+                <a
+                  href={rotaInicial}
+                  className="mt-6 flex min-h-11 w-full items-center justify-center rounded-xl bg-emerald-800 px-4 text-sm font-bold text-white transition-colors hover:bg-emerald-900"
+                >
+                  Ir para a minha área
+                </a>
+              ) : (
+                <p className="mt-6 rounded-xl bg-amber-50 p-3 text-xs font-medium text-amber-900">
+                  Nenhuma área está liberada para a sua conta ainda.
+                </p>
+              )}
+            </div>
+          )}
         </main>
       </div>
     </div>
