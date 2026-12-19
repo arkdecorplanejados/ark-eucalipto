@@ -13,8 +13,8 @@
 //
 // Princípio central: campo vazio = texto padrão do código. O
 // documento só guarda o que foi alterado; a página pública
-// mescla campo a campo e, se o documento não existir (404
-// limpo), mostra exatamente o conteúdo atual do código.
+// mescla campo a campo e, se o documento não existir (200 com
+// conteudo:null), mostra exatamente o conteúdo atual do código.
 // "Restaurar padrão" apaga o documento e mantém o histórico
 // (subcoleção `historico`, uma cópia por versão publicada).
 //
@@ -291,8 +291,18 @@ function slugValido(valor: unknown): SlugPagina | null {
 }
 
 // GET /api/paginas/:slug — público. Página nunca editada (ou
-// restaurada) devolve 404 limpo e a página usa o texto padrão
-// do código; nunca página quebrada.
+// restaurada) devolve 200 com conteudo:null e a página usa o
+// texto padrão do código; nunca página quebrada.
+//
+// CORREÇÃO DE CACHE (19/12/2026): antes era 404 limpo. O
+// Data Cache do Next (fetch com revalidate: 300) só substitui
+// a entrada cacheada numa revalidação bem-sucedida (200):
+// publicar (200) aparecia rápido, mas restaurar (404) era
+// tratado como revalidação que falhou e a entrada antiga —
+// o conteúdo editado — continuava sendo servida por tempo
+// indeterminado (>1h observado). Com 200 + conteudo:null a
+// revalidação sucede e o padrão entra no cache igual ao
+// publicar. Slug inválido continua 404.
 export async function obterPaginaPublica(req: Request, res: Response) {
   try {
     const slug = slugValido(req.params.slug);
@@ -301,11 +311,14 @@ export async function obterPaginaPublica(req: Request, res: Response) {
     }
     const snap = await db.collection(COLECAO).doc(slug).get();
     if (!snap.exists) {
-      return res.status(404).json({ error: 'Página ainda não editada.' });
+      return res
+        .status(200)
+        .json({ slug, editada: false, versao: null, conteudo: null });
     }
     const dados = snap.data() || {};
     return res.status(200).json({
       slug,
+      editada: true,
       versao: Number(dados.versao) || 0,
       conteudo: dados.conteudo || conteudoVazio(),
     });
