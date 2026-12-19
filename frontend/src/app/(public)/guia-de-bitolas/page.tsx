@@ -21,6 +21,7 @@ import { OG_IMAGE, OG_IMAGE_ALT, SITE_URL, serializarJsonLd } from '@/lib/seo';
 import { formatarCentavos } from '@/lib/precos';
 import { infoPrecoProduto, formatarDataCurta } from '@/lib/promocao';
 import CapturaEmail from '@/components/CapturaEmail';
+import { buscarConteudoPagina, secaoPorId } from '@/lib/paginasConteudo';
 
 // Preço do guia acompanha o painel: página dinâmica com fetch
 // de cache curto (5 min), como /produtos já faz com 1h.
@@ -145,45 +146,19 @@ const USOS = [
   },
 ];
 
-const FAQ = [
-  {
-    pergunta: 'Qual bitola de mourão para cerca de gado?',
-    resposta:
-      'Para a cerca de gado do dia a dia, a indicação é o mourão BT 8-10 de 2,20 m ao longo do trecho, com peças mais grossas (BT 10-12) nos cantos, na porteira e nos pontos onde o arame é esticado.',
-  },
-  {
-    pergunta: 'Quantos mourões para 100 metros de cerca?',
-    resposta:
-      'Com espaçamento de 2,5 m entre mourões, são 41 postes para 100 m (40 vãos + 1 poste da ponta); a cada 3 m, são 35 postes. Some os cantos reforçados e as escoras. Na calculadora do site você faz a conta exata da sua cerca.',
-  },
-  {
-    pergunta: 'Mourão in natura ou tratado: qual escolher?',
-    resposta:
-      'O in natura é a madeira sem tratamento químico e resolve bem a maioria das cercas, com preço menor por peça. O autoclavado é tratado em autoclave e é a escolha de quem quer a opção tratada, principalmente nos pontos principais. A decisão depende do uso e do orçamento da obra.',
-  },
-  {
-    pergunta: 'Qual o espaçamento entre mourões?',
-    resposta:
-      'O espaçamento usual fica entre 2,5 m e 3 m. Espaçamento menor deixa a cerca mais reforçada, mas usa mais mourões; espaçamento maior usa menos peças.',
-  },
-  {
-    pergunta: 'Vocês entregam para todo o Brasil? Como funciona o frete?',
-    resposta:
-      'Sim, a entrega é para todo o Brasil, a partir de uma carga de caminhão truck. O frete é combinado no WhatsApp antes da compra, porque depende da quantidade, da distância e da rota. A descarga é por conta do comprador.',
-  },
-  {
-    pergunta: 'Posso retirar no pátio?',
-    resposta:
-      'Pode. A retirada é gratuita no pátio em Vitória da Conquista (BA) — Rua B, quadra A, lote 06, Ibirapuera — em qualquer quantidade.',
-  },
-];
-
 export default async function GuiaDeBitolasPage() {
-  const catalogo = await buscarCatalogo();
+  const [catalogo, conteudo] = await Promise.all([
+    buscarCatalogo(),
+    buscarConteudoPagina('guia-de-bitolas'),
+  ]);
+  const secTabela = secaoPorId(conteudo, 'tabela-bitolas');
+  const secInNatura = secaoPorId(conteudo, 'in-natura-ou-tratado');
+  const secEspacamento = secaoPorId(conteudo, 'espacamento-100m');
+  const secErros = secaoPorId(conteudo, 'erros-comuns');
   const jsonLd = {
     '@context': 'https://schema.org',
     '@type': 'FAQPage',
-    mainEntity: FAQ.map((item) => ({
+    mainEntity: conteudo.faq.map((item) => ({
       '@type': 'Question',
       name: item.pergunta,
       acceptedAnswer: { '@type': 'Answer', text: item.resposta },
@@ -199,12 +174,12 @@ export default async function GuiaDeBitolasPage() {
       {/* 🌲 BANNER PARALLAX PADRÃO DO SITE (mesmo de /produtos, /diferenciais e /faq) */}
       <div
         className="relative h-[280px] md:h-[340px] bg-fixed bg-cover flex items-center justify-center overflow-hidden transition-all duration-500"
-        style={{ backgroundImage: `url('https://images.unsplash.com/photo-1601597111158-2fceff292cdc?w=1600&auto=format&fit=crop&q=80')`, backgroundPosition: 'center' }}
+        style={{ backgroundImage: `url('${conteudo.banner.imagemUrl}')`, backgroundPosition: 'center' }}
       >
         {/* ⚡ Acelera o LCP forçando o pre-load prioritário no celular */}
         <img
-          src="https://images.unsplash.com/photo-1601597111158-2fceff292cdc?w=1600&auto=format&fit=crop&q=80"
-          alt=""
+          src={conteudo.banner.imagemUrl}
+          alt={conteudo.banner.imagemAlt}
           className="hidden"
           // @ts-ignore
           fetchpriority="high"
@@ -223,13 +198,13 @@ export default async function GuiaDeBitolasPage() {
 
         <div className="relative text-center space-y-2.5 max-w-3xl px-4 pt-12 md:pt-0 animate-fadeIn">
           <span className="inline-flex items-center gap-1.5 bg-emerald-800/80 text-emerald-200 border border-emerald-600 px-4 py-1.5 rounded-full text-[11px] font-black uppercase tracking-widest shadow-sm">
-            <Ruler className="w-3.5 h-3.5" aria-hidden="true" /> Guia Ark Eucalipto
+            <Ruler className="w-3.5 h-3.5" aria-hidden="true" /> {conteudo.banner.selo}
           </span>
           <h1 className="text-2xl md:text-4xl font-serif font-black text-white uppercase tracking-tight leading-none drop-shadow-sm">
-            Qual bitola de mourão para cada cerca?
+            {conteudo.banner.titulo}
           </h1>
           <p className="text-xs md:text-sm text-zinc-200/90 font-medium tracking-wide drop-shadow-sm max-w-xl mx-auto leading-relaxed">
-            Bitola indicada para cada uso
+            {conteudo.banner.subtitulo}
           </p>
           <div className="flex flex-wrap items-center justify-center gap-3 pt-1.5">
             <a
@@ -252,16 +227,25 @@ export default async function GuiaDeBitolasPage() {
 
       <div className="ark-conteudo max-w-5xl mx-auto px-4 sm:px-6 py-10 md:py-14">
         <p className="text-base text-zinc-600 mt-3 leading-relaxed">
-          Resposta rápida: <strong>BT 6-8</strong> para cerca leve e divisa,{' '}
-          <strong>BT 8-10</strong> para cerca de gado no dia a dia e{' '}
-          <strong>BT 10-12</strong> nos cantos, curral e porteira, onde a força
-          do arame se concentra. Bitola é a grossura aproximada da peça: quanto
-          maior, mais grossa e forte ela é.
+          {conteudo.intro.respostaEditada ? (
+            conteudo.intro.respostaDireta
+          ) : (
+            <>
+              Resposta rápida: <strong>BT 6-8</strong> para cerca leve e divisa,{' '}
+              <strong>BT 8-10</strong> para cerca de gado no dia a dia e{' '}
+              <strong>BT 10-12</strong> nos cantos, curral e porteira, onde a força
+              do arame se concentra. Bitola é a grossura aproximada da peça: quanto
+              maior, mais grossa e forte ela é.
+            </>
+          )}
         </p>
+        {conteudo.intro.paragrafos.map((paragrafo) => (
+          <p key={paragrafo} className="text-base text-zinc-600 mt-3 leading-relaxed">{paragrafo}</p>
+        ))}
 
         {/* Tabela por uso */}
         <h2 className="text-2xl font-serif font-black text-zinc-900 mt-10 mb-4">
-          Bitola indicada para cada uso
+          {secTabela.titulo}
         </h2>
         <div className="space-y-3">
           {USOS.map((item) => {
@@ -317,15 +301,14 @@ export default async function GuiaDeBitolasPage() {
             );
           })}
         </div>
-        <p className="text-xs text-zinc-500 mt-3">
-          Esticadores mais grossos e outros itens sob encomenda são cotados no
-          WhatsApp. Retirada gratuita no pátio em Vitória da Conquista (BA), em
-          qualquer quantidade.
-        </p>
+        <p className="text-xs text-zinc-500 mt-3">{secTabela.paragrafos[0]}</p>
+        {secTabela.paragrafos.slice(secTabela.paragrafosPadrao.length).map((paragrafo) => (
+          <p key={paragrafo} className="text-xs text-zinc-500 mt-3">{paragrafo}</p>
+        ))}
 
         {/* In natura x tratado */}
         <h2 className="text-2xl font-serif font-black text-zinc-900 mt-12 mb-4">
-          Mourão in natura ou tratado?
+          {secInNatura.titulo}
         </h2>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div className="border border-stone-200 rounded-2xl p-6">
@@ -333,9 +316,7 @@ export default async function GuiaDeBitolasPage() {
               <Trees className="w-4 h-4" /> In natura
             </p>
             <p className="text-sm text-zinc-600 mt-2 leading-relaxed">
-              Madeira sem tratamento químico, com o menor preço por peça. É a
-              escolha da maioria das cercas de divisa e de gado, principalmente
-              quando a quantidade de mourões é grande.
+              {secInNatura.paragrafos[0]}
             </p>
           </div>
           <div className="border border-stone-200 rounded-2xl p-6">
@@ -343,39 +324,47 @@ export default async function GuiaDeBitolasPage() {
               <ShieldCheck className="w-4 h-4" /> Tratado (autoclavado)
             </p>
             <p className="text-sm text-zinc-600 mt-2 leading-relaxed">
-              Madeira tratada em autoclave, com preço maior por peça. Vale
-              considerar nos pontos principais da cerca — cantos, porteira e
-              curral — ou quando o projeto pede a opção tratada.
+              {secInNatura.paragrafos[1]}
             </p>
           </div>
         </div>
         <p className="text-sm text-zinc-600 mt-4 leading-relaxed">
-          Não existe resposta única: depende do uso, do terreno e do orçamento.
-          Se ficar na dúvida, chama no WhatsApp que a gente ajuda a escolher sem
-          empurrar a peça mais cara.
+          {secInNatura.paragrafos[2]}
         </p>
+        {secInNatura.paragrafos.slice(secInNatura.paragrafosPadrao.length).map((paragrafo) => (
+          <p key={paragrafo} className="text-sm text-zinc-600 mt-4 leading-relaxed">{paragrafo}</p>
+        ))}
 
         {/* Espaçamento e quantidade */}
         {/* Faixa de foto larga em parallax, igual à home */}
         <div
           className="ark-faixa-parallax"
-          style={{ backgroundImage: `url('https://images.unsplash.com/photo-1513836279014-a89f7a76ae86?auto=format&fit=crop&q=80&w=1600')` }}
+          style={{ backgroundImage: `url('${conteudo.faixas[0].imagemUrl}')` }}
         >
-          <p className="ark-faixa-frase">Mourões in natura e tratado</p>
+          <p className="ark-faixa-frase">{conteudo.faixas[0].frase}</p>
         </div>
 
         <h2 className="text-2xl font-serif font-black text-zinc-900 mt-12 mb-4">
-          Espaçamento e quantos mourões por 100 m
+          {secEspacamento.titulo}
         </h2>
         <p className="text-sm text-zinc-600 leading-relaxed">
-          O espaçamento usual entre mourões fica entre <strong>2,5 m</strong> e{' '}
-          <strong>3 m</strong>. Para 100 m de cerca, a conta pronta é: a cada
-          2,5 m, são <strong>41 postes</strong> (40 vãos + 1 poste da ponta); a
-          cada 3 m, <strong>35 postes</strong> — mais os cantos reforçados e as
-          escoras. É a mesma conta da calculadora: metragem ÷ espaçamento,
-          arredondando para cima, + 1.
-          Espaçamento menor deixa a cerca mais reforçada, mas usa mais mourões.
+          {secEspacamento.paragrafos[0] !== secEspacamento.paragrafosPadrao[0] ? (
+            secEspacamento.paragrafos[0]
+          ) : (
+            <>
+              O espaçamento usual entre mourões fica entre <strong>2,5 m</strong> e{' '}
+              <strong>3 m</strong>. Para 100 m de cerca, a conta pronta é: a cada
+              2,5 m, são <strong>41 postes</strong> (40 vãos + 1 poste da ponta); a
+              cada 3 m, <strong>35 postes</strong> — mais os cantos reforçados e as
+              escoras. É a mesma conta da calculadora: metragem ÷ espaçamento,
+              arredondando para cima, + 1.
+              Espaçamento menor deixa a cerca mais reforçada, mas usa mais mourões.
+            </>
+          )}
         </p>
+        {secEspacamento.paragrafos.slice(secEspacamento.paragrafosPadrao.length).map((paragrafo) => (
+          <p key={paragrafo} className="text-sm text-zinc-600 mt-4 leading-relaxed">{paragrafo}</p>
+        ))}
         <Link
           href="/#calculadora"
           className="inline-flex items-center gap-2 mt-5 bg-zinc-900 hover:bg-emerald-700 text-white px-6 py-4 rounded-xl text-sm font-black uppercase tracking-wider transition-colors"
@@ -385,34 +374,61 @@ export default async function GuiaDeBitolasPage() {
 
         {/* Erros comuns */}
         <h2 className="text-2xl font-serif font-black text-zinc-900 mt-12 mb-4">
-          Erros comuns na hora de comprar
+          {secErros.titulo}
         </h2>
         <ul className="space-y-2 text-sm text-zinc-600 leading-relaxed list-disc pl-5">
           <li>
+            {secErros.paragrafos[0] !== secErros.paragrafosPadrao[0] ? (
+              secErros.paragrafos[0]
+            ) : (
+              <>
             <strong>Bitola fina no canto:</strong> é no canto e na porteira que o
             arame puxa; ali a peça precisa ser mais grossa e escorada.
+              </>
+            )}
           </li>
           <li>
+            {secErros.paragrafos[1] !== secErros.paragrafosPadrao[1] ? (
+              secErros.paragrafos[1]
+            ) : (
+              <>
             <strong>Espaçamento largo demais:</strong> economiza mourão, mas a
             cerca fica frouxa e o gado força entre as peças.
+              </>
+            )}
           </li>
           <li>
+            {secErros.paragrafos[2] !== secErros.paragrafosPadrao[2] ? (
+              secErros.paragrafos[2]
+            ) : (
+              <>
             <strong>Esquecer o reforço da porteira:</strong> porteira sem mourão
             reforçado e escora entorta com o uso.
+              </>
+            )}
           </li>
           <li>
+            {secErros.paragrafos[3] !== secErros.paragrafosPadrao[3] ? (
+              secErros.paragrafos[3]
+            ) : (
+              <>
             <strong>Comprar sem combinar o frete antes:</strong> o frete depende
             da quantidade, da distância e da rota — combine no WhatsApp antes de
             fechar o pedido.
+              </>
+            )}
           </li>
+          {secErros.paragrafos.slice(secErros.paragrafosPadrao.length).map((paragrafo) => (
+            <li key={paragrafo}>{paragrafo}</li>
+          ))}
         </ul>
 
         {/* Faixa de foto larga em parallax, igual à home */}
         <div
           className="ark-faixa-parallax"
-          style={{ backgroundImage: `url('https://images.unsplash.com/photo-1448375240586-882707db888b?w=1600&auto=format&fit=crop&q=80')` }}
+          style={{ backgroundImage: `url('${conteudo.faixas[1].imagemUrl}')` }}
         >
-          <p className="ark-faixa-frase">Entrega para todo o Brasil</p>
+          <p className="ark-faixa-frase">{conteudo.faixas[1].frase}</p>
         </div>
 
         {/* FAQ */}
@@ -420,7 +436,7 @@ export default async function GuiaDeBitolasPage() {
           Perguntas frequentes
         </h2>
         <div className="space-y-4">
-          {FAQ.map((item) => (
+          {conteudo.faq.map((item) => (
             <div key={item.pergunta} className="border border-stone-200 rounded-2xl p-5">
               <h3 className="text-base font-serif font-black text-zinc-900">
                 {item.pergunta}
@@ -432,12 +448,9 @@ export default async function GuiaDeBitolasPage() {
 
         {/* CTA final */}
         <div className="bg-emerald-950 text-white rounded-2xl p-6 md:p-8 mt-12">
-          <h2 className="text-2xl font-serif font-black">Pronto para cotar sua cerca?</h2>
+          <h2 className="text-2xl font-serif font-black">{conteudo.ctaFinal.titulo}</h2>
           <p className="text-sm text-emerald-200/90 mt-2 leading-relaxed">
-            Chama no WhatsApp (77) 99806-0448 para cotar os mourões e o frete
-            antes de comprar. Entrega para todo o Brasil a partir de uma carga de
-            caminhão truck, ou retirada gratuita no pátio: Rua B, quadra A, lote
-            06 — Ibirapuera, Vitória da Conquista (BA).
+            {conteudo.ctaFinal.texto}
           </p>
           <div className="flex flex-col sm:flex-row gap-3 mt-5">
             <a
