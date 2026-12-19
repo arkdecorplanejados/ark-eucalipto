@@ -13,8 +13,9 @@
 //   o padrão). Apagar o campo volta ao padrão; "Restaurar
 //   padrão" volta a página inteira.
 // - Publicar direto ao salvar, com confirmação na tela.
-//   A edição pode levar até ~5 min para aparecer no site
-//   (mesmo cache dos preços) — o aviso vai na confirmação.
+//   Publicar e restaurar invalidam o cache da página na hora
+//   (POST /api/paginas/revalidar); se a invalidação falhar,
+//   vale o teto de ~5 min da revalidação automática.
 // - Travas anti-sobrescrita (padrão da vitrine): publicar só
 //   depois de carregar o conteúdo atual do servidor; erro de
 //   rede não perde o que foi digitado; sair com alteração
@@ -25,8 +26,29 @@
 // ============================================================
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { apiFetch } from '@/services/api';
+import { apiFetch, obterToken } from '@/services/api';
 import { PADROES_PAGINAS, type PaginaPadrao } from '@/lib/paginasPadrao';
+
+// Invalida o cache público da página logo após publicar ou
+// restaurar, para a mudança aparecer em instantes (antes,
+// restaurar podia ficar >1h servindo o conteúdo editado).
+// Melhor esforço: se falhar, a revalidação automática de
+// ~5 min cobre — nunca trava nem desfaz o que já foi salvo.
+async function revalidarPaginaPublica(slug: string): Promise<void> {
+  try {
+    const token = obterToken();
+    await fetch('/api/paginas/revalidar', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: JSON.stringify({ slug }),
+    });
+  } catch {
+    // Silencioso de propósito: o teto de ~5 min continua valendo.
+  }
+}
 
 interface StatusPagina {
   slug: string;
@@ -319,9 +341,10 @@ export default function PaginasSite() {
       const res = await apiFetch(`/api/paginas/${slug}`, { method: 'DELETE' });
       const dados = await res.json().catch(() => null);
       if (!res.ok) throw new Error(dados?.error || 'Erro ao restaurar o padrão.');
+      await revalidarPaginaPublica(slug);
       setConfirmandoRestaurar(null);
       setMensagemLista(
-        'Página restaurada para o texto padrão do site. Pode levar até ~5 minutos para aparecer.'
+        'Página restaurada para o texto padrão do site. Já aparece na próxima visita (no máximo ~5 minutos).'
       );
       await carregarLista();
     } catch (e) {
@@ -633,9 +656,10 @@ function EditorPagina({
           dados?.error || 'Erro ao publicar. Nada foi alterado no site.'
         );
       }
+      await revalidarPaginaPublica(slug);
       setConfirmando(null);
       setMensagem(
-        `Página publicada (versão ${dados?.versao ?? ''}). Pode levar até ~5 minutos para aparecer no site.`
+        `Página publicada (versão ${dados?.versao ?? ''}). Já aparece na próxima visita (no máximo ~5 minutos).`
       );
       await carregar();
     } catch (e) {
@@ -664,9 +688,10 @@ function EditorPagina({
       if (!res.ok) {
         throw new Error(dados?.error || 'Erro ao restaurar o padrão.');
       }
+      await revalidarPaginaPublica(slug);
       setConfirmando(null);
       setMensagem(
-        'Página restaurada para o texto padrão do site. Pode levar até ~5 minutos para aparecer.'
+        'Página restaurada para o texto padrão do site. Já aparece na próxima visita (no máximo ~5 minutos).'
       );
       await carregar();
     } catch (e) {
