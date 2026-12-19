@@ -65,6 +65,13 @@
 // Pacote 05 (varredura 18/12, C4): contador de cota Notaas
 // no Resumo (componente ContadorCotaNotaas, trechos marcados
 // "pacote 05" neste arquivo) — contagem do painel, sem API nova.
+// Busca CNPJ no destinatário (18/12/2026): botão "Buscar
+// empresa pelo CNPJ" na etapa 3, reusando a rota admin de
+// clientes (GET /api/clientes/consulta-cnpj/:cnpj, BrasilAPI
+// + ReceitaWS reserva). Preenche só campo vazio, nunca troca
+// o digitado; divergência e situação ≠ ATIVA avisam; IE
+// continua manual. Vale para Cadastrar NF-e e edição, que
+// usam o mesmo formularioNota. Nada grava nem transmite.
 // Etapa 24: botão Espelho na barra do modal (modelo SG) —
 // prévia visual da nota em formato DANFE de conferência, com
 // selo "ESPELHO — SEM VALOR FISCAL", impressão/PDF pelo
@@ -78,6 +85,7 @@ import {
   AlertCircle,
   AlertTriangle,
   BarChart3,
+  Building2,
   CalendarDays,
   CheckCircle,
   ArrowDown,
@@ -106,6 +114,12 @@ import {
   X,
 } from 'lucide-react';
 import { apiFetch } from '@/services/api';
+import {
+  cnpjValido,
+  mascararCep,
+  mascararTelefone,
+  somenteDigitos,
+} from '@/lib/validacao';
 import { infoPrecoProduto } from '@/lib/promocao';
 import SelecaoProdutoModal, {
   ProdutoSelecionavel,
@@ -1416,6 +1430,10 @@ export default function NotasFiscaisPage() {
     tipo: 'cancelar' | 'correcao' | 'transmitir' | 'excluir' | 'editar';
   } | null>(null);
   const [formEdicao, setFormEdicao] = useState<any | null>(null);
+  // Busca de empresa pelo CNPJ no destinatário (mesma UX do
+  // cadastro de clientes): estado do botão e do aviso.
+  const [buscandoCnpj, setBuscandoCnpj] = useState(false);
+  const [avisoCnpj, setAvisoCnpj] = useState<{ tipo: 'ok' | 'alerta' | 'erro'; texto: string } | null>(null);
   // Etapa 6: catálogo para o modal de seleção de produtos.
   const [catalogo, setCatalogo] = useState<ProdutoSelecionavel[]>([]);
   const [selecaoAberta, setSelecaoAberta] = useState(false);
@@ -1662,6 +1680,7 @@ export default function NotasFiscaisPage() {
   }
 
   function abrirEdicao(nota: Nota) {
+    setAvisoCnpj(null);
     const dest = nota.destinatario || ({} as Nota['destinatario']);
     const end = dest.endereco || ({} as Nota['destinatario']['endereco']);
     setFormEdicao({
@@ -1802,16 +1821,119 @@ export default function NotasFiscaisPage() {
   }
 
   function fecharCadastro() {
+    setAvisoCnpj(null);
     setNotaNovaId(null);
     setPainelAcao(null);
     setFormEdicao(null);
     void carregar();
   }
 
+  // Busca a empresa pelo CNPJ do destinatário (dados públicos
+  // da Receita, via backend/BrasilAPI + ReceitaWS reserva —
+  // mesma rota admin do cadastro de clientes) e pré-preenche
+  // a etapa 3. Só preenche campo vazio: o que já foi digitado
+  // (ou veio de cliente/orçamento/pedido) nunca é trocado —
+  // divergência vira aviso para conferir. A inscrição
+  // estadual não vem dessa fonte: continua manual, e com ela
+  // o indicador de IE segue derivado no servidor como hoje.
+  // Não grava, não testa e não transmite nada: quem faz isso
+  // são os botões de sempre, depois da conferência.
+  async function buscarEmpresaDestinatario() {
+    if (!formEdicao) return;
+    const cnpj = somenteDigitos(String(formEdicao.documento || ''));
+    if (!cnpjValido(cnpj)) {
+      setAvisoCnpj({ tipo: 'erro', texto: 'Informe um CNPJ válido (14 números) para buscar a empresa.' });
+      return;
+    }
+    setBuscandoCnpj(true);
+    setAvisoCnpj(null);
+    try {
+      const res = await apiFetch(`/api/clientes/consulta-cnpj/${cnpj}`);
+      const dados = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setAvisoCnpj({
+          tipo: 'erro',
+          texto: dados.error || 'Não foi possível consultar o CNPJ agora. Preencha os dados na mão.',
+        });
+        return;
+      }
+      const divergencias: string[] = [];
+      // Compara sem máscara/caixa: CEP e telefone podem estar
+      // digitados com ou sem pontuação neste formulário.
+      const normalizar = (valor: string) =>
+        valor
+          .trim()
+          .toLowerCase()
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .replace(/[^a-z0-9]/g, '');
+      const preencher = (
+        atual: string,
+        novo: string | null | undefined,
+        rotulo: string
+      ): string => {
+        const valor = (novo || '').trim();
+        if (!valor) return atual;
+        if (!String(atual || '').trim()) return valor;
+        if (normalizar(String(atual)) !== normalizar(valor)) {
+          divergencias.push(`${rotulo}: na Receita consta "${valor}"`);
+        }
+        return atual;
+      };
+      const end = dados.endereco || {};
+      setFormEdicao((f: any) =>
+        !f
+          ? f
+          : {
+              ...f,
+              nome: preencher(f.nome, dados.razaoSocial, 'Razão social'),
+              email: preencher(f.email, dados.email, 'E-mail'),
+              telefone: preencher(
+                f.telefone,
+                dados.telefone ? mascararTelefone(dados.telefone) : null,
+                'Telefone'
+              ),
+              cep: preencher(
+                f.cep,
+                end.cep ? mascararCep(end.cep) : null,
+                'CEP'
+              ),
+              logradouro: preencher(f.logradouro, end.logradouro, 'Logradouro'),
+              numero: preencher(f.numero, end.numero, 'Número'),
+              complemento: preencher(f.complemento, end.complemento, 'Complemento'),
+              bairro: preencher(f.bairro, end.bairro, 'Bairro'),
+              cidade: preencher(f.cidade, end.cidade, 'Cidade'),
+              // UF em maiúsculas, como o campo faz ao digitar:
+              // itens adicionados depois derivam o CFOP dela.
+              uf: preencher(f.uf, end.uf ? String(end.uf).toUpperCase() : null, 'UF'),
+              codigoIbge: preencher(f.codigoIbge, end.codigoIbge, 'Código IBGE'),
+            }
+      );
+      const situacao = (dados.situacaoCadastral || '').toUpperCase();
+      const partes: string[] = [];
+      if (situacao && situacao !== 'ATIVA') {
+        partes.push(`Atenção: situação cadastral na Receita é ${situacao}. Confira antes de emitir a nota.`);
+      }
+      partes.push('Dados da empresa preenchidos a partir da Receita Federal. Confira os campos e a inscrição estadual, que não vem dessa consulta e continua manual.');
+      if (divergencias.length > 0) {
+        partes.push(`Campos já digitados foram mantidos. Divergências: ${divergencias.join('; ')}.`);
+      }
+      setAvisoCnpj({ tipo: situacao && situacao !== 'ATIVA' ? 'alerta' : 'ok', texto: partes.join(' ') });
+    } catch {
+      setAvisoCnpj({
+        tipo: 'erro',
+        texto: 'Não foi possível consultar o CNPJ agora. Preencha os dados na mão ou tente de novo em instantes.',
+      });
+    } finally {
+      setBuscandoCnpj(false);
+    }
+  }
+
   // Preenche o formulário a partir de cliente/orçamento/pedido
   // sem sair do modal.
   function preencherDestinatario(origem: any) {
     if (!formEdicao || !origem) return;
+    setAvisoCnpj(null);
     const end = origem.endereco || {};
     setFormEdicao({
       ...formEdicao,
@@ -1833,6 +1955,7 @@ export default function NotasFiscaisPage() {
 
   function preencherDaOrigem(origem: any, tipo: 'orcamento' | 'pedido') {
     if (!formEdicao || !origem) return;
+    setAvisoCnpj(null);
     const cliente = origem.cliente || origem.comprador || {};
     const end = origem.endereco || cliente.endereco || {};
     const uf = String(end.uf || '').toUpperCase();
@@ -2935,7 +3058,33 @@ export default function NotasFiscaisPage() {
                     </p>
                   </div>
                   {campo('Nome do destinatário *', 'nome')}
-                  {campo('CPF/CNPJ *', 'documento', { inputMode: 'numeric' })}
+                  <div className={rotuloClasse}>
+                    CPF/CNPJ *
+                    <input
+                      className={inputClasse}
+                      value={formEdicao.documento || ''}
+                      onChange={(e) => {
+                        setAvisoCnpj(null);
+                        setFormEdicao({ ...formEdicao, documento: e.target.value });
+                      }}
+                      inputMode="numeric"
+                    />
+                    {somenteDigitos(String(formEdicao.documento || '')).length === 14 ? (
+                      <button
+                        type="button"
+                        onClick={buscarEmpresaDestinatario}
+                        disabled={buscandoCnpj}
+                        className="min-h-11 mt-1 w-full inline-flex items-center justify-center gap-1.5 bg-amber-50 border border-amber-200 hover:bg-amber-100 text-amber-800 text-xs font-bold normal-case tracking-normal px-3 rounded-xl transition-all disabled:opacity-50"
+                      >
+                        {buscandoCnpj ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Building2 className="w-3.5 h-3.5" />}
+                        {buscandoCnpj ? 'Buscando empresa…' : 'Buscar empresa pelo CNPJ'}
+                      </button>
+                    ) : somenteDigitos(String(formEdicao.documento || '')).length !== 11 ? (
+                      <span className="text-[11px] font-medium normal-case tracking-normal text-stone-400">
+                        Empresa? Digite o CNPJ completo para buscar os dados na Receita.
+                      </span>
+                    ) : null}
+                  </div>
                   {campo('Inscrição estadual (ou ISENTO)', 'inscricaoEstadual')}
                   {campo('E-mail', 'email', { type: 'email' })}
                   {campo('Telefone/WhatsApp', 'telefone', { inputMode: 'tel' })}
@@ -2948,6 +3097,24 @@ export default function NotasFiscaisPage() {
                   {campo('CEP *', 'cep', { inputMode: 'numeric' })}
                   {campo('Código IBGE do município', 'codigoIbge', { inputMode: 'numeric' })}
                 </div>
+                {avisoCnpj && (
+                  <div
+                    className={`mt-4 flex items-start gap-2 text-xs font-bold px-4 py-3 rounded-2xl border ${
+                      avisoCnpj.tipo === 'erro'
+                        ? 'bg-rose-50 border-rose-200 text-rose-800'
+                        : avisoCnpj.tipo === 'alerta'
+                          ? 'bg-amber-50 border-amber-200 text-amber-900'
+                          : 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                    }`}
+                  >
+                    {avisoCnpj.tipo === 'ok' ? (
+                      <CheckCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                    ) : (
+                      <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                    )}
+                    <span>{avisoCnpj.texto}</span>
+                  </div>
+                )}
                 {subTitulo('Local de entrega (opcional, se diferente do destinatário)')}
                 <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                   {campo('CPF/CNPJ do local', 'entregaDocumento', { inputMode: 'numeric' })}
