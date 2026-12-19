@@ -31,6 +31,7 @@ import { OG_IMAGE, OG_IMAGE_ALT, SITE_URL, serializarJsonLd } from '@/lib/seo';
 import { formatarCentavos } from '@/lib/precos';
 import { infoPrecoProduto, formatarDataCurta } from '@/lib/promocao';
 import CapturaEmail from '@/components/CapturaEmail';
+import { buscarConteudoPagina, secaoPorId } from '@/lib/paginasConteudo';
 
 // Preço acompanha o painel: página dinâmica com fetch de cache
 // curto (5 min), como a /guia-de-bitolas já faz.
@@ -113,39 +114,6 @@ const ESPACAMENTOS = [
   { espacamento: '3,5 m', total: 30, intermediarios: 25, esticadores: 5, escoras: 10 },
 ];
 
-const FAQ = [
-  {
-    pergunta: 'Quantos mourões preciso para 100 metros de cerca?',
-    resposta:
-      'Com espaçamento de 2,5 m entre mourões, são 41 postes no total: 36 mourões intermediários BT 8-10 e 5 esticadores, mais 10 escoras de 3 m. Com 5 fios de arame, entra ainda 1 rolo de 500 m. Na calculadora do site você faz a conta com a metragem e o espaçamento da sua cerca.',
-  },
-  {
-    pergunta: 'E se o espaçamento for maior ou menor?',
-    resposta:
-      'Para os mesmos 100 m: a cada 2,0 m são 51 postes no total (46 intermediários); a cada 3,0 m, 35 postes (30 intermediários); a cada 3,5 m, 30 postes (25 intermediários). Os esticadores continuam 5 e as escoras, 10, porque eles dependem da metragem, não do espaçamento.',
-  },
-  {
-    pergunta: 'Quantos rolos de arame para 100 metros de cerca?',
-    resposta:
-      'Depende do número de fios: multiplique a metragem pelos fios. Com 5 fios, são 100 × 5 = 500 m de arame, ou seja, 1 rolo de 500 m. O arame é cotado no WhatsApp.',
-  },
-  {
-    pergunta: 'O que são esticadores e escoras na conta?',
-    resposta:
-      'Esticadores são os postes dos pontos onde o arame é esticado — cantos e trechos retos longos — e vão sob encomenda. As escoras são as peças de apoio que reforçam cada esticador, na conta de 2 escoras por esticador.',
-  },
-  {
-    pergunta: 'Vocês entregam para todo o Brasil? Como funciona o frete?',
-    resposta:
-      'Sim, a entrega é para todo o Brasil, a partir de uma carga de caminhão truck. O frete é combinado no WhatsApp antes da compra, porque depende da quantidade, da distância e da rota. A descarga é por conta do comprador.',
-  },
-  {
-    pergunta: 'Posso retirar no pátio?',
-    resposta:
-      'Pode. A retirada é gratuita no pátio em Vitória da Conquista (BA) — Rua B, quadra A, lote 06, Ibirapuera — em qualquer quantidade.',
-  },
-];
-
 // Preço exibido de um produto do exemplo: catálogo quando
 // possível (promoção vigente incluída), reserva caso contrário.
 function precoExibido(catalogo: Record<string, any>, produto: typeof MOURAO) {
@@ -165,7 +133,16 @@ function precoExibido(catalogo: Record<string, any>, produto: typeof MOURAO) {
 }
 
 export default async function QuantosMouroesPara100MetrosPage() {
-  const catalogo = await buscarCatalogo();
+  const [catalogo, conteudo] = await Promise.all([
+    buscarCatalogo(),
+    buscarConteudoPagina('quantos-mouroes-para-100-metros-de-cerca'),
+  ]);
+  const secExemplo = secaoPorId(conteudo, 'exemplo-100m');
+  const secEspacamentos = secaoPorId(conteudo, 'outros-espacamentos');
+  const secMais = secaoPorId(conteudo, 'o-que-mais-entra');
+  const secFormula = secaoPorId(conteudo, 'formula-metragem');
+  const secErros = secaoPorId(conteudo, 'erros-comuns');
+  const secContinue = secaoPorId(conteudo, 'continue-lendo');
   const mourao = precoExibido(catalogo, MOURAO);
   const escora = precoExibido(catalogo, ESCORA);
 
@@ -189,7 +166,7 @@ export default async function QuantosMouroesPara100MetrosPage() {
   const jsonLd = {
     '@context': 'https://schema.org',
     '@type': 'FAQPage',
-    mainEntity: FAQ.map((item) => ({
+    mainEntity: conteudo.faq.map((item) => ({
       '@type': 'Question',
       name: item.pergunta,
       acceptedAnswer: { '@type': 'Answer', text: item.resposta },
@@ -218,12 +195,12 @@ export default async function QuantosMouroesPara100MetrosPage() {
       {/* 🌲 BANNER PARALLAX PADRÃO DO SITE (mesmo de /produtos, /diferenciais e /faq) */}
       <div
         className="relative h-[280px] md:h-[340px] bg-fixed bg-cover flex items-center justify-center overflow-hidden transition-all duration-500"
-        style={{ backgroundImage: `url('https://images.unsplash.com/photo-1542601906990-b4d3fb778b09?w=1600&auto=format&fit=crop&q=80')`, backgroundPosition: 'center' }}
+        style={{ backgroundImage: `url('${conteudo.banner.imagemUrl}')`, backgroundPosition: 'center' }}
       >
         {/* ⚡ Acelera o LCP forçando o pre-load prioritário no celular */}
         <img
-          src="https://images.unsplash.com/photo-1542601906990-b4d3fb778b09?w=1600&auto=format&fit=crop&q=80"
-          alt=""
+          src={conteudo.banner.imagemUrl}
+          alt={conteudo.banner.imagemAlt}
           className="hidden"
           // @ts-ignore
           fetchpriority="high"
@@ -242,13 +219,13 @@ export default async function QuantosMouroesPara100MetrosPage() {
 
         <div className="relative text-center space-y-2.5 max-w-3xl px-4 pt-12 md:pt-0 animate-fadeIn">
           <span className="inline-flex items-center gap-1.5 bg-emerald-800/80 text-emerald-200 border border-emerald-600 px-4 py-1.5 rounded-full text-[11px] font-black uppercase tracking-widest shadow-sm">
-            <Ruler className="w-3.5 h-3.5" aria-hidden="true" /> Conta da cerca · Ark Eucalipto
+            <Ruler className="w-3.5 h-3.5" aria-hidden="true" /> {conteudo.banner.selo}
           </span>
           <h1 className="text-2xl md:text-4xl font-serif font-black text-white uppercase tracking-tight leading-none drop-shadow-sm">
-            Quantos mourões para 100 metros de cerca?
+            {conteudo.banner.titulo}
           </h1>
           <p className="text-xs md:text-sm text-zinc-200/90 font-medium tracking-wide drop-shadow-sm max-w-xl mx-auto leading-relaxed">
-            A mesma conta da calculadora do site
+            {conteudo.banner.subtitulo}
           </p>
           <div className="flex flex-wrap items-center justify-center gap-3 pt-1.5">
             <a
@@ -271,18 +248,27 @@ export default async function QuantosMouroesPara100MetrosPage() {
 
       <div className="ark-conteudo max-w-5xl mx-auto px-4 sm:px-6 py-10 md:py-14">
         <p className="text-base text-zinc-600 mt-3 leading-relaxed">
-          Resposta direta: com mourões a cada <strong>2,5 m</strong>, uma cerca
-          de <strong>100 metros</strong> leva <strong>41 postes no total</strong>{' '}
-          — <strong>36 mourões intermediários BT 8-10</strong> e{' '}
-          <strong>5 esticadores</strong> — mais <strong>10 escoras de 3 m</strong>.
-          Com <strong>5 fios</strong> de arame, são 500 m de arame:{' '}
-          <strong>1 rolo de 500 m</strong>. É a mesma conta da calculadora do
-          site, detalhada abaixo.
+          {conteudo.intro.respostaEditada ? (
+            conteudo.intro.respostaDireta
+          ) : (
+            <>
+              Resposta direta: com mourões a cada <strong>2,5 m</strong>, uma cerca
+              de <strong>100 metros</strong> leva <strong>41 postes no total</strong>{' '}
+              — <strong>36 mourões intermediários BT 8-10</strong> e{' '}
+              <strong>5 esticadores</strong> — mais <strong>10 escoras de 3 m</strong>.
+              Com <strong>5 fios</strong> de arame, são 500 m de arame:{' '}
+              <strong>1 rolo de 500 m</strong>. É a mesma conta da calculadora do
+              site, detalhada abaixo.
+            </>
+          )}
         </p>
+        {conteudo.intro.paragrafos.map((paragrafo) => (
+          <p key={paragrafo} className="text-base text-zinc-600 mt-3 leading-relaxed">{paragrafo}</p>
+        ))}
 
         {/* Exemplo fechado de 100 m */}
         <h2 className="text-2xl font-serif font-black text-zinc-900 mt-10 mb-4">
-          O exemplo de 100 m, item a item
+          {secExemplo.titulo}
         </h2>
         <div className="space-y-3">
           {linhasExemplo.map(({ produto, preco, subtotalCentavos }) => (
@@ -328,12 +314,21 @@ export default async function QuantosMouroesPara100MetrosPage() {
 
           <div className="border border-stone-200 rounded-2xl p-5">
             <p className="text-sm text-zinc-600 leading-relaxed">
-              <strong className="text-zinc-900">5 esticadores</strong> — peça
-              mais grossa dos pontos onde o arame é esticado,{' '}
-              <strong>sob encomenda</strong>, cotados no WhatsApp.{' '}
-              <strong className="text-zinc-900">1 rolo de arame de 500 m</strong>{' '}
-              (100 m × 5 fios) — também <strong>cotação no WhatsApp</strong>.
+              {secExemplo.paragrafos[0] !== secExemplo.paragrafosPadrao[0] ? (
+                secExemplo.paragrafos[0]
+              ) : (
+                <>
+                  <strong className="text-zinc-900">5 esticadores</strong> — peça
+                  mais grossa dos pontos onde o arame é esticado,{' '}
+                  <strong>sob encomenda</strong>, cotados no WhatsApp.{' '}
+                  <strong className="text-zinc-900">1 rolo de arame de 500 m</strong>{' '}
+                  (100 m × 5 fios) — também <strong>cotação no WhatsApp</strong>.
+                </>
+              )}
             </p>
+            {secExemplo.paragrafos.slice(secExemplo.paragrafosPadrao.length).map((paragrafo) => (
+              <p key={paragrafo} className="text-sm text-zinc-600 mt-3 leading-relaxed">{paragrafo}</p>
+            ))}
             <p className="text-base text-zinc-900 mt-3">
               Subtotal parcial da loja:{' '}
               <strong className="text-emerald-800">
@@ -349,12 +344,10 @@ export default async function QuantosMouroesPara100MetrosPage() {
 
         {/* Tabela por espaçamento */}
         <h2 className="text-2xl font-serif font-black text-zinc-900 mt-12 mb-4">
-          E com outro espaçamento? Tabela para 100 m
+          {secEspacamentos.titulo}
         </h2>
         <p className="text-sm text-zinc-600 leading-relaxed mb-4">
-          Espaçamento menor deixa a cerca mais reforçada, mas usa mais mourões;
-          espaçamento maior usa menos peças. Os esticadores e as escoras não
-          mudam com o espaçamento, porque dependem da metragem total.
+          {secEspacamentos.paragrafos[0]}
         </p>
         <div className="overflow-x-auto border border-stone-200 rounded-2xl">
           <table className="w-full text-sm text-left">
@@ -395,35 +388,44 @@ export default async function QuantosMouroesPara100MetrosPage() {
           </table>
         </div>
         <p className="text-xs text-zinc-500 mt-3">
-          Intermediários no exemplo são o mourão BT 8-10 de 2,20 m, a bitola do
-          dia a dia para cerca de gado. Para cerca leve/divisa existe o{' '}
-          <Link
-            href="/produtos/prod_1796525583031"
-            className="font-bold text-emerald-800 underline"
-          >
-            BT 6-8
-          </Link>{' '}
-          e, para os pontos principais, o{' '}
-          <Link
-            href="/produtos/prod_1796525523985"
-            className="font-bold text-emerald-800 underline"
-          >
-            BT 10-12 in natura
-          </Link>{' '}
-          e o{' '}
-          <Link href="/produtos/p2" className="font-bold text-emerald-800 underline">
-            autoclavado BT 10-12
-          </Link>
-          . Veja qual bitola usar em cada ponto no{' '}
-          <Link href="/guia-de-bitolas" className="font-bold text-emerald-800 underline">
-            guia de bitolas
-          </Link>
-          .
+          {secEspacamentos.paragrafos[1] !== secEspacamentos.paragrafosPadrao[1] ? (
+            secEspacamentos.paragrafos[1]
+          ) : (
+            <>
+              Intermediários no exemplo são o mourão BT 8-10 de 2,20 m, a bitola do
+              dia a dia para cerca de gado. Para cerca leve/divisa existe o{' '}
+              <Link
+                href="/produtos/prod_1796525583031"
+                className="font-bold text-emerald-800 underline"
+              >
+                BT 6-8
+              </Link>{' '}
+              e, para os pontos principais, o{' '}
+              <Link
+                href="/produtos/prod_1796525523985"
+                className="font-bold text-emerald-800 underline"
+              >
+                BT 10-12 in natura
+              </Link>{' '}
+              e o{' '}
+              <Link href="/produtos/p2" className="font-bold text-emerald-800 underline">
+                autoclavado BT 10-12
+              </Link>
+              . Veja qual bitola usar em cada ponto no{' '}
+              <Link href="/guia-de-bitolas" className="font-bold text-emerald-800 underline">
+                guia de bitolas
+              </Link>
+              .
+            </>
+          )}
         </p>
+        {secEspacamentos.paragrafos.slice(secEspacamentos.paragrafosPadrao.length).map((paragrafo) => (
+          <p key={paragrafo} className="text-xs text-zinc-500 mt-3">{paragrafo}</p>
+        ))}
 
         {/* O que mais entra na conta */}
         <h2 className="text-2xl font-serif font-black text-zinc-900 mt-12 mb-4">
-          O que mais entra na conta além dos mourões
+          {secMais.titulo}
         </h2>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div className="border border-stone-200 rounded-2xl p-6">
@@ -431,10 +433,7 @@ export default async function QuantosMouroesPara100MetrosPage() {
               Esticadores
             </p>
             <p className="text-sm text-zinc-600 mt-2 leading-relaxed">
-              São os postes dos cantos e dos trechos onde o arame é esticado —
-              na conta da calculadora, um a cada 25 m, mais o do início, com
-              mínimo de 2. Nos 100 m do exemplo são 5. Vão sob encomenda e são
-              cotados no WhatsApp.
+              {secMais.paragrafos[0]}
             </p>
           </div>
           <div className="border border-stone-200 rounded-2xl p-6">
@@ -442,9 +441,7 @@ export default async function QuantosMouroesPara100MetrosPage() {
               Escoras
             </p>
             <p className="text-sm text-zinc-600 mt-2 leading-relaxed">
-              Peças de apoio que reforçam cada esticador, na conta de 2 por
-              esticador — 10 no exemplo de 100 m. A escora da loja é a BT 8-10
-              de 3 m.
+              {secMais.paragrafos[1]}
             </p>
           </div>
           <div className="border border-stone-200 rounded-2xl p-6">
@@ -452,9 +449,7 @@ export default async function QuantosMouroesPara100MetrosPage() {
               Arame
             </p>
             <p className="text-sm text-zinc-600 mt-2 leading-relaxed">
-              Metragem da cerca × número de fios. Com 5 fios em 100 m, são
-              500 m — 1 rolo de 500 m. Mais fios pedem mais rolos, sempre
-              arredondando para cima. O arame é cotado no WhatsApp.
+              {secMais.paragrafos[2]}
             </p>
           </div>
           <div className="border border-stone-200 rounded-2xl p-6">
@@ -462,57 +457,85 @@ export default async function QuantosMouroesPara100MetrosPage() {
               Porteira e cantos
             </p>
             <p className="text-sm text-zinc-600 mt-2 leading-relaxed">
-              Porteira e cantos são os pontos onde a força da cerca se
-              concentra: ali a peça precisa ser mais grossa e escorada. A
-              quantidade depende do desenho da sua cerca — quantas porteiras e
-              quantos cantos ela tem — por isso não entra um número fechado
-              nesta conta; conte os pontos do seu terreno e some os reforços.
+              {secMais.paragrafos[3]}
             </p>
           </div>
         </div>
+
+        {secMais.paragrafos.slice(secMais.paragrafosPadrao.length).map((paragrafo) => (
+          <p key={paragrafo} className="text-sm text-zinc-600 mt-4 leading-relaxed">{paragrafo}</p>
+        ))}
 
         {/* Fórmula geral */}
         {/* Faixa de foto larga em parallax, igual à home */}
         <div
           className="ark-faixa-parallax"
-          style={{ backgroundImage: `url('/images/produtos/mourao-autoclavado.jpg')`, backgroundPosition: 'center 38%' }}
+          style={{ backgroundImage: `url('${conteudo.faixas[0].imagemUrl}')`, backgroundPosition: 'center 38%' }}
         >
-          <p className="ark-faixa-frase">Mourões in natura e tratado</p>
+          <p className="ark-faixa-frase">{conteudo.faixas[0].frase}</p>
         </div>
 
         <h2 className="text-2xl font-serif font-black text-zinc-900 mt-12 mb-4">
-          A fórmula para qualquer metragem
+          {secFormula.titulo}
         </h2>
         <div className="border border-stone-200 rounded-2xl p-6">
           <ol className="space-y-2 text-sm text-zinc-600 leading-relaxed list-decimal pl-5">
             <li>
+              {secFormula.paragrafos[0] !== secFormula.paragrafosPadrao[0] ? (
+                secFormula.paragrafos[0]
+              ) : (
+                <>
               <strong>Esticadores</strong> = metros ÷ 25, arredondado para cima,
               mais 1 — com mínimo de 2. Ex.: 100 ÷ 25 = 4, + 1 ={' '}
               <strong>5 esticadores</strong>.
+                </>
+              )}
             </li>
             <li>
+              {secFormula.paragrafos[1] !== secFormula.paragrafosPadrao[1] ? (
+                secFormula.paragrafos[1]
+              ) : (
+                <>
               <strong>Postes no total</strong> = metros ÷ espaçamento,
               arredondado para cima, mais 1 (o poste do início do trecho). Ex.:
               100 ÷ 2,5 = 40, + 1 = <strong>41 postes</strong>.
+                </>
+              )}
             </li>
             <li>
+              {secFormula.paragrafos[2] !== secFormula.paragrafosPadrao[2] ? (
+                secFormula.paragrafos[2]
+              ) : (
+                <>
               <strong>Mourões intermediários</strong> = total − esticadores. Ex.:
               41 − 5 = <strong>36 mourões</strong>.
+                </>
+              )}
             </li>
             <li>
+              {secFormula.paragrafos[3] !== secFormula.paragrafosPadrao[3] ? (
+                secFormula.paragrafos[3]
+              ) : (
+                <>
               <strong>Escoras</strong> = esticadores × 2. Ex.: 5 × 2 ={' '}
               <strong>10 escoras</strong>.
+                </>
+              )}
             </li>
             <li>
+              {secFormula.paragrafos[4] !== secFormula.paragrafosPadrao[4] ? (
+                secFormula.paragrafos[4]
+              ) : (
+                <>
               <strong>Arame</strong> = metros × fios; rolos de 500 m = arame ÷
               500, arredondado para cima. Ex.: 100 × 5 = 500 m ={' '}
               <strong>1 rolo</strong>.
+                </>
+              )}
             </li>
           </ol>
           <p className="text-sm text-zinc-600 mt-4 leading-relaxed">
-            O arredondamento para cima e o “mais 1” existem porque a cerca
-            começa e termina com poste: dividir 100 m por 2,5 m dá 40 vãos, e
-            40 vãos pedem 41 postes.
+            {secFormula.paragrafos[5]}
           </p>
         </div>
         <Link
@@ -524,35 +547,69 @@ export default async function QuantosMouroesPara100MetrosPage() {
 
         {/* Erros comuns */}
         <h2 className="text-2xl font-serif font-black text-zinc-900 mt-12 mb-4">
-          Erros comuns nessa conta
+          {secErros.titulo}
         </h2>
         <ul className="space-y-2 text-sm text-zinc-600 leading-relaxed list-disc pl-5">
           <li>
+            {secErros.paragrafos[0] !== secErros.paragrafosPadrao[0] ? (
+              secErros.paragrafos[0]
+            ) : (
+              <>
             <strong>Esquecer o poste do início:</strong> 100 m a cada 2,5 m são
             40 vãos, mas 41 postes — quem compra 40 fica faltando um.
+              </>
+            )}
           </li>
           <li>
+            {secErros.paragrafos[1] !== secErros.paragrafosPadrao[1] ? (
+              secErros.paragrafos[1]
+            ) : (
+              <>
             <strong>Contar só os intermediários:</strong> sem esticadores e
             escoras, a cerca não tem onde esticar nem reforçar o arame.
+              </>
+            )}
           </li>
           <li>
+            {secErros.paragrafos[2] !== secErros.paragrafosPadrao[2] ? (
+              secErros.paragrafos[2]
+            ) : (
+              <>
             <strong>Arame por um fio só:</strong> o rolo rende pela metragem
             total dos fios — 100 m com 5 fios consome 500 m de arame, não 100 m.
+              </>
+            )}
           </li>
           <li>
+            {secErros.paragrafos[3] !== secErros.paragrafosPadrao[3] ? (
+              secErros.paragrafos[3]
+            ) : (
+              <>
             <strong>Espaçamento largo demais para economizar:</strong> usa menos
             mourões, mas a cerca fica frouxa e o gado força entre as peças.
+              </>
+            )}
           </li>
           <li>
+            {secErros.paragrafos[4] !== secErros.paragrafosPadrao[4] ? (
+              secErros.paragrafos[4]
+            ) : (
+              <>
             <strong>Comprar sem combinar o frete antes:</strong> o frete depende
             da quantidade, da distância e da rota — combine no WhatsApp antes de
             fechar o pedido.
+              </>
+            )}
           </li>
         </ul>
 
+        {secErros.paragrafos.slice(secErros.paragrafosPadrao.length).map((paragrafo) => (
+          <p key={paragrafo} className="text-sm text-zinc-600 mt-4 leading-relaxed">{paragrafo}</p>
+        ))}
+
         {/* Leituras relacionadas */}
         <h2 className="text-2xl font-serif font-black text-zinc-900 mt-12 mb-4">
-          Continue lendo
+          {secContinue.titulo}
         </h2>
         <ul className="space-y-2 text-sm text-zinc-600 leading-relaxed list-disc pl-5">
           <li>
@@ -590,9 +647,9 @@ export default async function QuantosMouroesPara100MetrosPage() {
         {/* Faixa de foto larga em parallax, igual à home */}
         <div
           className="ark-faixa-parallax"
-          style={{ backgroundImage: `url('https://images.unsplash.com/photo-1601597111158-2fceff292cdc?w=1600&auto=format&fit=crop&q=80')` }}
+          style={{ backgroundImage: `url('${conteudo.faixas[1].imagemUrl}')` }}
         >
-          <p className="ark-faixa-frase">Entrega para todo o Brasil</p>
+          <p className="ark-faixa-frase">{conteudo.faixas[1].frase}</p>
         </div>
 
         {/* FAQ */}
@@ -600,7 +657,7 @@ export default async function QuantosMouroesPara100MetrosPage() {
           Perguntas frequentes
         </h2>
         <div className="space-y-4">
-          {FAQ.map((item) => (
+          {conteudo.faq.map((item) => (
             <div key={item.pergunta} className="border border-stone-200 rounded-2xl p-5">
               <h3 className="text-base font-serif font-black text-zinc-900">
                 {item.pergunta}
@@ -613,15 +670,10 @@ export default async function QuantosMouroesPara100MetrosPage() {
         {/* CTA final */}
         <div className="bg-emerald-950 text-white rounded-2xl p-6 md:p-8 mt-12">
           <h2 className="text-2xl font-serif font-black">
-            Quer cotar essa cerca de 100 m?
+            {conteudo.ctaFinal.titulo}
           </h2>
           <p className="text-sm text-emerald-200/90 mt-2 leading-relaxed">
-            Chama no WhatsApp (77) 99806-0448: a mensagem já vai com a simulação
-            de 100 m preenchida, para cotar os esticadores, o arame e o frete
-            antes de comprar. Entrega para todo o Brasil a partir de uma carga
-            de caminhão truck, com a descarga por conta do comprador, ou
-            retirada gratuita no pátio: Rua B, quadra A, lote 06 — Ibirapuera,
-            Vitória da Conquista (BA).
+            {conteudo.ctaFinal.texto}
           </p>
           <div className="flex flex-col sm:flex-row gap-3 mt-5">
             <a
