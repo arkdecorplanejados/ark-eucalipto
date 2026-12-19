@@ -30,6 +30,7 @@ import { OG_IMAGE, SITE_URL, serializarJsonLd } from '@/lib/seo';
 import { formatarCentavos } from '@/lib/precos';
 import { infoPrecoProduto } from '@/lib/promocao';
 import FormularioOrcamentoB2B from '@/components/b2b/FormularioOrcamentoB2B';
+import { buscarConteudoPagina, secaoPorId } from '@/lib/paginasConteudo';
 
 export const dynamic = 'force-dynamic';
 
@@ -141,36 +142,14 @@ function Preco({ preco }: { preco: PrecoResolvido }) {
   );
 }
 
-const FAQ = [
-  {
-    pergunta: 'A Ark emite NF-e para a construtora?',
-    resposta:
-      'Sim. A venda para empresa é feita com orçamento formal e NF-e, para o seu setor de compras aprovar e registrar a compra.',
-  },
-  {
-    pergunta: 'Vocês entregam a escora na obra?',
-    resposta:
-      'A entrega é feita para todo o Brasil a partir de um caminhão truck, com o frete combinado antes da compra e calculado por tonelada. A descarga no local é responsabilidade do comprador. Para quantidades menores, a retirada no pátio em Vitória da Conquista é gratuita, em qualquer quantidade.',
-  },
-  {
-    pergunta: 'Qual é a quantidade mínima de compra?',
-    resposta:
-      'Para retirada no pátio, qualquer quantidade. Para entrega, o mínimo é um caminhão truck, com o frete combinado antes da compra.',
-  },
-  {
-    pergunta: 'A escora é de qual bitola e comprimento?',
-    resposta:
-      'Nesta página, a escora oferecida é a BT 8-10 de 3 m. Se a sua obra precisa de outra medida, descreva no formulário de orçamento para a Ark avaliar o pedido.',
-  },
-  {
-    pergunta: 'Como peço o orçamento para a minha obra?',
-    resposta:
-      'Preencha o formulário desta página ou chame no WhatsApp (77) 99806-0448 informando a cidade da obra, a quantidade estimada e o que precisa. A Ark responde com o orçamento formal para aprovação.',
-  },
-];
-
 export default async function EscoraDeEucaliptoParaLajePage() {
-  const catalogo = await buscarCatalogo();
+  const [catalogo, conteudo] = await Promise.all([
+    buscarCatalogo(),
+    buscarConteudoPagina('escora-de-eucalipto-para-laje'),
+  ]);
+  const secTabela = secaoPorId(conteudo, 'tabela-escora');
+  const secComprar = secaoPorId(conteudo, 'como-comprar');
+  const secPatio = secaoPorId(conteudo, 'patio');
 
   const itens = [
     {
@@ -220,7 +199,7 @@ export default async function EscoraDeEucaliptoParaLajePage() {
   const jsonLd = {
     '@context': 'https://schema.org',
     '@type': 'FAQPage',
-    mainEntity: FAQ.map((item) => ({
+    mainEntity: conteudo.faq.map((item) => ({
       '@type': 'Question',
       name: item.pergunta,
       acceptedAnswer: { '@type': 'Answer', text: item.resposta },
@@ -236,12 +215,12 @@ export default async function EscoraDeEucaliptoParaLajePage() {
       {/* 🌲 BANNER PARALLAX PADRÃO DO SITE (mesmo de /produtos, /diferenciais e /faq) */}
       <div
         className="relative h-[280px] md:h-[340px] bg-fixed bg-cover flex items-center justify-center overflow-hidden transition-all duration-500"
-        style={{ backgroundImage: `url('/images/produtos/escora-in-natura.jpg')`, backgroundPosition: 'center 45%' }}
+        style={{ backgroundImage: `url('${conteudo.banner.imagemUrl}')`, backgroundPosition: 'center 45%' }}
       >
         {/* ⚡ Acelera o LCP forçando o pre-load prioritário no celular */}
         <img
-          src="/images/produtos/escora-in-natura.jpg"
-          alt=""
+          src={conteudo.banner.imagemUrl}
+          alt={conteudo.banner.imagemAlt}
           className="hidden"
           // @ts-ignore
           fetchpriority="high"
@@ -260,13 +239,13 @@ export default async function EscoraDeEucaliptoParaLajePage() {
 
         <div className="relative text-center space-y-2.5 max-w-3xl px-4 pt-12 md:pt-0 animate-fadeIn">
           <span className="inline-flex items-center gap-1.5 bg-emerald-800/80 text-emerald-200 border border-emerald-600 px-4 py-1.5 rounded-full text-[11px] font-black uppercase tracking-widest shadow-sm">
-            <Trees className="w-3.5 h-3.5" aria-hidden="true" /> Para construtoras e obras
+            <Trees className="w-3.5 h-3.5" aria-hidden="true" /> {conteudo.banner.selo}
           </span>
           <h1 className="text-2xl md:text-4xl font-serif font-black text-white uppercase tracking-tight leading-none drop-shadow-sm">
-            Escora de eucalipto para laje
+            {conteudo.banner.titulo}
           </h1>
           <p className="text-xs md:text-sm text-zinc-200/90 font-medium tracking-wide drop-shadow-sm max-w-xl mx-auto leading-relaxed">
-            Orçamento formal e NF-e · Vitória da Conquista (BA)
+            {conteudo.banner.subtitulo}
           </p>
           <div className="flex flex-wrap items-center justify-center gap-3 pt-1.5">
             <a
@@ -296,6 +275,9 @@ export default async function EscoraDeEucaliptoParaLajePage() {
           da Conquista (BA), em qualquer quantidade, ou entrega com frete
           combinado antes da compra.
         </p>
+        {conteudo.intro.paragrafos.map((paragrafo) => (
+          <p key={paragrafo} className="mt-4 max-w-3xl text-lg leading-relaxed text-stone-600">{paragrafo}</p>
+        ))}
 
         <section aria-labelledby="tabela-escora" className="ark-secao mt-12">
           <h2
@@ -303,11 +285,10 @@ export default async function EscoraDeEucaliptoParaLajePage() {
             className="flex items-center gap-2 font-serif text-3xl font-bold text-emerald-950"
           >
             <Ruler className="h-7 w-7 text-emerald-800" aria-hidden="true" />
-            Escora e mourões para a obra
+            {secTabela.titulo}
           </h2>
           <p className="mt-3 max-w-3xl leading-relaxed text-stone-600">
-            Preços por peça do catálogo da Ark. O orçamento formal confirma os
-            valores, a quantidade e as condições da sua obra antes da aprovação.
+            {secTabela.paragrafos[0]}
           </p>
 
           <div className="mt-5 overflow-x-auto rounded-2xl border border-stone-200">
@@ -334,23 +315,32 @@ export default async function EscoraDeEucaliptoParaLajePage() {
           </div>
 
           <p className="mt-3 text-sm text-stone-500">
-            Não sabe qual bitola de mourão usar no tapume? Veja o{' '}
-            <Link href="/guia-de-bitolas" className="font-semibold text-emerald-900 underline">
-              guia de bitolas
-            </Link>{' '}
-            ou a página de{' '}
-            <Link
-              href="/mourao-de-eucalipto-em-vitoria-da-conquista"
-              className="font-semibold text-emerald-900 underline"
-            >
-              mourão de eucalipto em Vitória da Conquista
-            </Link>
-            . Todos os itens estão também em{' '}
-            <Link href="/produtos" className="font-semibold text-emerald-900 underline">
-              produtos
-            </Link>
-            .
+            {secTabela.paragrafos[1] !== secTabela.paragrafosPadrao[1] ? (
+              secTabela.paragrafos[1]
+            ) : (
+              <>
+                Não sabe qual bitola de mourão usar no tapume? Veja o{' '}
+                <Link href="/guia-de-bitolas" className="font-semibold text-emerald-900 underline">
+                  guia de bitolas
+                </Link>{' '}
+                ou a página de{' '}
+                <Link
+                  href="/mourao-de-eucalipto-em-vitoria-da-conquista"
+                  className="font-semibold text-emerald-900 underline"
+                >
+                  mourão de eucalipto em Vitória da Conquista
+                </Link>
+                . Todos os itens estão também em{' '}
+                <Link href="/produtos" className="font-semibold text-emerald-900 underline">
+                  produtos
+                </Link>
+                .
+              </>
+            )}
           </p>
+          {secTabela.paragrafos.slice(secTabela.paragrafosPadrao.length).map((paragrafo) => (
+            <p key={paragrafo} className="mt-3 text-sm text-stone-500">{paragrafo}</p>
+          ))}
         </section>
 
         <section aria-labelledby="como-comprar" className="ark-secao mt-12">
@@ -359,30 +349,26 @@ export default async function EscoraDeEucaliptoParaLajePage() {
             className="flex items-center gap-2 font-serif text-3xl font-bold text-emerald-950"
           >
             <FileText className="h-7 w-7 text-emerald-800" aria-hidden="true" />
-            Como comprar por obra
+            {secComprar.titulo}
           </h2>
 
           <ol className="mt-5 grid gap-4 sm:grid-cols-2">
             {[
               {
                 titulo: '1. Peça o orçamento',
-                texto:
-                  'Preencha o formulário desta página ou chame no WhatsApp (77) 99806-0448 com a cidade da obra, a quantidade estimada de escoras e mourões e o que mais a obra precisa.',
+                texto: secComprar.paragrafos[0],
               },
               {
                 titulo: '2. Receba o orçamento formal',
-                texto:
-                  'A Ark responde com o orçamento formal para aprovação do seu setor de compras, com itens, quantidades e valores confirmados para aquela obra.',
+                texto: secComprar.paragrafos[1],
               },
               {
                 titulo: '3. Combine retirada ou entrega',
-                texto:
-                  'Retirada gratuita no pátio, em qualquer quantidade. Entrega para todo o Brasil a partir de um caminhão truck, com o frete combinado antes da compra e calculado por tonelada; a descarga é responsabilidade do comprador.',
+                texto: secComprar.paragrafos[2],
               },
               {
                 titulo: '4. Aprove e receba com NF-e',
-                texto:
-                  'Com o orçamento aprovado, a compra é registrada e a NF-e é emitida para a sua empresa.',
+                texto: secComprar.paragrafos[3],
               },
             ].map((passo) => (
               <li
@@ -394,14 +380,17 @@ export default async function EscoraDeEucaliptoParaLajePage() {
               </li>
             ))}
           </ol>
+          {secComprar.paragrafos.slice(secComprar.paragrafosPadrao.length).map((paragrafo) => (
+            <p key={paragrafo} className="mt-5 leading-relaxed text-stone-600">{paragrafo}</p>
+          ))}
         </section>
 
         {/* Faixa de foto larga em parallax, igual à home */}
         <div
           className="ark-faixa-parallax"
-          style={{ backgroundImage: `url('https://images.unsplash.com/photo-1601584115197-04ecc0da31d7?auto=format&fit=crop&q=80&w=1600')` }}
+          style={{ backgroundImage: `url('${conteudo.faixas[0].imagemUrl}')` }}
         >
-          <p className="ark-faixa-frase">Logística pesada e entrega programada</p>
+          <p className="ark-faixa-frase">{conteudo.faixas[0].frase}</p>
         </div>
 
         <section
@@ -413,7 +402,7 @@ export default async function EscoraDeEucaliptoParaLajePage() {
             className="flex items-center gap-2 font-serif text-2xl font-bold text-emerald-950"
           >
             <MapPin className="h-6 w-6 text-emerald-800" aria-hidden="true" />
-            Pátio em Vitória da Conquista
+            {secPatio.titulo}
           </h2>
           <p className="mt-3 leading-relaxed text-stone-600">
             Rua B, quadra A, lote 06, Ibirapuera, Vitória da Conquista/BA, CEP
@@ -440,7 +429,7 @@ export default async function EscoraDeEucaliptoParaLajePage() {
             Perguntas frequentes
           </h2>
           <div className="mt-5 space-y-4">
-            {FAQ.map((item) => (
+            {conteudo.faq.map((item) => (
               <div key={item.pergunta} className="rounded-2xl border border-stone-200 p-5">
                 <h3 className="font-bold text-emerald-950">{item.pergunta}</h3>
                 <p className="mt-2 leading-relaxed text-stone-600">{item.resposta}</p>
@@ -452,9 +441,9 @@ export default async function EscoraDeEucaliptoParaLajePage() {
         {/* Faixa de foto larga em parallax, igual à home */}
         <div
           className="ark-faixa-parallax"
-          style={{ backgroundImage: `url('https://images.unsplash.com/photo-1448375240586-882707db888b?w=1600&auto=format&fit=crop&q=80')` }}
+          style={{ backgroundImage: `url('${conteudo.faixas[1].imagemUrl}')` }}
         >
-          <p className="ark-faixa-frase">Orçamento formal e NF-e</p>
+          <p className="ark-faixa-frase">{conteudo.faixas[1].frase}</p>
         </div>
 
         <section id="orcamento" aria-labelledby="orcamento-escora" className="ark-secao mt-12 scroll-mt-24">
@@ -466,7 +455,7 @@ export default async function EscoraDeEucaliptoParaLajePage() {
             origemVenda="b2b-escora"
             produtoOpcoes={produtoOpcoes}
             whatsappMensagem={whatsappMensagem}
-            titulo="Peça o orçamento de escora para a sua obra"
+            titulo={conteudo.ctaFinal.titulo}
           />
         </section>
       </div>
