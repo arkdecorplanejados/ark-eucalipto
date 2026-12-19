@@ -11,6 +11,7 @@ import Calendario from './components/Calendario';
 import Diferenciais from './components/Diferenciais'; 
 import FAQAdmin from './components/FAQ'; 
 import NavbarAdmin from './components/NavbarAdmin'; // 🟢 Importação do Gestor de Navbar
+import PaginasSite from './components/PaginasSite'; // 📄 Páginas Guias + B2B editáveis
 import { apiFetch } from '@/services/api';
 
 // 🟢 URL DINÂMICA NO TOPO: Detecta automaticamente se deve usar a Render ou o localhost
@@ -25,7 +26,7 @@ export default function CMSPage() {
   // você" do Painel Geral). Só aceita abas conhecidas.
   useEffect(() => {
     const aba = new URLSearchParams(window.location.search).get('aba');
-    const abasValidas = ['geral', 'navbar', 'notas', 'calendario', 'topo', 'pedidos', 'frete', 'slides', 'diferenciais', 'faq'];
+    const abasValidas = ['geral', 'navbar', 'notas', 'calendario', 'topo', 'pedidos', 'frete', 'slides', 'diferenciais', 'faq', 'paginas'];
     if (aba && abasValidas.includes(aba)) setAbaAtiva(aba);
   }, []);
   const [dados, setDados] = useState<any>({
@@ -110,7 +111,8 @@ export default function CMSPage() {
     { id: 'frete', label: '🚚 Cotações de frete' }, // 🚚 Frete primeiro (C3)
     { id: 'slides', label: 'Slides/Banners (Hero)' },
     { id: 'diferenciais', label: 'Diferenciais' },
-    { id: 'faq', label: 'FAQ' } 
+    { id: 'faq', label: 'FAQ' },
+    { id: 'paginas', label: '📄 Páginas do site' } // 📄 Guias + B2B editáveis
   ];
 
   return (
@@ -122,6 +124,7 @@ export default function CMSPage() {
           <h1 className="text-2xl font-serif font-black text-zinc-900 uppercase tracking-tight break-words">Módulo de Gestão Central</h1>
           <p className="text-zinc-500 text-xs mt-0.5">Administração da Ark Eucalipto: Infraestrutura institucional e fluxo analítico.</p>
         </div>
+        {abaAtiva !== 'paginas' && (
         <button
           onClick={handleSalvar}
           disabled={salvando}
@@ -129,6 +132,7 @@ export default function CMSPage() {
         >
           {salvando ? 'Salvando...' : 'Publicar Mudanças'}
         </button>
+        )}
       </div>
 
       {/* Navegação por Abas */}
@@ -139,7 +143,21 @@ export default function CMSPage() {
         {abas.map(aba => (
           <button
             key={aba.id}
-            onClick={() => setAbaAtiva(aba.id)}
+            onClick={() => {
+              // 📄 Editor de páginas com alteração não publicada:
+              // trocar de aba descartaria o texto digitado.
+              if (
+                abaAtiva === 'paginas' &&
+                aba.id !== 'paginas' &&
+                (window as any).__arkPaginasNaoSalvo &&
+                !window.confirm(
+                  'Você tem alterações não publicadas na página. Sair sem publicar?'
+                )
+              ) {
+                return;
+              }
+              setAbaAtiva(aba.id);
+            }}
             className={`min-h-11 px-4 py-2.5 rounded-t-xl text-xs font-black uppercase tracking-wider transition-all border-t border-x -mb-[1px] whitespace-nowrap shrink-0 ${
               abaAtiva === aba.id
                 ? 'bg-white border-zinc-200 border-b-white text-emerald-700 shadow-sm'
@@ -163,6 +181,7 @@ export default function CMSPage() {
         {abaAtiva === 'frete' && <CotacoesFrete />} {/* 🚚 Frete primeiro (C3) */}
         {abaAtiva === 'diferenciais' && <Diferenciais dados={dados} setDados={setDados} />}
         {abaAtiva === 'faq' && <FAQAdmin dados={dados} setDados={setDados} />}
+        {abaAtiva === 'paginas' && <PaginasSite />}
       </div>
     </div>
   );
