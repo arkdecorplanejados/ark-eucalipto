@@ -298,7 +298,9 @@ router.delete('/:id', autenticarAdmin, async (req: Request, res: Response, next:
 });
 
 // 2. Rota para Criar um novo Lead (Com trava Anti-Duplicidade Blindada e Mapeamento Unificado)
-router.post('/', async (req: Request, res: Response, next: NextFunction) => {
+const SEGMENTOS_B2B = new Set(['B2B-ESCORA', 'B2B-RODOVIAS', 'B2B-PECUARIA']);
+
+router.post('/', publicWriteLimiter, async (req: Request, res: Response, next: NextFunction) => {
   try {
     // 🛡️ Mapeamento preventivo inteligente que suporta tanto o Robô (Payload em Inglês) quanto o Formulário (Payload em Português)
     const rawCompanyName = req.body.companyName || req.body.empresa || req.body.nome || req.body.title;
@@ -311,19 +313,22 @@ router.post('/', async (req: Request, res: Response, next: NextFunction) => {
 
     const nomeTratado = rawCompanyName.trim();
     const segmentoTratado = rawSegment.trim().toUpperCase();
+    const ehB2B = SEGMENTOS_B2B.has(segmentoTratado);
     const leadsRef = db.collection('leads');
 
-    // 🔒 TRAVA ANTIDUPLICIDADE BLINDADA: Busca exata pelo nome limpo para evitar cópias no Firebase
-    const querySnapshot = await leadsRef.where('companyName', '==', nomeTratado).get();
-    
-    if (!querySnapshot.empty) {
-      // Se já existir qualquer registro com esse mesmo nome, barra a inserção imediatamente
-      res.status(200).json({ 
-        message: `A empresa "${nomeTratado}" já consta no barramento estratégico da Ark. Ignorando duplicata.`,
-        id: querySnapshot.docs[0].id,
-        ...querySnapshot.docs[0].data()
-      });
-      return;
+    // 🔒 TRAVA ANTIDUPLICIDADE: busca exata pelo nome limpo.
+    // EXCEÇÃO B2B: a mesma empresa pede cotação de novo para outra
+    // obra/trecho/fazenda — cada pedido B2B é um lead novo.
+    if (!ehB2B) {
+      const querySnapshot = await leadsRef.where('companyName', '==', nomeTratado).get();
+      if (!querySnapshot.empty) {
+        res.status(200).json({
+          message: `A empresa "${nomeTratado}" já consta no barramento estratégico da Ark. Ignorando duplicata.`,
+          id: querySnapshot.docs[0].id,
+          ...querySnapshot.docs[0].data()
+        });
+        return;
+      }
     }
 
     // Extração flexível dos campos restantes do corpo da requisição
@@ -337,6 +342,48 @@ router.post('/', async (req: Request, res: Response, next: NextFunction) => {
     // separado de `location` (localidade/cidade do lead).
     const origemVenda = normalizarOrigemVenda(req.body.origemVenda);
 
+    // Telefone: dígitos sem DDI 55; B2B exige WhatsApp válido
+    // (10/11 dígitos) e nenhum lead grava telefone curto demais.
+    const telefoneBruto = String(req.body.phone || req.body.telefone || '').replace(/\D/g, '');
+    const telefoneDigitos =
+      (telefoneBruto.length === 12 || telefoneBruto.length === 13) &&
+      telefoneBruto.startsWith('55')
+        ? telefoneBruto.slice(2)
+        : telefoneBruto;
+    if (
+      (ehB2B && telefoneDigitos.length !== 10 && telefoneDigitos.length !== 11) ||
+      (telefoneDigitos.length > 0 &&
+        telefoneDigitos.length !== 10 &&
+        telefoneDigitos.length !== 11)
+    ) {
+      res.status(400).json({
+        success: false,
+        error: 'Informe um WhatsApp válido com DDD (10 ou 11 dígitos).',
+      });
+      return;
+    }
+
+    // Consentimento: B2B só entra com aceite; quando vier, grava o
+    // texto integral exibido, o instante (ISO do servidor) e a origem.
+    const aceiteTexto =
+      req.body.aceite && typeof req.body.aceite.texto === 'string'
+        ? req.body.aceite.texto.trim().slice(0, 1000)
+        : '';
+    if (ehB2B && !aceiteTexto) {
+      res.status(400).json({
+        success: false,
+        error: 'É preciso autorizar o contato para enviar o pedido de orçamento.',
+      });
+      return;
+    }
+    const aceite = aceiteTexto
+      ? {
+          em: new Date().toISOString(),
+          texto: aceiteTexto,
+          origem: origemVenda || segmentoTratado.toLowerCase() || null,
+        }
+      : null;
+
     const newLead = {
       companyName: nomeTratado,
       segment: segmentoTratado, // EX: TRATADO, RURAL, FAZENDA, INDUSTRIA_CERCA
@@ -348,6 +395,7 @@ router.post('/', async (req: Request, res: Response, next: NextFunction) => {
       aiScore: aiScore,
       aiJustification: aiJustification || null,
       origemVenda: origemVenda,
+      ...(aceite ? { aceite } : {}),
       createdAt: admin.firestore.FieldValue.serverTimestamp(), // ⚙️ ServerTimestamp nativo e seguro
       updatedAt: admin.firestore.FieldValue.serverTimestamp()
     };
