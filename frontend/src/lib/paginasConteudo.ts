@@ -5,11 +5,13 @@
 // (GET /api/paginas/:slug) e mescla com o padrão da página
 // (paginasPadrao.ts), campo a campo:
 //
-// - Falha de rede, timeout (5 s), 404 (página nunca editada)
-//   ou resposta inválida = padrão do código, palavra por
-//   palavra. A página nunca quebra e nunca espera o backend
-//   acordar. Cache de 5 min (revalidate: 300), igual à
-//   leitura do catálogo de preços.
+// - Falha de rede, timeout (5 s), conteudo:null (página nunca
+//   editada ou restaurada) ou resposta inválida = padrão do
+//   código, palavra por palavra. A página nunca quebra e
+//   nunca espera o backend acordar. Cache de 5 min
+//   (revalidate: 300) com tag por página: publicar/restaurar
+//   no painel chama /api/paginas/revalidar e invalida na
+//   hora; sem isso, vale o teto de ~5 min da revalidação.
 // - Campo vazio/inválido no documento = padrão daquele
 //   campo. Só campo preenchido e válido substitui o texto.
 // - Parágrafos mesclam por posição (slot): o parágrafo i
@@ -281,9 +283,9 @@ export function secaoPorId(conteudo: ConteudoFinal, id: string): SecaoFinal {
 }
 
 // Busca o conteúdo publicado e devolve já mesclado com o
-// padrão. Qualquer problema (rede, timeout, 404 de página
-// nunca editada, JSON inválido, slug desconhecido) devolve
-// 100% o padrão — sem erro na tela.
+// padrão. Qualquer problema (rede, timeout, conteudo:null de
+// página no padrão, JSON inválido, slug desconhecido)
+// devolve 100% o padrão — sem erro na tela.
 export async function buscarConteudoPagina(
   slug: string
 ): Promise<ConteudoFinal> {
@@ -293,7 +295,7 @@ export async function buscarConteudoPagina(
   }
   try {
     const res = await fetch(`${API_URL}/api/paginas/${slug}`, {
-      next: { revalidate: 300 },
+      next: { revalidate: 300, tags: [`pagina-conteudo-${slug}`] },
       signal: AbortSignal.timeout(5000),
     });
     if (!res.ok) return mesclarConteudo(padrao, null);
