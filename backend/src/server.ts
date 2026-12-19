@@ -70,6 +70,14 @@ import emailMarketingRoutes from './routes/emailMarketing.js';
 // 📄 Páginas Guias + B2B editáveis no painel (19/12/2026):
 // leitura pública por slug; listar/publicar/restaurar só admin.
 import paginasRoutes from './routes/paginas.js';
+// 👥 Administradores (19/12/2026): gestão de admins só do dono
+// (ver routes/adminUsuarios.ts e lib/permissoes.ts).
+import adminUsuariosRoutes from './routes/adminUsuarios.js';
+import {
+  carregarPerfilAdmin,
+  perfilPublico,
+  registrarUltimoLogin,
+} from './lib/usuariosAdmin.js';
 import { registrarErroMercadoPago } from './lib/mercadopago.js';
 // 🔒 ETAPA 2 SEGURANÇA: middleware que valida o idToken do Firebase
 // em todas as rotas de gestão (ver backend/src/middleware/auth.ts).
@@ -162,6 +170,7 @@ app.use('/api/auditoria', auditoriaRoutes);
 app.use('/api/backup', backupRoutes);
 app.use('/api/email-marketing', emailMarketingRoutes);
 app.use('/api/paginas', paginasRoutes);
+app.use('/api/admin-usuarios', adminUsuariosRoutes);
 
 // ========================================================
 // 🔐 ENDPOINTS DE AUTENTICAÇÃO INTERNOS
@@ -225,7 +234,32 @@ app.post('/api/auth/login', loginLimiter, async (req: Request, res: Response) =>
     const dadosAuth = await authResponse.json();
 
     // Dados do usuário para a resposta (mesmo formato da Etapa 1).
-    const userRecord = await admin.auth().getUserByEmail(email);
+    const userRecord = dadosAuth.localId
+      ? await admin.auth().getUser(dadosAuth.localId)
+      : await admin.auth().getUserByEmail(email);
+
+    // 👥 Administradores (19/12/2026): senha certa não basta —
+    // precisa ter cadastro ativo em usuarios_admin. Sem
+    // cadastro ou desativado: recusa genérica, igual à de
+    // senha errada (não revela que a conta existe). Exceção
+    // anti-trancamento: o dono bootstrap entra como dono mesmo
+    // sem documento, e o documento é criado best-effort
+    // (ver lib/usuariosAdmin.ts).
+    let perfil;
+    try {
+      perfil = await carregarPerfilAdmin(
+        userRecord.uid,
+        userRecord.email || email,
+        userRecord.displayName || null,
+      );
+    } catch (e: any) {
+      console.error('⚠️ Falha ao carregar perfil no login:', e?.message || e);
+      return res.status(401).json({ message: 'Credenciais inválidas ou administrador não encontrado.' });
+    }
+    if (!perfil || !perfil.ativo) {
+      return res.status(401).json({ message: 'Credenciais inválidas ou administrador não encontrado.' });
+    }
+    registrarUltimoLogin(perfil);
 
     console.log(`🔑 Login efetuado pelo administrador: ${email}`);
 
@@ -236,8 +270,11 @@ app.post('/api/auth/login', loginLimiter, async (req: Request, res: Response) =>
       expiresIn: Number(dadosAuth.expiresIn) || 3600,
       usuario: {
         uid: userRecord.uid,
-        nome: userRecord.displayName,
+        nome: perfil.nome || userRecord.displayName,
         email: userRecord.email,
+        papel: perfil.papel,
+        permissoes: perfil.permissoes,
+        dono: perfil.dono,
       }
     });
   } catch (error: any) {
@@ -282,10 +319,44 @@ app.post('/api/auth/refresh', async (req: Request, res: Response) => {
     }
 
     const dados = await resposta.json();
+
+    // 👥 Administradores (19/12/2026): renovar sessão também
+    // confere o cadastro — quem foi desativado/removido não
+    // renova (além da revogação de refresh tokens na
+    // desativação). O dono bootstrap passa mesmo sem documento.
+    // Falha aqui é 401 genérico de sessão, igual a refresh
+    // inválido. (/api/auth/me e as rotas de gestão bloqueiam
+    // do mesmo jeito, com o perfil em cache de 60s.)
+    let usuarioRefresh: any = undefined;
+    try {
+      const uidRefresh = dados.user_id || dados.localId;
+      if (!uidRefresh) throw new Error('refresh sem uid');
+      const registro = await admin.auth().getUser(uidRefresh);
+      if (registro.disabled) throw new Error('conta desativada');
+      const perfilRefresh = await carregarPerfilAdmin(
+        registro.uid,
+        registro.email || null,
+        registro.displayName || null,
+      );
+      if (!perfilRefresh || !perfilRefresh.ativo) throw new Error('sem cadastro ativo');
+      usuarioRefresh = {
+        uid: perfilRefresh.uid,
+        nome: perfilRefresh.nome || registro.displayName || null,
+        email: registro.email || perfilRefresh.email,
+        papel: perfilRefresh.papel,
+        permissoes: perfilRefresh.permissoes,
+        dono: perfilRefresh.dono,
+      };
+    } catch (e: any) {
+      console.error('⚠️ Refresh recusado (perfil):', e?.message || e);
+      return res.status(401).json({ message: 'Sessão expirada. Faça login novamente.' });
+    }
+
     return res.status(200).json({
       token: dados.access_token,
       refreshToken: dados.refresh_token || refreshToken,
       expiresIn: Number(dados.expires_in) || 3600,
+      usuario: usuarioRefresh,
     });
   } catch (error: any) {
     console.error('❌ Erro ao renovar sessão:', error.message);
@@ -297,8 +368,36 @@ app.post('/api/auth/refresh', async (req: Request, res: Response) => {
 // O layout do painel chama esta rota ao abrir para validar a
 // sessão no servidor (antes só conferia se existia qualquer
 // valor guardado no navegador).
-app.get('/api/auth/me', autenticarAdmin, (req: Request, res: Response) => {
-  return res.status(200).json({ uid: req.usuario?.uid, email: req.usuario?.email });
+app.get('/api/auth/me', autenticarAdmin, async (req: Request, res: Response) => {
+  // 👥 Administradores: devolve papel/permissões/dono para o
+  // painel montar o menu por área. uid/email no topo mantêm o
+  // formato antigo; `usuario` traz o perfil completo.
+  const u = req.usuario!;
+  let usuario: any = {
+    uid: u.uid,
+    nome: u.nome || null,
+    email: u.email || null,
+    papel: u.papel,
+    permissoes: u.permissoes,
+    dono: u.dono,
+    ativo: true,
+  };
+  try {
+    const perfil = await carregarPerfilAdmin(u.uid, u.email || null, u.nome || null);
+    if (perfil) usuario = { ...perfilPublico(perfil), nome: perfil.nome || u.nome || null, email: u.email || perfil.email };
+  } catch {
+    // Perfil já validado pelo middleware; se a releitura falhar,
+    // vale o que o middleware carregou.
+  }
+  return res.status(200).json({
+    uid: u.uid,
+    email: u.email,
+    nome: usuario.nome,
+    papel: u.papel,
+    permissoes: u.permissoes,
+    dono: u.dono,
+    usuario,
+  });
 });
 
 // Health Check
