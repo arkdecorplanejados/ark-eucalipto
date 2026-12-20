@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { salvarSessao } from '@/services/api';
 import { guardarPerfil, normalizarPerfil, primeiraRotaPermitida } from '@/lib/permissoes';
+import '../../(admin)/dashboard/hud.css'; // HUD do painel (login administrativo)
 
 export default function LoginPage() {
   const router = useRouter();
@@ -76,10 +77,22 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="min-h-screen grid grid-cols-1 lg:grid-cols-12 bg-zinc-50">
+    <div className="ark-hud min-h-screen grid grid-cols-1 lg:grid-cols-12">
+      {/* anéis concêntricos HUD atrás do acesso */}
+      <svg aria-hidden="true" className="hud-aneis left-1/2 top-1/2 z-0 h-[820px] w-[820px] -translate-x-1/2 -translate-y-1/2 opacity-60" viewBox="0 0 400 400" fill="none">
+        <g className="hud-girar">
+          <circle cx="200" cy="200" r="188" stroke="rgba(212,175,55,0.35)" strokeWidth="10" strokeDasharray="70 26 18 26" />
+          <circle cx="200" cy="200" r="158" stroke="rgba(47,214,122,0.4)" strokeWidth="2" strokeDasharray="4 10" />
+        </g>
+        <g className="hud-girar-reverso">
+          <circle cx="200" cy="200" r="128" stroke="rgba(232,193,90,0.5)" strokeWidth="5" strokeDasharray="90 40 14 40" />
+          <circle cx="200" cy="200" r="96" stroke="rgba(47,214,122,0.35)" strokeWidth="1.5" />
+        </g>
+        <circle cx="200" cy="200" r="62" stroke="rgba(212,175,55,0.25)" strokeWidth="1" strokeDasharray="2 7" />
+      </svg>
       
       {/* COLUNA DA ESQUERDA: Formulário */}
-      <div className="flex flex-col justify-between p-8 sm:p-12 lg:col-span-5 bg-white shadow-xl z-10">
+      <div className="relative z-10 flex flex-col justify-between p-8 sm:p-12 lg:col-span-5">
         
         <div>
           <a href="/" className="inline-flex min-h-11 items-center gap-2 text-xs font-medium text-zinc-400 hover:text-emerald-600 transition-colors group">
@@ -89,7 +102,8 @@ export default function LoginPage() {
 
         <div className="w-full max-w-sm mx-auto my-auto">
           <div className="mb-8 text-center lg:text-left">
-            <h2 className="text-3xl font-serif font-bold text-zinc-900 tracking-tight">
+            <p className="hud-rotulo mb-3">Administrativo · acesso restrito</p>
+            <h2 className="text-3xl font-black uppercase tracking-wide text-white">
               Acesso Restrito
             </h2>
             <p className="text-sm text-zinc-500 mt-2">
@@ -183,7 +197,7 @@ export default function LoginPage() {
       </div>
 
       {/* COLUNA DA DIREITA: Banner */}
-      <div className="hidden lg:flex lg:col-span-7 bg-zinc-950 flex-col justify-between p-16 relative overflow-hidden">
+      <div className="relative z-10 hidden lg:flex lg:col-span-7 flex-col justify-between p-16 overflow-hidden">
         <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(16,185,129,0.1),transparent_50%)]" />
         
         <div className="relative z-10">
@@ -194,7 +208,7 @@ export default function LoginPage() {
 
         <div className="max-w-xl relative z-10">
           <h1 className="text-4xl xl:text-5xl font-serif font-bold text-white leading-tight">
-            Madeira de qualidade, gestão de excelência.
+            Centro de comando Ark Eucalipto.
           </h1>
           <p className="mt-4 text-zinc-400 leading-relaxed text-sm xl:text-base">
             O painel administrativo Ark permite que você gerencie orçamentos, produtos e configurações de forma rápida e segura.

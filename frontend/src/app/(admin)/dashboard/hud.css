@@ -1,0 +1,181 @@
+/* ============================================================
+   HUD ARK — centro de comando (20/12/2026, pedido do dono)
+   Linguagem HUD tipo Homem de Ferro na paleta da Ark: verde
+   profundo + dourado luminoso sobre quase preto. Camada
+   ESCOPADA em .ark-hud (só painel administrativo e login do
+   painel): o site público não recebe nenhuma destas regras.
+   Nada de cartão chapado redondo: painéis translúcidos de
+   cantos cortados, retículas, grade em perspectiva, números
+   como leitura de instrumento. Funcionalidade intacta — é só
+   a pele; tabelas/formulários seguem legíveis e rápidos.
+   ============================================================ */
+
+.ark-hud {
+  --hud-fundo: #020604;
+  --hud-painel: rgba(8, 26, 17, 0.72);
+  --hud-painel-2: rgba(11, 36, 23, 0.82);
+  --hud-linha: rgba(212, 175, 55, 0.28);
+  --hud-linha-verde: rgba(47, 214, 122, 0.28);
+  --hud-verde: #2fd67a;
+  --hud-ouro: #e8c15a;
+  --hud-texto: #eaf5ee;
+  --hud-suave: #9db8a8;
+  --hud-corte: polygon(14px 0, 100% 0, 100% calc(100% - 14px), calc(100% - 14px) 100%, 0 100%, 0 14px);
+  background:
+    radial-gradient(ellipse 90% 42% at 50% -8%, rgba(26, 122, 58, 0.34), transparent 65%),
+    radial-gradient(circle at 88% 12%, rgba(212, 175, 55, 0.10), transparent 42%),
+    linear-gradient(180deg, #04120a 0%, var(--hud-fundo) 340px);
+  color: var(--hud-texto);
+}
+/* grade tecnológica + piso em perspectiva */
+.ark-hud::before {
+  content: ""; position: fixed; inset: 0; z-index: 0; pointer-events: none;
+  background:
+    linear-gradient(rgba(47, 214, 122, 0.045) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(47, 214, 122, 0.045) 1px, transparent 1px);
+  background-size: 44px 44px;
+  mask-image: linear-gradient(180deg, black, transparent 78%);
+}
+.ark-hud::after {
+  content: ""; position: fixed; left: -20%; right: -20%; bottom: -12vh; height: 34vh;
+  z-index: 0; pointer-events: none; opacity: 0.5;
+  background:
+    linear-gradient(rgba(212, 175, 55, 0.14) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(47, 214, 122, 0.12) 1px, transparent 1px);
+  background-size: 56px 56px;
+  transform: perspective(520px) rotateX(64deg);
+  transform-origin: bottom;
+  mask-image: linear-gradient(180deg, transparent, black 55%);
+}
+.ark-hud > * { position: relative; z-index: 1; }
+
+/* ---------- painéis: sai o cartão chapado redondo ---------- */
+.ark-hud [class*="bg-white"],
+.ark-hud [class*="bg-stone-50"],
+.ark-hud [class*="bg-zinc-50"],
+.ark-hud [class*="bg-emerald-50"] {
+  background: linear-gradient(160deg, var(--hud-painel-2), var(--hud-painel)) !important;
+  border: 1px solid var(--hud-linha) !important;
+  clip-path: var(--hud-corte);
+  border-radius: 0 !important;
+  box-shadow: 0 24px 50px rgba(0,0,0,0.55), inset 0 1px 0 rgba(255,255,255,0.06), inset 0 0 42px rgba(26,122,58,0.10) !important;
+  backdrop-filter: blur(6px);
+}
+.ark-hud [class*="rounded-"] { border-radius: 0 !important; }
+.ark-hud [class*="rounded-full"] { border-radius: 999px !important; clip-path: none; }
+.ark-hud [class*="border-zinc-"],
+.ark-hud [class*="border-stone-"],
+.ark-hud [class*="border-emerald-100"],
+.ark-hud [class*="border-emerald-200"] { border-color: var(--hud-linha-verde) !important; }
+.ark-hud [class*="shadow"] { box-shadow: 0 18px 42px rgba(0,0,0,0.5) !important; }
+
+/* ---------- texto: leitura de instrumento ---------- */
+.ark-hud [class*="text-zinc-900"], .ark-hud [class*="text-zinc-800"],
+.ark-hud [class*="text-stone-900"], .ark-hud [class*="text-emerald-950"],
+.ark-hud [class*="text-emerald-900"] { color: var(--hud-texto) !important; }
+.ark-hud [class*="text-zinc-600"], .ark-hud [class*="text-zinc-500"],
+.ark-hud [class*="text-stone-600"], .ark-hud [class*="text-stone-500"],
+.ark-hud [class*="text-stone-400"], .ark-hud [class*="text-zinc-400"] { color: var(--hud-suave) !important; }
+.ark-hud [class*="text-emerald-800"], .ark-hud [class*="text-emerald-700"],
+.ark-hud [class*="text-emerald-600"] { color: var(--hud-verde) !important; }
+.ark-hud h1, .ark-hud h2 {
+  text-transform: uppercase; letter-spacing: 0.04em;
+  text-shadow: 0 0 22px rgba(47,214,122,0.25);
+}
+.ark-hud h3 { letter-spacing: 0.02em; }
+
+/* ---------- formulários densos, legíveis ---------- */
+.ark-hud input, .ark-hud select, .ark-hud textarea {
+  background: rgba(2, 12, 7, 0.85) !important;
+  border: 1px solid var(--hud-linha-verde) !important;
+  color: var(--hud-texto) !important;
+  clip-path: polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px);
+  border-radius: 0 !important;
+}
+.ark-hud input::placeholder, .ark-hud textarea::placeholder { color: #6d8a79 !important; }
+.ark-hud input:focus, .ark-hud select:focus, .ark-hud textarea:focus {
+  outline: none !important;
+  border-color: var(--hud-ouro) !important;
+  box-shadow: 0 0 0 2px rgba(212,175,55,0.22), 0 0 18px rgba(212,175,55,0.18) !important;
+}
+.ark-hud select option { background: #06150d; color: var(--hud-texto); }
+.ark-hud label { color: var(--hud-suave); }
+
+/* ---------- botões ---------- */
+.ark-hud button, .ark-hud a[class*="bg-emerald-"] {
+  clip-path: polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px);
+  border-radius: 0 !important;
+}
+.ark-hud [class*="bg-emerald-600"], .ark-hud [class*="bg-emerald-700"],
+.ark-hud [class*="bg-emerald-800"] {
+  background: linear-gradient(120deg, #0d5c2e, #1a7a3a 55%, #b8912f) !important;
+  color: #fff !important;
+  box-shadow: 0 0 22px rgba(47,214,122,0.28) !important;
+}
+.ark-hud button:hover { filter: brightness(1.14); }
+.ark-hud button:focus-visible, .ark-hud a:focus-visible {
+  outline: 2px solid var(--hud-ouro); outline-offset: 2px;
+}
+
+/* ---------- tabelas de trabalho ---------- */
+.ark-hud table { border-collapse: collapse; }
+.ark-hud thead th {
+  background: rgba(6, 24, 15, 0.95) !important;
+  color: var(--hud-ouro) !important;
+  text-transform: uppercase; letter-spacing: 0.08em; font-size: 11px;
+  border-bottom: 1px solid var(--hud-linha) !important;
+}
+.ark-hud tbody td { border-bottom: 1px solid rgba(47,214,122,0.10) !important; color: var(--hud-texto); }
+.ark-hud tbody tr:hover td { background: rgba(47,214,122,0.06) !important; }
+
+/* ---------- peças HUD ---------- */
+.hud-painel {
+  position: relative;
+  background: linear-gradient(160deg, rgba(11,36,23,0.86), rgba(5,18,11,0.78));
+  border: 1px solid var(--hud-linha);
+  clip-path: var(--hud-corte);
+  box-shadow: 0 28px 60px rgba(0,0,0,0.6), inset 0 1px 0 rgba(255,255,255,0.07), inset 0 0 54px rgba(26,122,58,0.12);
+  backdrop-filter: blur(6px);
+}
+.hud-rotulo {
+  font-size: 11px; font-weight: 800; letter-spacing: 0.28em;
+  text-transform: uppercase; color: var(--hud-ouro);
+}
+.hud-numero {
+  font-variant-numeric: tabular-nums; font-weight: 900;
+  text-shadow: 0 0 26px rgba(47,214,122,0.35);
+}
+.hud-aneis { position: absolute; pointer-events: none; }
+.hud-girar { transform-origin: center; animation: hudGirar 46s linear infinite; }
+.hud-girar-reverso { transform-origin: center; animation: hudGirar 70s linear infinite reverse; }
+@keyframes hudGirar { to { transform: rotate(360deg); } }
+.hud-pulso { animation: hudPulso 2.2s ease-in-out infinite; }
+@keyframes hudPulso { 0%,100% { opacity: 1; } 50% { opacity: 0.35; } }
+.hud-varrer { position: relative; overflow: hidden; }
+.hud-varrer::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(105deg, transparent 40%, rgba(232,193,90,0.10) 50%, transparent 60%);
+  animation: hudVarrer 4.5s ease-in-out infinite;
+}
+@keyframes hudVarrer { 0% { transform: translateX(-110%); } 55%,100% { transform: translateX(110%); } }
+@media (hover: hover) {
+  .hud-inclinar { transition: transform .35s ease, box-shadow .35s ease; }
+  .hud-inclinar:hover { transform: perspective(950px) rotateX(2.5deg) translateY(-4px); }
+}
+.ark-hud ::-webkit-scrollbar { width: 10px; height: 10px; }
+.ark-hud ::-webkit-scrollbar-thumb { background: rgba(212,175,55,0.35); }
+.ark-hud ::-webkit-scrollbar-track { background: rgba(0,0,0,0.4); }
+
+@media (prefers-reduced-motion: reduce) {
+  .hud-girar, .hud-girar-reverso, .hud-pulso, .hud-varrer::after { animation: none !important; }
+  .hud-inclinar:hover { transform: none; }
+}
+/* impressão (recibo/romaneio): papel limpo, sem HUD */
+@media print {
+  .ark-hud, .ark-hud [class*="bg-white"] {
+    background: #fff !important; color: #000 !important; clip-path: none !important;
+    box-shadow: none !important;
+  }
+  .ark-hud::before, .ark-hud::after, .hud-aneis { display: none !important; }
+  .ark-hud * { color: #000 !important; text-shadow: none !important; }
+}

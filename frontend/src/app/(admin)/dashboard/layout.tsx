@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useRouter, usePathname } from 'next/navigation';
 import { apiFetch, limparSessao } from '@/services/api';
+import './hud.css'; // HUD centro de comando (só painel administrativo)
 import {
   EVENTO_PERFIL,
   guardarPerfil,
@@ -38,6 +39,13 @@ export default function DashboardLayout({
     () => (typeof window === 'undefined' ? true : window.innerWidth >= 768)
   );
   const usuario = perfil;
+  // HUD: relógio ao vivo do centro de comando.
+  const [agora, setAgora] = useState<Date | null>(null);
+  useEffect(() => {
+    setAgora(new Date());
+    const t = setInterval(() => setAgora(new Date()), 30000);
+    return () => clearInterval(t);
+  }, []);
   // 🎨 DESIGN (06/12/2026): lembra se o fechamento foi automático
   // (janela estreita/celular), para reabrir sozinho ao voltar ao desktop.
   const colapsoAutomatico = useRef(false);
@@ -156,7 +164,7 @@ export default function DashboardLayout({
 
   if (!autorizado) {
     return (
-      <div className="min-h-screen bg-stone-50 flex items-center justify-center font-medium text-emerald-800">
+      <div className="ark-hud min-h-screen flex items-center justify-center font-bold uppercase tracking-[0.3em] text-emerald-300">
         Verificando credenciais...
       </div>
     );
@@ -166,7 +174,7 @@ export default function DashboardLayout({
   // (desativada ou removida da lista): não abre área nenhuma.
   if (semCadastro) {
     return (
-      <div className="min-h-screen bg-stone-50 flex items-center justify-center p-4">
+      <div className="ark-hud min-h-screen flex items-center justify-center p-4">
         <div className="w-full max-w-md rounded-2xl border border-zinc-200 bg-white p-6 text-center shadow-sm sm:p-8">
           <h1 className="font-serif text-xl font-black uppercase tracking-tight text-zinc-900">
             Acesso não liberado
@@ -335,7 +343,7 @@ export default function DashboardLayout({
   const rotaInicial = primeiraRotaPermitida(perfil);
 
   return (
-    <div className="min-h-screen bg-stone-50 flex text-zinc-800 transition-all duration-300">
+    <div className="ark-hud min-h-screen flex transition-all duration-300">
 
       {/* 🎨 DESIGN (06/12/2026): véu de fundo no celular quando o menu
           está aberto — tocar fora dele fecha a barra lateral. */}
@@ -350,7 +358,7 @@ export default function DashboardLayout({
 
       {/* SIDEBAR */}
       <aside
-        className={`bg-emerald-950 text-emerald-300 flex flex-col justify-between fixed h-full border-r border-emerald-900/40 z-20 transition-all duration-300 ${
+        className={`bg-[#03130b]/95 backdrop-blur text-emerald-300 flex flex-col justify-between fixed h-full border-r border-amber-400/20 shadow-[18px_0_50px_rgba(0,0,0,0.55)] z-20 transition-all duration-300 ${
           // 🎨 DESIGN: no celular a barra fechada some da tela
           // (translate) em vez de ficar como coluna de ícones; no
           // desktop continua o comportamento anterior (w-64 / w-20).
@@ -383,7 +391,7 @@ export default function DashboardLayout({
                     sidebarAberta ? 'px-4' : 'justify-center px-0 mx-2'
                   } ${
                     ativo 
-                      ? 'bg-emerald-400/10 text-emerald-50' 
+                      ? 'bg-gradient-to-r from-emerald-400/20 via-emerald-400/10 to-transparent text-emerald-50 shadow-[inset_3px_0_0_#e8c15a,0_0_24px_rgba(47,214,122,0.18)]' 
                       : 'hover:bg-emerald-400/[0.06] hover:text-emerald-100'
                   }`}
                 >
@@ -439,7 +447,7 @@ export default function DashboardLayout({
         }`}
       >
         {/* NAVBAR SUPERIOR */}
-        <header className="h-16 bg-white border-b border-stone-200 flex items-center justify-between px-4 sm:px-6 sticky top-0 z-10 shadow-sm shadow-stone-100/40">
+        <header className="h-16 bg-[#04150c]/90 backdrop-blur border-b border-amber-400/20 flex items-center justify-between px-4 sm:px-6 sticky top-0 z-10 shadow-[0_14px_40px_rgba(0,0,0,0.5)]">
           <div className="flex items-center gap-4">
             <button
               onClick={() => setSidebarAberta(!sidebarAberta)}
@@ -454,8 +462,12 @@ export default function DashboardLayout({
                 )}
               </svg>
             </button>
-            <div className="text-xs text-stone-400 font-medium hidden sm:block">
-              Vitória da Conquista - BA
+            <div className="hidden sm:block">
+              <p className="text-[10px] font-extrabold uppercase tracking-[0.3em] text-amber-300">Centro de comando</p>
+              <p className="text-xs font-medium text-emerald-200/70">
+                Vitória da Conquista - BA{agora ? ` · ${agora.toLocaleDateString('pt-BR')} · ${agora.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}` : ''}
+                {' '}<span className="hud-pulso inline-block h-2 w-2 rounded-full bg-emerald-400 align-middle" aria-hidden="true" />
+              </p>
             </div>
           </div>
 
