@@ -97,7 +97,7 @@ function TooltipGrafico({ active, payload, label, modo, formatar }: any) {
 function MiniGrafico({ dados, cor, id }: { dados: number[]; cor: string; id: string }) {
   const pontos = dados.map((v, i) => ({ i, v }));
   return (
-    <div className="h-11 w-full">
+    <div className="h-8 w-full">
       <ResponsiveContainer width="100%" height="100%">
         <AreaChart data={pontos} margin={{ top: 2, right: 0, left: 0, bottom: 0 }}>
           <defs>
@@ -826,7 +826,7 @@ function CartaoKpi({
 }) {
   return (
     <div
-      className={`cartao-3d ${carregando ? '' : 'animacao-entrada'} group relative h-full overflow-hidden rounded-3xl border border-white/10 bg-[#0E2418] p-5 shadow-[0_18px_40px_rgba(0,0,0,0.45)] sm:p-6`}
+      className={`cartao-3d ${carregando ? '' : 'animacao-entrada'} group relative h-full overflow-hidden rounded-3xl border border-white/10 bg-[#0E2418] p-5 shadow-[0_18px_40px_rgba(0,0,0,0.45)]`}
       style={{ animationDelay: atraso }}
     >
       <div className={`absolute inset-x-0 top-0 h-1 ${barra}`} />
@@ -836,24 +836,24 @@ function CartaoKpi({
         </span>
         {chip}
       </div>
-      <p className="mt-4 text-[11px] font-bold uppercase tracking-wider text-zinc-500">{titulo}</p>
-      <div className="mt-1 min-h-[2.75rem]">
+      <p className="mt-3 text-[11px] font-bold uppercase tracking-wider text-zinc-500">{titulo}</p>
+      <div className="mt-1">
         {carregando ? (
           <span className="block h-9 w-3/4 animate-pulse rounded-xl bg-white/10" />
         ) : (
-          <span className="block break-words text-3xl font-extrabold leading-tight tracking-tight text-white sm:text-4xl">
+          <span className="block break-words text-3xl font-extrabold leading-tight tracking-tight text-white">
             {valor}
           </span>
         )}
       </div>
-      <div className="mt-2">
+      <div className="mt-1">
         {carregando ? (
-          <div className="h-11 w-full animate-pulse rounded-xl bg-white/[0.06]" />
+          <div className="h-8 w-full animate-pulse rounded-xl bg-white/[0.06]" />
         ) : (
           spark
         )}
       </div>
-      <p className="mt-2 text-[11px] text-zinc-500">{subtitulo}</p>
+      <p className="mt-1 text-[11px] text-zinc-500">{subtitulo}</p>
     </div>
   );
 }
@@ -1327,10 +1327,12 @@ export default function DashboardPage() {
   const leadsAnimado = useNumeroAnimado(metricasLeads.total, !carregando && !falhou('leads'));
 
   return (
-    // Folha escura de borda a borda: o <main> do layout tem p-4/6/8
-    // claro — as margens negativas cancelam esse respiro e a folha
-    // cobre a área inteira com o mundo verde-profundo da v3.
-    <div className="-m-4 min-h-[calc(100vh-4rem)] bg-[#050D08] text-zinc-100 sm:-m-6 md:-m-8">
+    // Sem margem negativa: o respiro vem do <main> do layout
+    // (p-4/6/8), igual em todas as telas. A margem negativa antiga
+    // (-m-4/-6/-8) deixou de casar com o respiro novo do layout e
+    // puxava o cabeçalho para baixo do topo fixo, colando o
+    // conteúdo nas bordas (print do dono, 20/12/2026).
+    <div className="relative min-w-0 w-full text-zinc-100">
       <style>{`
         @keyframes subirSuave { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: translateY(0); } }
         .animacao-entrada { animation: subirSuave 0.5s ease backwards; }
@@ -1349,7 +1351,7 @@ export default function DashboardPage() {
         .btn-seg-ativo { background: rgba(47,214,122,0.13); color: #D1FAE5; }
       `}</style>
 
-      <div className="relative min-w-0 w-full space-y-6 sm:space-y-8 py-2 sm:py-3">
+      <div className="relative min-w-0 w-full space-y-5 sm:space-y-6">
         {/* brilho esmeralda no topo — profundidade do fundo */}
         <div aria-hidden className="pointer-events-none absolute inset-x-0 top-0 h-72 bg-[radial-gradient(ellipse_at_top,rgba(26,122,58,0.28),transparent_65%)]" />
 
@@ -1438,7 +1440,7 @@ export default function DashboardPage() {
         )}
 
         {/* 2. CARTÕES KPI */}
-        <div className="relative grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4 items-stretch">
+        <div className="relative grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4 items-stretch">
           <CartaoKpi
             titulo={`Faturamento (${ROTULO_PERIODO[periodo]})`}
             icone={<IconeDinheiro />}
@@ -1531,7 +1533,7 @@ export default function DashboardPage() {
 
 
         {/* HUD CENTRO DE COMANDO: radar de raios + medidores (números reais do período) */}
-        <section aria-label="Centro de comando" className="hud-painel hud-varrer animacao-entrada relative p-5 sm:p-7" style={{ animationDelay: '240ms' }}>
+        <section aria-label="Centro de comando" className="hud-painel hud-varrer animacao-entrada relative p-5 sm:p-6" style={{ animationDelay: '240ms' }}>
           <div className="flex flex-wrap items-end justify-between gap-3">
             <div>
               <p className="hud-rotulo">Centro de comando</p>

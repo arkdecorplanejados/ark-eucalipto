@@ -483,7 +483,7 @@ export default function DashboardLayout({
         </header>
 
         {/* CONTEÚDO INTERNO */}
-        <main className="p-3 sm:p-5 lg:p-6 flex-1 min-w-0 w-full max-w-full overflow-x-clip animate-fadeIn">
+        <main className="p-4 sm:p-6 lg:p-8 flex-1 min-w-0 w-full max-w-full overflow-x-clip animate-fadeIn">
           {rotaPermitida ? (
             children
           ) : (
