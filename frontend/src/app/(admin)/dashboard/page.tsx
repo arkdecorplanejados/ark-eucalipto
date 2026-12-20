@@ -861,6 +861,95 @@ function CartaoKpi({
 type Periodo = '7d' | '30d' | '12m';
 const ROTULO_PERIODO: Record<Periodo, string> = { '7d': '7d', '30d': 'Mês', '12m': '12m' };
 
+
+// ============================================================
+// HUD CENTRO DE COMANDO (20/12/2026, pedido do dono: design
+// tipo Homem de Ferro também no painel da Ark) — radar de
+// raios como peça central, rosca e medidor circular, SVG
+// próprio, verde/dourado luminoso. Só números reais já
+// calculados na página; leitura do radar é proporcional ao
+// maior valor do período (declarado na tela). Nada inventado.
+// ============================================================
+function RadarComando({
+  eixos,
+}: {
+  eixos: { rotulo: string; valor: number; exibicao: string }[];
+}) {
+  const cx = 170;
+  const cy = 160;
+  const raio = 104;
+  const max = Math.max(1, ...eixos.map((e) => e.valor));
+  const ponto = (i: number, frac: number) => {
+    const ang = (Math.PI * 2 * i) / eixos.length - Math.PI / 2;
+    return [cx + Math.cos(ang) * raio * frac, cy + Math.sin(ang) * raio * frac] as const;
+  };
+  const poligono = (frac: number) =>
+    eixos.map((_, i) => ponto(i, frac).join(',')).join(' ');
+  const dados = eixos
+    .map((e, i) => ponto(i, Math.max(0.04, e.valor / max)).join(','))
+    .join(' ');
+  return (
+    <svg viewBox="0 0 340 320" className="mx-auto w-full max-w-[380px]" role="img" aria-label="Radar de raios do período">
+      <g className="hud-girar" style={{ transformOrigin: '170px 160px' }}>
+        <circle cx={cx} cy={cy} r={raio + 34} fill="none" stroke="rgba(212,175,55,0.4)" strokeWidth="9" strokeDasharray="64 24 16 24" />
+        <circle cx={cx} cy={cy} r={raio + 18} fill="none" stroke="rgba(47,214,122,0.45)" strokeWidth="2" strokeDasharray="3 9" />
+      </g>
+      <g className="hud-girar-reverso" style={{ transformOrigin: '170px 160px' }}>
+        <circle cx={cx} cy={cy} r={raio + 48} fill="none" stroke="rgba(232,193,90,0.28)" strokeWidth="3" strokeDasharray="110 46 18 46" />
+      </g>
+      {[0.25, 0.5, 0.75, 1].map((f) => (
+        <polygon key={f} points={poligono(f)} fill="none" stroke="rgba(47,214,122,0.22)" strokeWidth="1" />
+      ))}
+      {eixos.map((e, i) => {
+        const [x, y] = ponto(i, 1);
+        const [lx, ly] = ponto(i, 1.24);
+        return (
+          <g key={e.rotulo}>
+            <line x1={cx} y1={cy} x2={x} y2={y} stroke="rgba(212,175,55,0.3)" strokeWidth="1" />
+            <text x={lx} y={ly - 4} textAnchor="middle" fill="#e8c15a" fontSize="10" fontWeight="800" letterSpacing="1.5">
+              {e.rotulo.toUpperCase()}
+            </text>
+            <text x={lx} y={ly + 11} textAnchor="middle" fill="#eaf5ee" fontSize="12" fontWeight="900">
+              {e.exibicao}
+            </text>
+          </g>
+        );
+      })}
+      <polygon points={dados} fill="rgba(47,214,122,0.20)" stroke="#2fd67a" strokeWidth="2.5" style={{ filter: 'drop-shadow(0 0 10px rgba(47,214,122,0.65))' }} />
+      {eixos.map((e, i) => {
+        const [x, y] = ponto(i, Math.max(0.04, e.valor / max));
+        return <circle key={e.rotulo} cx={x} cy={y} r="4" fill="#e8c15a" style={{ filter: 'drop-shadow(0 0 7px rgba(232,193,90,0.9))' }} />;
+      })}
+      <circle cx={cx} cy={cy} r="17" fill="rgba(4,20,12,0.9)" stroke="rgba(212,175,55,0.65)" strokeWidth="1.5" />
+      <circle cx={cx} cy={cy} r="6" fill="#2fd67a" style={{ filter: 'drop-shadow(0 0 9px rgba(47,214,122,1))' }} />
+    </svg>
+  );
+}
+
+function MedidorHud({ percentual, rotulo, detalhe }: { percentual: number; rotulo: string; detalhe: string }) {
+  const pct = Math.max(0, Math.min(100, percentual));
+  const arco = 2 * Math.PI * 52;
+  return (
+    <div className="flex flex-col items-center text-center">
+      <svg viewBox="0 0 140 140" className="h-32 w-32" role="img" aria-label={rotulo}>
+        <g className="hud-girar" style={{ transformOrigin: '70px 70px' }}>
+          <circle cx="70" cy="70" r="64" fill="none" stroke="rgba(212,175,55,0.35)" strokeWidth="4" strokeDasharray="46 18 10 18" />
+        </g>
+        <circle cx="70" cy="70" r="52" fill="none" stroke="rgba(47,214,122,0.16)" strokeWidth="10" />
+        <circle
+          cx="70" cy="70" r="52" fill="none" stroke="#2fd67a" strokeWidth="10" strokeLinecap="butt"
+          strokeDasharray={`${(pct / 100) * arco} ${arco}`}
+          transform="rotate(-90 70 70)"
+          style={{ filter: 'drop-shadow(0 0 9px rgba(47,214,122,0.8))' }}
+        />
+        <text x="70" y="76" textAnchor="middle" fill="#eaf5ee" fontSize="24" fontWeight="900">{pct}%</text>
+      </svg>
+      <p className="hud-rotulo mt-1">{rotulo}</p>
+      <p className="mt-1 text-xs text-zinc-400">{detalhe}</p>
+    </div>
+  );
+}
+
 export default function DashboardPage() {
   const [periodo, setPeriodo] = useState<Periodo>('7d');
   const [visaoGrafico, setVisaoGrafico] = useState<'leads' | 'financeiro'>('leads');
@@ -1439,6 +1528,47 @@ export default function DashboardPage() {
             atraso="240ms"
           />
         </div>
+
+
+        {/* HUD CENTRO DE COMANDO: radar de raios + medidores (números reais do período) */}
+        <section aria-label="Centro de comando" className="hud-painel hud-varrer animacao-entrada relative p-5 sm:p-7" style={{ animationDelay: '240ms' }}>
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <div>
+              <p className="hud-rotulo">Centro de comando</p>
+              <h2 className="mt-1 text-2xl font-black uppercase tracking-wide text-white">Radar do período</h2>
+              <p className="mt-1 text-xs text-zinc-400">Leitura proporcional ao maior valor do período · {rotuloPeriodo}</p>
+            </div>
+            <p className="text-xs font-bold uppercase tracking-[0.22em] text-emerald-300">
+              <span className="hud-pulso mr-2 inline-block h-2 w-2 rounded-full bg-emerald-400 align-middle" aria-hidden="true" />
+              Sistemas online
+            </p>
+          </div>
+          <div className="mt-4 grid grid-cols-1 items-center gap-6 lg:grid-cols-12">
+            <div className="lg:col-span-6">
+              <RadarComando
+                eixos={[
+                  { rotulo: 'Faturamento', valor: Math.max(0, metricasFinanceiras.entradas), exibicao: falhou('pedidos') ? '—' : formatarMoeda(metricasFinanceiras.entradas) },
+                  { rotulo: 'Leads', valor: metricasLeads.total, exibicao: falhou('leads') ? '—' : String(metricasLeads.total) },
+                  { rotulo: 'Pedidos pagos', valor: pedidosPagosFiltrados.length, exibicao: falhou('pedidos') ? '—' : String(pedidosPagosFiltrados.length) },
+                  { rotulo: 'Estoque', valor: totaisEstoque.totalUnidades, exibicao: falhou('estoque') ? '—' : totaisEstoque.totalUnidades.toLocaleString('pt-BR') },
+                  { rotulo: 'Saldo', valor: Math.max(0, metricasFinanceiras.saldo), exibicao: falhou('pedidos') || falhou('financeiro') ? '—' : formatarMoeda(metricasFinanceiras.saldo) },
+                ]}
+              />
+            </div>
+            <div className="grid grid-cols-1 gap-6 sm:grid-cols-3 lg:col-span-6">
+              <MedidorHud percentual={metricasFinanceiras.margem} rotulo="Margem" detalhe="Saldo sobre as entradas do período" />
+              <MedidorHud percentual={metricasLeads.taxaResposta} rotulo="Resposta" detalhe="Leads em atendimento no período" />
+              <div className="flex flex-col items-center justify-center text-center">
+                <p className="hud-numero text-5xl text-white">{falhou('estoque') ? '—' : totaisEstoque.abaixoDoMinimo}</p>
+                <p className="hud-rotulo mt-2">Abaixo do mínimo</p>
+                <p className="mt-1 text-xs text-zinc-400">Produtos pedindo reposição no pátio</p>
+                <a href="/dashboard/produtos" className="mt-3 inline-flex min-h-11 items-center border border-amber-400/40 bg-amber-400/10 px-4 text-xs font-extrabold uppercase tracking-widest text-amber-200 hover:bg-amber-400/20">
+                  Ver estoque
+                </a>
+              </div>
+            </div>
+          </div>
+        </section>
 
         {/* 2b. VENDAS, PENDÊNCIAS E RANKING (Pacote Admin 1) */}
         <PainelVendasPendencias />
