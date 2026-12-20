@@ -47,7 +47,20 @@
   transform-origin: bottom;
   mask-image: linear-gradient(180deg, transparent, black 55%);
 }
-.ark-hud > * { position: relative; z-index: 1; }
+/* Conteúdo acima da grade de fundo — sem derrubar quem é fixo:
+   a sidebar e o véu do celular são filhos diretos com .fixed e
+   precisam continuar fora do fluxo, senão a sidebar ocupa espaço
+   no flex E o conteúdo reserva pl-64, dobrando a faixa vazia. */
+.ark-hud > *:not(.fixed) { position: relative; z-index: 1; }
+.ark-hud > .fixed { position: fixed; }
+/* Páginas do painel ocupam a largura ao lado da sidebar: o teto
+   max-w-7xl centralizado das telas antigas deixava faixa vazia
+   dos dois lados em monitor largo. Só a raiz da página (filha
+   direta do main), sem mexer em limites internos. */
+.ark-hud main > [class*="max-w-7xl"] {
+  max-width: 100%;
+  margin-inline: 0;
+}
 
 /* ---------- painéis: sai o cartão chapado redondo ---------- */
 .ark-hud [class*="bg-white"],

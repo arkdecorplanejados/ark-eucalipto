@@ -1349,7 +1349,7 @@ export default function DashboardPage() {
         .btn-seg-ativo { background: rgba(47,214,122,0.13); color: #D1FAE5; }
       `}</style>
 
-      <div className="relative mx-auto min-w-0 max-w-7xl space-y-6 sm:space-y-8 px-4 py-5 sm:px-7 sm:py-8">
+      <div className="relative min-w-0 w-full space-y-6 sm:space-y-8 py-2 sm:py-3">
         {/* brilho esmeralda no topo — profundidade do fundo */}
         <div aria-hidden className="pointer-events-none absolute inset-x-0 top-0 h-72 bg-[radial-gradient(ellipse_at_top,rgba(26,122,58,0.28),transparent_65%)]" />
 
