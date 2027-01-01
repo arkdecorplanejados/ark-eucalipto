@@ -97,7 +97,7 @@ export default function Header({ config, whatsappLimpo, menuAberto, setMenuAbert
             >
               Guias
               <ChevronDown className="w-3.5 h-3.5 transition-transform duration-300 group-hover:rotate-180 group-focus-within:rotate-180" />
-              <span className="absolute bottom-0 left-0 w-full h-[2px] bg-emerald-700 scale-x-0 group-hover:scale-x-100 group-focus-within:scale-x-100 transition-transform origin-left duration-300" />
+              <span className="absolute bottom-0 left-0 w-full h-[2px] bg-emerald-700 scale-x-0 group-hover:scale-x-100 transition-transform origin-left duration-300" />
             </button>
             <div className="absolute left-1/2 -translate-x-1/2 top-full pt-3 invisible opacity-0 translate-y-1 group-hover:visible group-hover:opacity-100 group-hover:translate-y-0 group-focus-within:visible group-focus-within:opacity-100 group-focus-within:translate-y-0 transition-all duration-200 z-50">
               <div className="bg-white border border-stone-100 shadow-xl rounded-2xl py-2 min-w-64 overflow-hidden">
@@ -105,9 +105,10 @@ export default function Header({ config, whatsappLimpo, menuAberto, setMenuAbert
                   <a
                     key={guia.href}
                     href={guia.href}
-                    className="block px-5 py-2.5 text-sm font-bold text-zinc-600 hover:text-emerald-900 hover:bg-emerald-50 transition-colors whitespace-nowrap"
+                    className="group/item relative block px-5 py-2.5 text-sm font-bold text-zinc-600 hover:text-emerald-900 hover:bg-emerald-50 focus-visible:text-emerald-900 focus-visible:bg-emerald-50 focus-visible:outline-none transition-colors whitespace-nowrap"
                   >
                     {guia.label}
+                    <span className="absolute bottom-0 left-5 right-5 h-[2px] bg-emerald-700 scale-x-0 group-hover/item:scale-x-100 group-focus-visible/item:scale-x-100 transition-transform origin-left duration-300" />
                   </a>
                 ))}
               </div>
@@ -121,7 +122,7 @@ export default function Header({ config, whatsappLimpo, menuAberto, setMenuAbert
             >
               Para Empresas
               <ChevronDown className="w-3.5 h-3.5 transition-transform duration-300 group-hover:rotate-180 group-focus-within:rotate-180" />
-              <span className="absolute bottom-0 left-0 w-full h-[2px] bg-emerald-700 scale-x-0 group-hover:scale-x-100 group-focus-within:scale-x-100 transition-transform origin-left duration-300" />
+              <span className="absolute bottom-0 left-0 w-full h-[2px] bg-emerald-700 scale-x-0 group-hover:scale-x-100 transition-transform origin-left duration-300" />
             </button>
             <div className="absolute left-1/2 -translate-x-1/2 top-full pt-3 invisible opacity-0 translate-y-1 group-hover:visible group-hover:opacity-100 group-hover:translate-y-0 group-focus-within:visible group-focus-within:opacity-100 group-focus-within:translate-y-0 transition-all duration-200 z-50">
               <div className="bg-white border border-stone-100 shadow-xl rounded-2xl py-2 min-w-64 overflow-hidden">
@@ -129,9 +130,10 @@ export default function Header({ config, whatsappLimpo, menuAberto, setMenuAbert
                   <a
                     key={item.href}
                     href={item.href}
-                    className="block px-5 py-2.5 text-sm font-bold text-zinc-600 hover:text-emerald-900 hover:bg-emerald-50 transition-colors whitespace-nowrap"
+                    className="group/item relative block px-5 py-2.5 text-sm font-bold text-zinc-600 hover:text-emerald-900 hover:bg-emerald-50 focus-visible:text-emerald-900 focus-visible:bg-emerald-50 focus-visible:outline-none transition-colors whitespace-nowrap"
                   >
                     {item.label}
+                    <span className="absolute bottom-0 left-5 right-5 h-[2px] bg-emerald-700 scale-x-0 group-hover/item:scale-x-100 group-focus-visible/item:scale-x-100 transition-transform origin-left duration-300" />
                   </a>
                 ))}
               </div>
