@@ -23,6 +23,8 @@ const ROTAS_OCULTAS = ['/dashboard', '/login', '/checkout', '/carrinho'];
 
 function jaInstalado(): boolean {
   if (typeof window === 'undefined') return true;
+  // PWA é só da loja: no subdomínio admin nunca convida a instalar.
+  if (window.location.hostname === 'admin.arkeucalipto.com.br') return true;
   const standalone = window.matchMedia('(display-mode: standalone)').matches;
   const iosStandalone = (window.navigator as { standalone?: boolean }).standalone === true;
   return standalone || iosStandalone;
