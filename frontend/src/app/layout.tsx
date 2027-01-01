@@ -1,5 +1,11 @@
 // @ts-ignore
 import './globals.css'; // Carrega os estilos globais do Tailwind
+import RegistrarServiceWorker from '@/components/RegistrarServiceWorker';
+
+// PWA (app Ark Eucalipto): cor da marca na barra do celular/app
+export const viewport = {
+  themeColor: '#082b18',
+};
 
 export const metadata = {
   title: 'Ark Eucalipto | Mourões In Natura e Eucalipto Tratado',
@@ -15,6 +21,16 @@ export const metadata = {
     'Bahia'
   ],
   authors: [{ name: 'Ark Decor & Eucalipto' }],
+  // PWA: manifesto, ícone e comportamento de app no iPhone
+  manifest: '/manifest.webmanifest',
+  appleWebApp: {
+    capable: true,
+    title: 'Ark Eucalipto',
+    statusBarStyle: 'black-translucent',
+  },
+  icons: {
+    apple: '/icons/apple-touch-icon.png',
+  },
   robots: {
     index: true,
     follow: true,
@@ -50,6 +66,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body className="antialiased selection:bg-emerald-800 selection:text-white">
         {/* O Next.js injetará os sub-layouts e páginas aqui dentro */}
         {children}
+        <RegistrarServiceWorker />
       </body>
     </html>
   );
