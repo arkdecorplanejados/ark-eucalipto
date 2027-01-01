@@ -108,6 +108,9 @@ app.use(compression());
 // 🟢 FIX 2: Configuração detalhada do CORS compatível com Express 5
 const allowedOrigins = [
   'https://www.arkeucalipto.com.br',
+  // Painel em subdomínio próprio (plano admin-subdominio): o
+  // navegador manda esta origem nas chamadas do dashboard.
+  'https://admin.arkeucalipto.com.br',
   'https://arkeucalipto.com.br',
   'http://localhost:3000',
 ];
