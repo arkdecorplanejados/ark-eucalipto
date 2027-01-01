@@ -282,6 +282,10 @@ export async function verificarSenhaAtual(email: string, senhaAtual: string): Pr
 // (continue URL do Firebase). Configurável por env; padrão é
 // a tela de login do painel. O domínio precisa estar nos
 // "Authorized domains" do Firebase Authentication.
+// Subdomínio admin (etapa 3 do plano): só depois do DNS/HTTPS
+// no ar e do host autorizado no Firebase, definir no Render
+// ADMIN_PAINEL_LOGIN_URL=https://admin.arkeucalipto.com.br/login
+// Trocar o padrão antes disso quebraria a geração do link.
 export function urlLoginPainel(): string {
   const configurada = String(process.env.ADMIN_PAINEL_LOGIN_URL || '').trim();
   return configurada || 'https://www.arkeucalipto.com.br/login';
