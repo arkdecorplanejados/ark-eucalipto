@@ -1,6 +1,7 @@
 // @ts-ignore
 import './globals.css'; // Carrega os estilos globais do Tailwind
 import RegistrarServiceWorker from '@/components/RegistrarServiceWorker';
+import BotaoInstalarApp from '@/components/BotaoInstalarApp';
 
 // PWA (app Ark Eucalipto): cor da marca na barra do celular/app
 export const viewport = {
@@ -66,6 +67,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body className="antialiased selection:bg-emerald-800 selection:text-white">
         {/* O Next.js injetará os sub-layouts e páginas aqui dentro */}
         {children}
+        <BotaoInstalarApp />
         <RegistrarServiceWorker />
       </body>
     </html>
