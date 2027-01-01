@@ -186,6 +186,46 @@
   .hud-girar, .hud-girar-reverso, .hud-pulso, .hud-varrer::after { animation: none !important; }
   .hud-inclinar:hover { transform: none; }
 }
+/* ---------- login premium (01/01/2027, pedido do dono) ----------
+   Mesmo nível do login do admin PertoVCA: cartão de vidro
+   .hud-painel com retículas nos cantos, logo oficial em
+   medalhão com halo dourado, anéis centrados atrás do cartão
+   e o piso em perspectiva do .ark-hud::after. Só apresentação;
+   textos e funcionalidade do login intactos. */
+/* medalhão da logo: halo dourado + anel luminoso */
+.login-medalhao {
+  border-radius: 999px;
+  border: 1px solid rgba(232, 193, 90, 0.65);
+  background: radial-gradient(circle, rgba(26,122,58,0.35), rgba(2,10,6,0.92) 72%);
+  box-shadow:
+    0 0 0 6px rgba(212,175,55,0.10),
+    0 0 42px rgba(212,175,55,0.38),
+    0 18px 38px rgba(0,0,0,0.65),
+    inset 0 0 24px rgba(47,214,122,0.18);
+}
+.login-medalhao img { border-radius: 999px; display: block; }
+/* retículas nos cantos do cartão (mira HUD) */
+.login-reticula {
+  position: absolute; width: 28px; height: 28px; z-index: 20;
+  pointer-events: none; opacity: 0.9;
+}
+.login-reticula-tl { top: -12px; left: -12px; border-top: 2px solid var(--hud-ouro); border-left: 2px solid var(--hud-ouro); }
+.login-reticula-tr { top: -12px; right: -12px; border-top: 2px solid var(--hud-ouro); border-right: 2px solid var(--hud-ouro); }
+.login-reticula-bl { bottom: -12px; left: -12px; border-bottom: 2px solid var(--hud-verde); border-left: 2px solid var(--hud-verde); }
+.login-reticula-br { bottom: -12px; right: -12px; border-bottom: 2px solid var(--hud-verde); border-right: 2px solid var(--hud-verde); }
+/* autofill do Chrome: sem o bloco claro por cima do campo
+   escuro (era o que aparecia no print do dono) */
+.ark-hud input:-webkit-autofill,
+.ark-hud input:-webkit-autofill:hover,
+.ark-hud input:-webkit-autofill:focus,
+.ark-hud input:-webkit-autofill:active {
+  -webkit-text-fill-color: var(--hud-texto) !important;
+  caret-color: var(--hud-texto);
+  -webkit-box-shadow: 0 0 0 1000px rgba(2, 12, 7, 0.96) inset !important;
+  box-shadow: 0 0 0 1000px rgba(2, 12, 7, 0.96) inset !important;
+  transition: background-color 9999s ease-in-out 0s;
+}
+
 /* impressão (recibo/romaneio): papel limpo, sem HUD */
 @media print {
   .ark-hud, .ark-hud [class*="bg-white"] {
