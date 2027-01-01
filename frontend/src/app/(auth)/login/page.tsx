@@ -77,7 +77,7 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="ark-hud min-h-screen grid grid-cols-1 lg:grid-cols-12">
+    <div className="ark-hud relative min-h-screen grid grid-cols-1 overflow-hidden lg:grid-cols-12">
       {/* anéis concêntricos HUD atrás do acesso */}
       <svg aria-hidden="true" className="hud-aneis left-1/2 top-1/2 z-0 h-[820px] w-[820px] -translate-x-1/2 -translate-y-1/2 opacity-60" viewBox="0 0 400 400" fill="none">
         <g className="hud-girar">
